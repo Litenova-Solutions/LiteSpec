@@ -1,181 +1,116 @@
 # LiteSpec Agent Protocol
 
-Read this file before you change the LiteSpec repository or a consumer application. It summarizes the provisions that govern agent work. Each section ends with the provisions it draws on, and the provision wins wherever this file is shorter.
+Read this file before you change the LiteSpec repository or a consumer application. The pages it links own every rule; this file only maps the repository and names the commands.
 
-## What LiteSpec Covers
+## What This Repository Is
 
-LiteSpec 6.0.0 is the contract for one bounded-context business application. A project names one size (small or large), one shape (server or client-only), its stacks and the record layers it uses: one backend stack for a server project, and one stack per frontend. The project claims its record layers in `layers`: intent and behavior, and implementation and proof, which each take `litespec` or `own`.
+LiteSpec is a closed-world agentic software factory: standards, schemas, a CLI, Roslyn analyzers, an ESLint plugin, a UI Registry, and starter templates. Humans own business research, Intent records, product decisions, and factory standards. Parallel AI agents produce Behavior, Implementation, and Proof artifacts from those decisions. `docs/core/principles.md` is authoritative. Where this file and a linked page disagree, the linked page wins.
 
-A stack is a folder with a `stack.md` page: `docs/backend/dotnet/`, `docs/frontend/web/react/`, `docs/frontend/web/svelte/`, `docs/frontend/blazor/` and `docs/frontend/mobile/android/`. Selecting a stack applies its folder, every folder above it, and their subfolders that hold no stack. An extension applies only when the project selects it.
+## Repository Map
 
-`litespec.manifest.yaml` lists the stacks, shapes, extensions and pinned versions. Every hand-written LiteSpec file is YAML, and so is every record file a consumer writes. `docs/README.md` is the human index. A provision ID is `litespec/<page>#<slug>` as its `**ID:**` line states it, and `docs/reference/provisions.md` lists them all.
+| Path | Holds |
+|:---|:---|
+| `docs/` | Standards pages and the provision index source |
+| `schemas/` | Record and project schemas |
+| `litespec.manifest.yaml` | Stacks, shapes, extensions, pinned versions |
+| `apps/model/` | Shared rule library |
+| `apps/analyzers/` | Roslyn analyzers |
+| `apps/cli/` | The `litespec` CLI and book |
+| `apps/maintain/` | `litespec-maintain` validator and provision index |
+| `apps/eslint-plugin/` | ESLint plugin |
+| `apps/registry/` | UI Registry Preview |
+| `registry/` | UI Registry items and manifest |
+| `templates/bootstrap/` | Starter templates |
+| `templates/skill/` | Project skill templates |
 
-Sources: `litespec/core/scope#keep-one-bounded-context`, `litespec/core/scope#select-a-size-a-shape-and-stacks`, `litespec/core/stacks#apply-the-complete-stack`, `litespec/core/scope#select-conditional-extensions-explicitly`, `litespec/core/scope#claim-the-record-layers-the-project-uses`, `litespec/core/scope#write-every-hand-written-litespec-file-in-yaml`, `litespec/core/authoring#use-the-declared-identifier-grammar`.
+## Factory Law
 
-## Principles
+1. One contract across docs, schemas, templates, CLI, and analyzers. Change every instance in one change.
+2. Closed whitelists, fail loud, resolved Roslyn and syntax-tree semantics. No substring scans, no silent skip.
+3. Zero proprietary consumer names or domain vocabulary in LiteSpec. Examples: Claimwick or the library product only.
+4. Sealed generated code stays outside the eight hand-written slots. Nobody hand-edits a `*.generated.*` file.
+5. Plain keyboard ASCII and literal prose per `WRITING.md`. Title Case headings, one line per paragraph.
+6. Handover-ready generated source code (`docs/core/principles.md#generate-handover-ready-enterprise-source-code`): manufacture idiomatic, high-cohesion DDD, CQRS, and LiteBus files that a human team can own offline without LiteSpec or AI. Keep one architectural concern per file (`Inputs/`, `Outputs/`, `Definitions/*`, `*Validator`, `*Parser`/`*Parsed`, separated wiring); fix YAML explicitness and renderer precision rather than collapsing or deleting generated boundaries to reduce file count.
+7. Folder structure is a core, non-negotiable contract of the software factory in LiteSpec v7, not a guideline or suggestion. Drift from declared folders, including placing domain exceptions outside their folder or nesting types, is a hard failure.
+8. Every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs`. `Exceptions/` is flat and generated-only with zero subfolders, zero hand-written exception files, and zero nested or inline `*DomainException` classes inside aggregates, builders, services, value objects, or transitions. `LS1006` and `ClosedFolderDomainChecks` enforce this contract.
+9. Strict canonical naming applies in LiteSpec v7 with no short-name or `clrType` override flexibility. Naming and folder rules stay strict and rigid in v7, and flexibility overrides are deferred to later versions once strict baselines prove out.
 
-LiteSpec is clean, plain, straightforward and, above all, consistent. Every change you make keeps it that way.
+## Eight Hand-Written Slots
 
-1. **Consistent.** Things of one kind look and work the same everywhere: every page of a kind has the same sections, every provision has the same parts in the same order, one concept has one term, and one job has one way to do it. When you change a shape, change every instance of it in the same change, and make `litespec-maintain validate` enforce it so it cannot drift back. A reader who has learned one page has learned them all.
-2. **Named from the intent.** Decide a name by what the thing really does, from the record or page above it, then carry that one name through every layer below. A check finding shows drift; it is never by itself the reason to rename. (`litespec/core/principles#take-every-name-from-the-intent-above-it`)
-3. **Clean.** Each fact is written once, in the place a reader looks for it. Anything derived from it is generated by a tool, never copied by hand. Remove what no longer earns its place instead of keeping it beside its replacement.
-4. **Plain.** No filler, hedging, marketing or history. Do not mark a rule as checked unless a tool checks it, do not leave placeholders, and do not keep compatibility shims between LiteSpec releases.
-5. **Straightforward.** The rule comes first, then the reason, then one concrete example from the Claimwick expense product or the library product. Plain words, short sentences, and the obvious name for each thing.
-6. **Readable cold.** Every page, record and book page stands alone for a reader who arrives from a link with nothing read before it: it says what kind of thing it is, who it concerns and what is at stake before it points anywhere else. A field a reader needs gets a place in the record type, never a convention in prose. (`litespec/core/writing#write-for-the-reader-who-arrives-cold`)
-7. **The product, not the company.** LiteSpec specifies the application: behavior it performs, data it holds and limits it enforces. Running the company (prices as an offer, markets, sales, hiring, launch dates, founder risks) stays out; it enters only as a constraint or as dated research. Engineering practice a small project can skip lives in the opt-in `delivery` extension.
-8. **Completion is computed.** What a reader asks first is how much of a thing exists and is proven. The model computes it from code, tests and passing scenarios, and nobody types it.
-9. **Guidance states its strength.** Every provision says whether it is required, a default or advisory, and where it applies. A check is an aid where one is cheap and sure, never the condition for a provision to exist.
-10. **Tools stay small.** A command, check, generated file or package exists because the owner approved it, and is removed when nothing uses it.
+Four explicit partial hooks, then four pure hand-written slots. Every other generated type is sealed and non-partial.
 
-LiteSpec serves many projects. Never name a consumer project in it.
-
-## Which Repository You Are In
-
-| Repository | You change | You run |
+| Slot | Name | Where |
 |:---|:---|:---|
-| LiteSpec | The standard (`docs/`, `schemas/`, `templates/`, the manifest), the CLI in `apps/cli/`, the shared rule library in `apps/model/`, the analyzers in `apps/analyzers/`, and the site in `apps/site/` | `litespec-maintain validate`, `litespec-maintain provisions`, `litespec-maintain changelog`, the tests |
-| A consumer | Its records, code, tests and contracts, against the LiteSpec release its local `litespec` tool carries | `dotnet litespec model check`, `dotnet litespec book`, `dotnet litespec rules`, and the gates its CI selects |
+| 1 | Aggregate Root Behavior | `Domain/{Aggregates}/{Root}.cs` partial hook |
+| 2 | Custom Cross-Field Validation | `{UseCase}Validator.cs` partial hook |
+| 3 | Custom Non-Declarative Handler | `{UseCase}Handler.cs` when `customHandler: true` |
+| 4 | Custom Module Adapter Wiring | `{Module}Module.cs` partial hook |
+| 5 | Domain Entities, Values, Policies, and Rare Domain Services | `Domain/{Aggregates}/Entities/`, `Values/`, `Policies/` |
+| 6 | Complex Read-Model Projections and SQL Readers | `ReadModels/{Plural}/Projections/`, `ReadModelMappings/` |
+| 7 | External Adapters, Migrations, and Schema Upcasters | `Infrastructure/{Port}/`, `Migrations/`, `Upgrades/` |
+| 8 | Custom UI Domain Widgets and Non-Declarative Proofs | `apps/web/src/lib/components/product/`, test projects |
 
-In this repository, run the CLI with `dotnet run --project apps/cli/src/LiteSpec.Cli -- <command>`. The [command index](docs/tools/README.md) shows how to run it from a consumer. Run the maintainer tool with `dotnet run --project apps/maintain/src/LiteSpec.Maintain -- <command>`; its commands are `validate`, `provisions` and `changelog`.
+## Surface Reference
 
-## Loading Context
+CLI commands: `init`, `record`, `sync`, `check`, `verify`, `ui`, `book`, `serve`, plus internal `hook`. Subcommands: `record new|rename|query|edges|rules`, `sync --check|--scaffold`, `check --since|--review`, `ui registry ...`. Verify flags: `--probes`, `--adversarial`, `--persistence`, `--production`, `--ui`, `--explore`. MCP tools from `litespec serve`: `litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`.
 
-In a consumer:
+## Authoring and Verification Workflow
 
-1. Read the consumer's `AGENTS.md` and `.litespec/project.yaml`.
-2. Find the records the task touches with `litespec model query <id>`, read the query output, then the YAML record files themselves with their explanation files.
-3. Before you generate files or change a public boundary, read the full standards pages those records cite.
-4. Before you edit inside an extension's boundary, read the extension.
-5. Then look at neighboring files and follow a local pattern that complies.
+In this repository, run the CLI with `dotnet run --project apps/cli/src/LiteSpec.Cli -- <command>`. Before editing, run `litespec rules <path>` and read the full pages it cites. Keep work inside the task paths. Build with `dotnet build LiteSpec.slnx`. Run tests for the classes you changed, never the full suite by default. Write the provision index with `dotnet run --project apps/maintain/src/LiteSpec.Maintain -- provisions`. Validate with `dotnet run --project apps/maintain/src/LiteSpec.Maintain -- validate` and `git diff --check`. Web gates: `pnpm --dir apps/eslint-plugin test` and `pnpm --dir apps/registry test:unit` for the areas you changed. Report each command, its result, what it covered, and every check you skipped with the reason.
 
-In this repository, read the [authoring standard](docs/core/authoring.md) and the whole page you're changing first.
+## Authoritative References
 
-Don't load conventions the task doesn't touch, or extensions the project hasn't selected.
+- [WRITING.md](WRITING.md)
+- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [Principles](docs/core/principles.md)
+- [Authoring](docs/core/authoring.md)
+- [Maintaining](docs/core/maintaining.md)
+- [Designing](docs/core/designing.md)
+- [Provision Index](docs/reference/provisions.md)
 
-Sources: `litespec/core/agent#select-task-context`, `litespec/core/agent#read-the-full-record-before-changing-a-boundary`, `litespec/core/agent#load-applicable-extensions`, `litespec/core/agent#inspect-local-examples-after-standards`.
+<!-- fuse:begin -->
+## Fuse
 
-## Precedence
+This repository uses [Fuse](https://fuse.codes) to check .NET changes. Its hooks run on their own; these commands are for when you need them.
 
-When guidance overlaps, apply it in this order: a project departure, a selected extension's replacement, a deeper page, then a shallower page. A departure names the provisions it covers and carries a reason and a scope. A project never edits a provision to depart from it.
+Day to day
 
-If two requirements conflict and nothing above decides, stop. Quote both provision IDs and their paths, and ask for a decision.
+- After each edit, the post-edit hook reports the compiler errors that edit introduced. Fix them before you move on.
+- `fuse check` reports the errors the working tree has that HEAD does not, across the files a changed declaration reaches.
+- `fuse check <paths>` checks only the changed files under the named files, directories or patterns and what they reach. `--brief` adds a repair packet to each error.
+- `fuse check` names the changed non-C# files, which the repository's other gates cover.
+- `fuse test` runs the tests your changes affect. `dotnet test` is rewritten to it, and `fuse test --all` runs every test.
+- `fuse test --all --project <path>` and `fuse test --all --solution <path>` run every test in one project or solution.
+- `fuse test` leaves out the test projects that need a container runtime when none answers. Start Docker or Podman to run them.
+- `fuse build` replaces `dotnet build`: it prints only the errors, and waits for another agent's build instead of colliding with it.
+- `fuse build <same arguments> --all-errors` replays every error from the finished build. `fuse build --changed` builds only the projects that own changed files and their dependents.
+- After editing a `.csproj` file or `Directory.Packages.props`, run `dotnet restore` (or `fuse build`). Fuse never restores, and reloads once `obj/project.assets.json` updates.
 
-Sources: `litespec/core/agent#apply-guidance-precedence`, `litespec/core/agent#stop-on-unresolved-conflict`, `litespec/core/scopes#depart-from-a-rule-only-through-a-recorded-departure`.
+Navigate and refactor
 
-## Making a Change
+- `fuse outline <paths...>` prints the declarations in files, directories or patterns. `--types` prints one line per type, `--project <name>` outlines one project.
+- `fuse refs --at <path:line:col>` (or `--symbol <name>`) prints where a symbol is defined, implemented and referenced.
+- `fuse refactor` previews `rename`, `move`, `adjust-namespaces`, `fix-usings` and `batch` without editing anything. Add `--apply` to write the previewed changes.
+- `fuse fix [paths...]` previews deterministic auto-fixes for introduced compiler errors (missing or unused usings, interface stubs, unambiguous member typos, `async` signatures). Add `--apply` to write the verified fixes. `fuse gate --autofix` runs the same fixes for a session, then rechecks.
+- `fuse brief <paths...>` prints a byte-budgeted context pack for a worker slice: owned files and projects, referenced type outlines, test fixtures, and active frozen guards.
+- `fuse partition [paths...]` splits files into conflict-free parallel worker slices and execution waves, and can emit session and guard files.
+- `fuse judge --combine <patch-or-worktree...>` evaluates candidates together in memory. Add `--bisect` to isolate the clean subset when the combination has errors, and `--test` to run affected tests on a clean combination before writing anything.
 
-1. Confirm the scope of the request and which repositories it touches.
-2. Read `git status` and leave unrelated work alone.
-3. Check the manifest before you change a dependency. Add a package only with owner approval.
-4. Run `litespec rules <path>` before editing a file.
-5. Change the record files, explanation files, code, tests, contracts and operations that belong together in one change.
-6. Keep your working files under `.agents/`.
+Several agents
 
-Don't add a package the owner has not approved, a schema migration, an authentication change, a public break or an external side effect.
+- Subagents with hooks are isolated automatically: each is told only the errors its own edits cause.
+- A worker without hooks registers with `fuse session begin <name> --paths <paths...> --pid <pid>`, which the launcher runs for it.
+- Check a worker with `fuse gate --session <name>`, list sessions with `fuse session list`, and end a worker with `fuse session end <name>`.
+- A worker without hooks sets `FUSE_SESSION=<name>` before `fuse check`, `fuse test` or `fuse mcp`, so it is told only its own errors. A check that names files credits them to it.
+- An orchestrator sets `FUSE_SESSION=judge` for its checks after workers finish.
+- Parallel workers verify with `fuse gate --session <name>` (add `--autofix` for unambiguous fixes and `--test` for affected tests) or `fuse check <paths>`, and use coalesced `fuse build` when a build is needed. Do not loop raw `dotnet build` commands; they collide with other workers and lose Fuse's introduced-error reporting.
 
-Sources: `litespec/core/agent#make-coherent-scoped-changes`, `litespec/core/agent#inspect-existing-work-before-editing`, `litespec/workspace/dependencies#approve-new-packages-explicitly`, `litespec/core/system#update-records-with-behavior`, `litespec/core/agent#keep-agent-working-files-under-agents`, `litespec/core/agent#restrict-unapproved-side-effects`, `litespec/core/agent#load-applicable-provisions-before-editing`.
+Keeping it fast
 
-## Writing
-
-Write prose by the [writing standard](docs/core/writing.md): it sets voice, tone, grammar, sentence and paragraph rules, title forms per record type, explanation sections and documentation kinds for LiteSpec and for every consumer, so no personal guide is needed on any machine. The [authoring standard](docs/core/authoring.md) adds what the validators check on LiteSpec's own pages: ASCII only, one term per concept, capitalized modal words only inside a Statement, Deviation, Default or Replacement, Title Case on every heading, an `Overview` title on every section index, and nothing about earlier releases. The [Project Model](docs/core/model.md) and [Record Language](docs/core/language.md) pages state the rules a consumer's YAML record files follow: their types, identifiers, names, glossary and departures.
-
-Each page uses the sections of its page style. A Standard states one testable obligation. Every provision states its strength and where it applies, and has the same layout, in this order:
-
-```markdown
-### Keep Shared UI in One Package
-
-**ID:** `litespec/frontend/components#keep-shared-ui-in-one-package`
-
-**Strength:** required
-
-**Statement:** ...   (a convention: Default and Replacement; a pattern: Question, Default, Compact and Rationale)
-
-**Rationale:** ...
-
-**Example:** ...
-
-**Reviewed for:** ...   (or Checked by: the command, the finding code and the scope)
-```
-
-The ID line holds the ID the heading derives, and the Strength line states `required`, `default` or `advisory`. A Standard is `required` or `advisory`; a Convention or a pattern is `default`. `litespec-maintain provisions` writes the index from these lines. When you rename a provision, replace every citation of the old ID in the same change.
-
-Sources: `litespec/core/authoring#keep-authored-prose-ascii-safe`, `litespec/core/authoring#use-one-normative-vocabulary`, `litespec/core/authoring#use-one-term-for-one-concept`, `litespec/core/authoring#use-controlled-capitalization`, `litespec/core/authoring#use-the-declared-page-contract`, `litespec/core/authoring#write-atomic-standards-provisions`, `litespec/core/authoring#place-the-id-under-every-provision-heading`, `litespec/core/authoring#regenerate-the-provision-index`, `litespec/core/principles#state-the-strength-of-every-provision`, `litespec/core/maintaining#replace-every-citation-on-a-rename`.
-
-## Releases
-
-Each LiteSpec release is a complete contract. Don't add compatibility, migration, deprecation or alias work between LiteSpec releases, and keep no history-specific paths, IDs or transition checks. That rule covers LiteSpec's own releases only: a consumer product's API compatibility, migration and rollback provisions still apply.
-
-The highest git tag is the current release. The manifest, `CHANGELOG.md` and the consumer template carry the release being prepared, and tagging it makes it current. A consumer keeps a pinned release for as long as it wants and records it in `reviewedLiteSpecVersion` within `.litespec/project.yaml`.
-
-Sources: `litespec/core/authoring#publish-each-release-as-a-complete-contract`, `litespec/core/authoring#exclude-cross-release-compatibility-work`, `litespec/core/authoring#exclude-historical-transition-material`, `litespec/core/maintaining#publish-a-litespec-release-from-a-tag`, `litespec/core/authoring#record-the-reviewed-litespec-release`.
-
-## High-Risk Boundaries
-
-Read the full provision before you apply any of these:
-
-- Use the shared kernel and modules projects ordered module, then aggregate, then `UseCases/`, then use case. (`litespec/backend/dotnet/architecture#separate-the-shared-kernel-from-the-modules`)
-- Put a type in the lowest folder that holds every consumer naming it. (`litespec/backend/architecture#place-a-type-at-the-lowest-folder-that-holds-its-consumers`)
-- Keep Domain free of persistence, web, mediator, logging and dependency injection. (`litespec/backend/architecture#point-dependencies-inward`)
-- Model each aggregate lifecycle with an abstract state and sealed state records. (`litespec/backend/dotnet/domain#model-every-aggregate-lifecycle-with-state-records`)
-- Model each closed set in Domain as a record hierarchy instead of an enum. (`litespec/backend/dotnet/domain#model-every-closed-set-of-domain-values-without-enums`)
-- Give each architecture layer its own messages, results and transport models. (`litespec/backend/architecture#own-each-layers-contract-types`)
-- Give each rejected Domain rule its own exception type and stable refusal code. (`litespec/backend/dotnet/domain#reject-business-violations-with-domain-exceptions`)
-- Organize code by module, aggregate and use case. (`litespec/backend/architecture#organize-code-by-module-aggregate-and-use-case`)
-- Write commands through repositories, and commit once in the command pipeline. (`litespec/backend/application#keep-command-handlers-to-load-call-and-stage`, `litespec/backend/persistence#commit-each-command-pipeline-once`)
-- Derive the actor from verified claims, and authorize each target from declared permissions. (`litespec/backend/application#enforce-target-authorization-in-the-pipeline`)
-- Use the controlled shadcn/ui baseline for React and the shadcn-svelte baseline for Svelte. (`litespec/frontend/ui#select-one-visual-authority`, `litespec/frontend/ui#pin-the-baseline-in-the-shared-package`)
-
-## UI Patterns
-
-A consumer keeps one pattern catalog. Each entry starts from a LiteSpec pattern in `docs/frontend/patterns/`, cites it by ID, and records the chosen option and who chose it.
-
-An agent builds the pattern's Default from its wireframe text with the project's own components, style and design system, and records it with `source: recommended`. It waits for an owner only when the route departs from the Default or no Default exists. To help an owner choose in that case, show the options on the pattern's page on the LiteSpec site and recommend one.
-
-If you see how a pattern could be better, finish the task on the recorded option and put the proposal in your completion report. Leave the decision unchanged, and ask nothing mid-task. A proposal that isn't specific to one product goes to the LiteSpec pattern page once the owner accepts it.
-
-Sources: `litespec/frontend/patterns#keep-one-pattern-catalog`, `litespec/frontend/patterns#start-from-a-litespec-pattern`, `litespec/frontend/patterns#record-who-chose`, `litespec/frontend/patterns#keep-a-visual-registry`, `litespec/frontend/patterns#report-pattern-feedback-after-the-work`, `litespec/frontend/patterns#promote-pattern-improvements`.
-
-## The Book
-
-The book is the model made readable, so it follows LiteSpec and adds nothing of its own:
-
-1. Outline it by the record layers (Intent, Behavior, Implementation, Proof) with the governance records beside them, and place each record under the record its folder and links name.
-2. Label everything with a record type, a field name, a computed state, or a glossary term.
-3. Explain each term with its glossary definition or its record type's question.
-4. Show only statuses, counts, orders and findings that the builder or a check computes.
-5. When the book needs a fact LiteSpec does not define, add it to LiteSpec first as a record field, a computed status or a check.
-6. Link every record, code element, test and finding to its file and line.
-
-Sources: `litespec/core/model#organize-the-book-by-the-record-layers`, `litespec/core/model#name-book-labels-with-litespec-terms`, `litespec/core/model#explain-the-book-from-litespec-definitions`, `litespec/core/model#show-only-computed-judgements-in-the-book`, `litespec/core/model#add-a-missing-fact-to-litespec-before-the-book-shows-it`, `litespec/core/model#point-every-book-entry-to-its-source`.
-
-## Verification
-
-In this repository, run these before a change is done:
-
-```bash
-dotnet build LiteSpec.slnx
-dotnet test --solution LiteSpec.slnx
-dotnet run --project apps/maintain/src/LiteSpec.Maintain -- provisions --check
-dotnet run --project apps/maintain/src/LiteSpec.Maintain -- validate
-git diff --check
-pnpm install --frozen-lockfile
-pnpm --dir apps/cli/book check && pnpm --dir apps/cli/book test && pnpm --dir apps/cli/book build
-pnpm --dir apps/cli/fe-reader check
-pnpm --dir apps/site test && pnpm --dir apps/site build
-```
-
-`provisions --check` fails when the provision index is stale, so run `provisions` without `--check` to write it. The pnpm lines are the web jobs CI runs; a change that passes the .NET checks and fails them is not done.
-
-`litespec-maintain validate` checks schemas, manifest references, provision IDs, page contracts, pattern pages and their wireframes, links and verification marks.
-
-In a consumer, run the gates that the job table in [continuous integration](docs/quality/ci.md) selects for each changed area, Playwright for the browser flows the change affects, and the checks of every selected extension.
-
-Sources: `litespec/core/authoring#run-repeatable-authoring-checks`, `litespec/core/authoring#regenerate-the-provision-index`, `litespec/quality/ci#run-applicable-gates-on-every-pull-request`, `litespec/core/release#run-boundary-selected-checks`.
-
-## Finishing
-
-Compare what the change does with the active records. Report each exact command, its result, what the evidence covers, and every check you skipped with the reason. Name the provisions `rules` returned and how each was judged.
-
-Leave no placeholder implementation, `TODO` or untracked generated output.
-
-Sources: `litespec/core/release#report-verification-exactly`, `litespec/core/system#deliver-one-complete-use-case`, `litespec/core/release#regenerate-application-contracts`, `litespec/core/agent#name-judged-provisions-in-the-completion-report`.
+- Read https://fuse.codes/docs/best-practices for keeping checks fast.
+- Commit finished work so uncommitted files stay well under 500. Past 500 a check skips its kept answer.
+- In tests, find the repository root with `[CallerFilePath]`, not by walking up from `AppContext.BaseDirectory`.
+- Keep template and fixture projects out of the tree with `.fuseignore` or `.template.config`.
+- `fuse status` shows the tree size, the sessions and memory.
+- Run `fuse slim` before a heavy external build. Run `fuse stop` when the engine stops answering.
+<!-- fuse:end -->

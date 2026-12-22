@@ -1,0 +1,35 @@
+type: reaction
+id: reaction/reminders.schedule-reminder-on-todo-item-added
+title: Schedule Reminder on Todo Item Added
+summary: Reacts to TodoItemAdded integration events and dispatches ScheduleReminder.
+triggeredBy:
+- integration-event/todo-item-added
+effects:
+- runs: use-case/reminders.schedule-reminder
+  from:
+    remindAt: occurredAt
+outcomes:
+- name: completed
+  meaning: A reminder schedule was queued for the added todo item.
+- name: skipped
+  meaning: A reminder already existed for the todo item.
+- name: failed
+  meaning: Scheduling could not complete after retries.
+- name: retry-scheduled
+  meaning: Scheduling failed transiently and will be retried.
+onFailure:
+  mode: retry
+  retry:
+    maxAttempts: 3
+    initialDelay: PT1M
+    maxDelay: PT15M
+    backoff: exponential
+  ifExhausted: dead-letter
+  deadLetter:
+    after: P1D
+    action: Record the dead-lettered event and allow manual replay.
+  surfacesIn: entry-point/todo-web
+idempotency:
+  mode: key
+  key: reminder-{todoItemId}
+  scope: global

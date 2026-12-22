@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>LS2001: Application, Infrastructure and WebApi keep implementation types internal sealed.</summary>
-/// <follows>litespec/backend/dotnet/architecture#keep-implementation-types-internal</follows>
+/// <follows>litespec/packs/dotnet/architecture#keep-implementation-types-internal</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
 {
@@ -46,6 +46,16 @@ public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
         var type = (INamedTypeSymbol)context.Symbol;
         if (type.TypeKind != TypeKind.Class || type.IsAbstract)
         {
+            return;
+        }
+
+        if (IsEndpoint(type))
+        {
+            if (type.IsStatic || !type.IsSealed || !IsHidden(type))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2001, type.Locations[0], type.Name));
+            }
+
             return;
         }
 
@@ -91,6 +101,27 @@ public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
         || name.EndsWith("Repository", StringComparison.Ordinal)
         || name.EndsWith("Configuration", StringComparison.Ordinal)
         || name.EndsWith("Projection", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the type implements the endpoint contract or is a stray static endpoint; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True for an IEndpoint implementation or a static Endpoint class.</returns>
+    private static bool IsEndpoint(INamedTypeSymbol type)
+    {
+        if (type.IsStatic && type.Name.EndsWith("Endpoint", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name == "IEndpoint")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the type is hidden; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

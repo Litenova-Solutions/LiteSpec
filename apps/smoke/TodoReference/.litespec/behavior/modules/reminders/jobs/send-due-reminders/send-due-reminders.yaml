@@ -1,0 +1,34 @@
+type: job
+id: job/reminders.send-due-reminders
+title: Send Due Reminders
+summary: Recurring command job executing SendDueReminders with a single-instance pass lease.
+kind: recurring-command
+schedule:
+  every: PT5M
+  timeZone: UTC
+effects:
+- runs: use-case/reminders.send-due-reminders
+outcomes:
+- name: completed
+  meaning: All due reminders were marked Sent.
+- name: nothing-selected
+  meaning: No pending reminder was due.
+- name: failed
+  meaning: Dispatch failed after retries.
+- name: retry-scheduled
+  meaning: Dispatch will retry on the next interval.
+onFailure:
+  mode: retry
+  retry:
+    maxAttempts: 3
+    initialDelay: PT1M
+    maxDelay: PT15M
+    backoff: exponential
+  ifExhausted: dead-letter
+  deadLetter:
+    after: P1D
+    action: Alert operations and allow manual replay.
+  surfacesIn: entry-point/todo-web
+idempotency:
+  mode: state
+  recognizedBy: each reminder already being in Sent state

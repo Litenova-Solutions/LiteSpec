@@ -1,0 +1,72 @@
+type: use-case
+id: use-case/tasks.complete-todo-item
+title: Complete Todo Item
+summary: Transitions a todo item from Open to Completed, persisting CompletedAt and an optional assigned member identifier.
+kind: command
+access:
+  grant: signed-in
+  tenant: none
+  tenantReason: TodoReference is a single-tenant smoke application.
+via:
+- entry-point/todo-web
+http:
+  method: POST
+  route: /api/tasks/todo-items/{todoItemId}/complete
+inputs:
+- name: todoItemId
+  meaning: The todo item identifier to complete.
+  type: id
+  identifies: aggregate/tasks.todo-item
+  required: true
+  origin: caller
+  classification: internal
+- name: assignedMemberId
+  meaning: Optional member identifier recorded on completion; may be omitted or empty.
+  type: id
+  required: false
+  optional: true
+  origin: caller
+  classification: internal
+- name: completedAt
+  meaning: The completion UTC timestamp from the host clock.
+  type: date-time
+  required: true
+  origin: derived
+  source: clock
+  classification: internal
+outputs:
+- name: todoItemId
+  meaning: The completed todo item identifier.
+  type: id
+  identifies: aggregate/tasks.todo-item
+- name: state
+  meaning: The Completed state code.
+  type: text
+- name: completedAt
+  meaning: The persisted completion timestamp.
+  type: date-time
+writes:
+- aggregate/tasks.todo-item
+idempotency:
+  mode: state
+  recognizedBy: the item already being in Completed state
+audit:
+  level: required
+  category: data-mutation
+  target:
+    from: outputs
+    field: todoItemId
+  targetKind: aggregate/tasks.todo-item
+results:
+- id: result/complete-todo-item.completed
+  title: Completed
+  outcome: success
+  meaning: The todo item transitioned to Completed with CompletedAt persisted.
+scenarios:
+- id: scenario/complete-todo-item.completing-an-item-persists-timestamp
+  title: Completing a Todo Item Persists Timestamp
+  given: An Open todo item exists.
+  when: Alex completes the todo item without assigning a member.
+  then: The item moves to Completed and persists CompletedAt in JSONB.
+  result: result/complete-todo-item.completed
+  exercises: []

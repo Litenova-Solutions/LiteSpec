@@ -60,12 +60,12 @@ public sealed class CliArgsTests
         Assert.True(parsed.Help);
     }
 
-    /// <summary>The model check command reports a bogus option before --help and exits 2.</summary>
+    /// <summary>The check command reports a bogus option before --help and exits 2.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact]
     public void ModelCheckBogusOptionWithHelpExits2()
     {
-        var result = TestCli.Run("model", "check", "--bogus", "--help");
+        var result = TestCli.Run("check", "--bogus", "--help");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("--bogus", result.Output, StringComparison.Ordinal);
@@ -78,12 +78,12 @@ public sealed class CliArgsTests
     {
         using var temp = TestCli.Temp("cli-args-home");
 
-        var created = TestCli.Run("new", "topic", "spending.example", "--home", temp.Path);
+        var created = TestCli.Run("record", "new", "topic", "spending.example", "--home", temp.Path);
         Assert.Equal(2, created.Status);
         Assert.Contains("--home", created.Output, StringComparison.Ordinal);
 
         var renamed = TestCli.Run(
-            "rename", "topic/spending.example", "topic/spending.other", "--home", temp.Path);
+            "record", "rename", "topic/spending.example", "topic/spending.other", "--home", temp.Path);
         Assert.Equal(2, renamed.Status);
         Assert.Contains("--home", renamed.Output, StringComparison.Ordinal);
     }
@@ -134,10 +134,10 @@ public sealed class CliArgsTests
     [Fact]
     public void LastResortDetectsJsonFormat()
     {
-        Assert.True(CommandFailure.WantsJson(["model", "--format", "json"]));
-        Assert.True(CommandFailure.WantsJson(["model", "--format=json"]));
-        Assert.False(CommandFailure.WantsJson(["model", "--format", "text"]));
-        Assert.False(CommandFailure.WantsJson(["model"]));
+        Assert.True(CommandFailure.WantsJson(["check", "--format", "json"]));
+        Assert.True(CommandFailure.WantsJson(["check", "--format=json"]));
+        Assert.False(CommandFailure.WantsJson(["check", "--format", "text"]));
+        Assert.False(CommandFailure.WantsJson(["check"]));
     }
 
     /// <summary>Under JSON format a usage error writes one error object on standard output and nothing on standard error.</summary>
@@ -145,7 +145,7 @@ public sealed class CliArgsTests
     [Fact]
     public void ModelCheckUsageErrorUnderJsonWritesOneErrorObject()
     {
-        var result = TestCli.Run("model", "check", "--format", "json", "--bogus");
+        var result = TestCli.Run("check", "--format", "json", "--bogus");
 
         Assert.Equal(2, result.Status);
         Assert.Equal("", result.Stderr);
@@ -159,7 +159,7 @@ public sealed class CliArgsTests
     public void ModelCheckUnreadableProjectUnderJsonWritesOneErrorObject()
     {
         using var temp = TestCli.Temp("model-json-error");
-        var result = TestCli.Run("model", "check", "--root", temp.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", temp.Path, "--format", "json");
 
         Assert.Equal(2, result.Status);
         Assert.Equal("", result.Stderr);

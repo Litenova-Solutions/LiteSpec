@@ -6,16 +6,15 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     Walks the consumer's files for the UI checks: existence, containment,
 ///     and every file under a directory that matches, in a stable order.
 /// </summary>
-/// <follows>litespec/frontend/ui#select-one-visual-authority</follows>
-/// <follows>litespec/frontend/ui#pin-the-baseline-in-the-shared-package</follows>
-/// <follows>litespec/frontend/web/ui#track-source-changes</follows>
+/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</follows>
+/// <follows>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</follows>
 static class FileWalk
 {
     /// <summary>
     ///     The native app folders a web frontend may hold beside its source. The UI walk leaves
     ///     them out on top of the folders every walk skips; the code readers still read them.
     /// </summary>
-    static readonly string[] NativeAppFolders = ["android", "ios"];
+    static readonly string[] NativeAppFolders = ["ios"];
 
     /// <summary>Whether a path exists as a file or a directory.</summary>
     /// <param name="path">The path to test.</param>

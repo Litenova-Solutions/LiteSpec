@@ -1,0 +1,12 @@
+# __PROJECT__ Agent Notes
+
+<!-- generated:litespec -->
+This project follows LiteSpec __LITESPEC_VERSION__: size small, shape server, stacks dotnet, svelte.
+Persistence and extensions: sqlite with efcore; extensions none.
+Run these commands from the consumer root: `dotnet litespec sync`, `dotnet litespec check`, and `dotnet litespec verify`.
+Start `dotnet litespec serve` once per session and call the four MCP tools: `litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`.
+Hand-written code belongs only in the eight hand-written slots of the 8-Slot Hand-Written Taxonomy: four partial hooks (aggregate root behavior, custom cross-field validation, custom non-declarative handler, custom module adapter wiring) and four pure slots (domain entities, values, policies, and rare domain services; complex read-model projections and SQL readers; external adapters, migrations, and schema upcasters; custom UI domain widgets and non-declarative proofs). Every other generated file is sealed.
+Generated source code is handover-ready enterprise source code (`litespec/core/principles#generate-handover-ready-enterprise-source-code`): manufacture idiomatic, high-cohesion DDD, CQRS, and LiteBus files that a human team can own offline without LiteSpec or AI. Keep one architectural concern per file (`Inputs/`, `Outputs/`, `Definitions/*`, `*Validator`, `*Parser`/`*Parsed`, separated wiring); fix YAML explicitness and renderer precision rather than collapsing or deleting generated boundaries to reduce file count.
+Folder structure is a core, non-negotiable contract of the software factory in LiteSpec v7, not a guideline or suggestion, and drift from declared folders, including placing domain exceptions outside their folder or nesting types, is a hard failure. Every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs`, and `Exceptions/` is flat and generated-only with zero subfolders, zero hand-written exception files, and zero nested or inline `*DomainException` classes inside aggregates, builders, services, value objects, or transitions, enforced by `LS1006` and `ClosedFolderDomainChecks`.
+Strict canonical naming applies in LiteSpec v7 with no short-name or `clrType` override flexibility. Naming and folder rules stay strict and rigid in v7, and flexibility overrides are deferred to later versions once strict baselines prove out.
+<!-- /generated:litespec -->

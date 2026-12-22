@@ -44,7 +44,7 @@ public sealed class ContractBreakTests
         var file = Path.Combine(temp.Path, "borrow-copy.yaml");
         var before = TestModel.Record(
             "result", "result/borrow-copy.copy-unavailable", file,
-            """{"outcome": "refusal", "code": "lending.copy-not-available", "meaning": "The copy is on loan."}""");
+            """{"outcome": "refusal", "refusal": "refusal/lending.copy-not-available", "meaning": "The copy is on loan."}""");
         var after = TestModel.Record(
             "result", "result/borrow-copy.copy-unavailable", file,
             """{"outcome": "refusal", "meaning": "The copy is on loan."}""");
@@ -70,10 +70,10 @@ public sealed class ContractBreakTests
         var file = Path.Combine(temp.Path, "borrow-copy.yaml");
         var before = TestModel.Record(
             "result", "result/borrow-copy.copy-unavailable", file,
-            """{"outcome": "refusal", "code": "lending.copy-not-available", "meaning": "The copy is on loan."}""");
+            """{"outcome": "refusal", "refusal": "refusal/lending.copy-not-available", "meaning": "The copy is on loan."}""");
         var after = TestModel.Record(
             "result", "result/borrow-copy.copy-unavailable", file,
-            """{"outcome": "refusal", "code": "lending.copy-on-loan", "meaning": "The copy is on loan."}""");
+            """{"outcome": "refusal", "refusal": "refusal/lending.copy-on-loan", "meaning": "The copy is on loan."}""");
 
         var findings = ContractBreaks.Find(
             TestModel.Model(config, before),
@@ -98,7 +98,7 @@ public sealed class ContractBreakTests
             """{"outcome": "refusal", "meaning": "The copy is on loan."}""");
         var after = TestModel.Record(
             "result", "result/borrow-copy.copy-unavailable", file,
-            """{"outcome": "refusal", "code": "lending.copy-not-available", "meaning": "The copy is on loan."}""");
+            """{"outcome": "refusal", "refusal": "refusal/lending.copy-not-available", "meaning": "The copy is on loan."}""");
 
         var findings = ContractBreaks.Find(
             TestModel.Model(config, before),
@@ -117,10 +117,10 @@ public sealed class ContractBreakTests
         var file = Path.Combine(temp.Path, "loan-shipped.yaml");
         var before = TestModel.Record(
             "integration-event", "integration-event/loan-shipped", file,
-            """{"direction": "out", "eventType": "library.loan.shipped", "payload": [{"name": "loanId"}]}""");
+            """{"direction": "send", "eventType": "library.loan.shipped", "fields": [{"name": "loanId"}]}""");
         var after = TestModel.Record(
             "integration-event", "integration-event/loan-shipped", file,
-            """{"direction": "out", "eventType": "library.loan.shipped", "payload": [{"name": "loanId"}, {"name": "copyId"}]}""");
+            """{"direction": "send", "eventType": "library.loan.shipped", "fields": [{"name": "loanId"}, {"name": "copyId"}]}""");
 
         var findings = ContractBreaks.Find(
             TestModel.Model(config, before),
@@ -142,10 +142,10 @@ public sealed class ContractBreakTests
         var file = Path.Combine(temp.Path, "loan-shipped.yaml");
         var before = TestModel.Record(
             "integration-event", "integration-event/loan-shipped", file,
-            """{"title": "Loan shipped", "direction": "out", "eventType": "library.loan.shipped"}""");
+            """{"title": "Loan shipped", "direction": "send", "eventType": "library.loan.shipped"}""");
         var after = TestModel.Record(
             "integration-event", "integration-event/loan-shipped", file,
-            """{"title": "Loan is shipped", "direction": "out", "eventType": "library.loan.shipped"}""");
+            """{"title": "Loan is shipped", "direction": "send", "eventType": "library.loan.shipped"}""");
 
         var findings = ContractBreaks.Find(
             TestModel.Model(config, before),
@@ -164,7 +164,7 @@ public sealed class ContractBreakTests
         var file = Path.Combine(temp.Path, "loan-shipped.yaml");
         var before = TestModel.Record(
             "integration-event", "integration-event/loan-shipped", file,
-            """{"direction": "out", "eventType": "library.loan.shipped"}""");
+            """{"direction": "send", "eventType": "library.loan.shipped"}""");
 
         var findings = ContractBreaks.Find(
             TestModel.Model(config, before),
@@ -288,7 +288,7 @@ public sealed class ContractBreakTests
             Path.Combine(folder.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml"),
             "result/borrow-copy.copy-unavailable");
 
-        var json = TestCli.Run("model", "check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
+        var json = TestCli.Run("check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
         var breaks = BreaksOf(json.Stdout);
 
         Assert.Equal(1, json.Status);
@@ -296,7 +296,7 @@ public sealed class ContractBreakTests
         Assert.Equal("S", breaking.Level);
         Assert.Equal("blocking", breaking.Outcome);
 
-        var text = TestCli.Run("model", "check", "--root", folder.Path, "--since", "HEAD");
+        var text = TestCli.Run("check", "--root", folder.Path, "--since", "HEAD");
 
         Assert.Equal(1, text.Status);
         Assert.Contains("[contract-break]", text.Output);
@@ -314,7 +314,7 @@ public sealed class ContractBreakTests
         var file = Path.Combine(folder.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "loan-shipped", "loan-shipped.yaml");
         File.WriteAllText(file, File.ReadAllText(file).Replace("The lent loan.", "The shipped loan.", StringComparison.Ordinal));
 
-        var json = TestCli.Run("model", "check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
+        var json = TestCli.Run("check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
         var breaks = BreaksOf(json.Stdout);
 
         Assert.Equal(1, json.Status);
@@ -332,7 +332,7 @@ public sealed class ContractBreakTests
         CopyBase(folder.Path);
         CommitAll(folder.Path);
 
-        var json = TestCli.Run("model", "check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
+        var json = TestCli.Run("check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
 
         Assert.Empty(BreaksOf(json.Stdout));
     }

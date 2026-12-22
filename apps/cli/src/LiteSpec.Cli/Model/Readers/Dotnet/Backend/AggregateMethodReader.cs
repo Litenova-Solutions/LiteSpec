@@ -46,7 +46,8 @@ static class AggregateMethodReader
                 }
 
                 var uses = MarkReader.Read(method)
-                    .Where(mark => mark.RecordId.StartsWith("use-case/", StringComparison.Ordinal))
+                    .Where(mark => mark.Verb == MarkVerb.Implements && mark.ProvesImplementation
+                        && mark.RecordId.StartsWith("use-case/", StringComparison.Ordinal))
                     .Select(mark => mark.RecordId)
                     .ToList();
 

@@ -1,0 +1,21 @@
+type: aggregate
+id: aggregate/tasks.todo-list
+title: Todo List
+summary: A named list grouping todo items owned by an account.
+states:
+- name: Active
+  meaning: The todo list accepts new items.
+transitions:
+- from: "-"
+  to: Active
+  movedBy: use-case/tasks.create-todo-list
+data:
+- name: title
+  meaning: The display title of the todo list.
+  classification: internal
+- name: ownerAccountId
+  meaning: The account that created the todo list.
+  classification: internal
+- name: state
+  meaning: The lifecycle state of the todo list.
+  classification: internal

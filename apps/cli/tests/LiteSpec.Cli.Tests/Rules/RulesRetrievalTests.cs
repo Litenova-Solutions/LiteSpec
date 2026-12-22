@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Rules;
@@ -7,10 +8,39 @@ namespace LiteSpec.Cli.Tests.Rules;
 ///     The retrieval evaluation: each case names a real path or record id with the
 ///     provisions a reviewer agrees apply. Every agreed provision must be returned,
 ///     collapsed into its record line, or left out by its applicability condition,
-///     and at least 0.8 of the returned provisions must be agreed.
+///     and at least 0.8 of the returned provisions must be agreed. The evaluation
+///     queries with --all, so the one-line checked summary hides no agreed provision.
+///     The Decided group holds decisions and waivers, never provisions, so it stays
+///     out of the returned count. The agreed sets live in the rules-eval fixtures.
 /// </summary>
-public sealed class RulesRetrievalTests
+public sealed class RulesRetrievalTests : IClassFixture<RulesRetrievalTests.LargeFixture>
 {
+    /// <summary>The shared large fixture, prepared once for the class.</summary>
+    readonly LargeFixture large;
+
+    /// <summary>The loaded evaluation, read once for every case.</summary>
+    static readonly Lazy<Evaluation> CasesCache = new(LoadCases);
+
+    /// <summary>The provision artifacts and conditions, read once for every case.</summary>
+    static readonly Lazy<Dictionary<string, (string Artifact, string When)>> FieldsCache = new(LoadProvisionFields);
+
+    /// <summary>Initializes a new instance of the <see cref="RulesRetrievalTests"/> class with the shared large fixture.</summary>
+    /// <param name="large">The large fixture, prepared once for the class.</param>
+    public RulesRetrievalTests(LargeFixture large) => this.large = large;
+
+    /// <summary>The large fixture prepared once, read by every plain evaluation case of the class.</summary>
+    public sealed class LargeFixture : IDisposable
+    {
+        /// <summary>Initializes a new instance of the <see cref="LargeFixture"/> class and prepares the large fixture.</summary>
+        public LargeFixture() => Folder = ModelFixture.Prepare("large");
+
+        /// <summary>Gets the folder holding the prepared fixture.</summary>
+        internal TempFolder Folder { get; }
+
+        /// <summary>Deletes the prepared fixture.</summary>
+        public void Dispose() => Folder.Dispose();
+    }
+
     /// <summary>Every evaluation case name.</summary>
     /// <returns>One row per case, holding the case name.</returns>
     public static IEnumerable<object[]> CaseNames() =>
@@ -26,13 +56,22 @@ public sealed class RulesRetrievalTests
         var evaluation = Cases();
         var agreed = evaluation.Agreed[name];
         var target = evaluation.Targets[name];
-        var root = evaluation.Roots[name];
-        var result = TestCli.Run("rules", "--root", root, target);
+        using var prepared = evaluation.Roots[name] == "large" && EvaluationFile(name) is not null
+            ? ModelFixture.Prepare("large")
+            : null;
+        var root = prepared?.Path
+            ?? (evaluation.Roots[name] == "large" ? large.Folder.Path : TestCli.Fixture("rules-basic"));
+        if (prepared is not null && EvaluationFile(name) is { } evaluationFile)
+        {
+            AddFile(prepared, evaluationFile.Relative, evaluationFile.Contents);
+        }
+        var result = TestCli.Run("record", "rules", "--root", root, target, "--all");
 
         Assert.Equal(0, result.Status);
 
         var lines = result.Output.Split('\n').Select(line => line.Trim()).ToList();
-        var returned = lines
+        var provisions = WithoutDecided(lines).ToList();
+        var returned = provisions
             .Where(line => line.StartsWith("- ", StringComparison.Ordinal))
             .Select(line => line[2..(line.IndexOf(':') > 2 ? line.IndexOf(':') : line.Length)].Trim())
             .Where(id => id.Length > 0)
@@ -90,7 +129,7 @@ public sealed class RulesRetrievalTests
             }
 
             var type = record[..slash].ToLowerInvariant();
-            string[] candidates = type == "event" ? [type, "domain-event"] : [type];
+            string[] candidates = [type];
 
             if (candidates.Any(candidate => artifacts.Contains(candidate)))
             {
@@ -108,9 +147,13 @@ public sealed class RulesRetrievalTests
     static bool HasWhen(string id, Dictionary<string, (string Artifact, string When)> fields) =>
         fields.TryGetValue(id, out var found) && found.When.Length > 0;
 
+    /// <summary>The provision artifacts and conditions by identifier, read once for every case.</summary>
+    /// <returns>The artifact and condition of each provision.</returns>
+    static Dictionary<string, (string Artifact, string When)> ProvisionFields() => FieldsCache.Value;
+
     /// <summary>The provision artifacts and conditions by identifier, from the carried provisions file.</summary>
     /// <returns>The artifact and condition of each provision.</returns>
-    static Dictionary<string, (string Artifact, string When)> ProvisionFields()
+    static Dictionary<string, (string Artifact, string When)> LoadProvisionFields()
     {
         var file = Path.Combine(TestCli.Repository, "docs", "reference", "provisions.json");
         var fields = new Dictionary<string, (string Artifact, string When)>(StringComparer.Ordinal);
@@ -158,9 +201,34 @@ public sealed class RulesRetrievalTests
         Dictionary<string, string> Targets,
         Dictionary<string, string> Roots);
 
+    /// <summary>Removes the Decided group lines: followed decisions and covering waivers are not provisions.</summary>
+    /// <param name="lines">The trimmed output lines.</param>
+    /// <returns>The lines outside the Decided group.</returns>
+    static IEnumerable<string> WithoutDecided(IEnumerable<string> lines)
+    {
+        var inDecided = false;
+
+        foreach (var line in lines)
+        {
+            if (!line.StartsWith("- ", StringComparison.Ordinal) && line.EndsWith(':'))
+            {
+                inDecided = string.Equals(line, "Decided:", StringComparison.Ordinal);
+            }
+
+            if (!inDecided)
+            {
+                yield return line;
+            }
+        }
+    }
+
+    /// <summary>The loaded evaluation sets and cases, read once for every case.</summary>
+    /// <returns>The loaded evaluation.</returns>
+    static Evaluation Cases() => CasesCache.Value;
+
     /// <summary>Loads the evaluation sets and cases from the rules-eval fixtures.</summary>
     /// <returns>The loaded evaluation.</returns>
-    static Evaluation Cases()
+    static Evaluation LoadCases()
     {
         var sets = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
@@ -213,13 +281,36 @@ public sealed class RulesRetrievalTests
             targets[name] = entry.GetProperty("target").GetString()!;
             roots[name] = entry.GetProperty("root").GetString()! switch
             {
-                "claimwick" => Path.Combine(TestCli.Repository, "examples", "claimwick"),
-                "rules-basic" => TestCli.Fixture("rules-basic"),
-                "rules-layered" => TestCli.Fixture("rules-layered"),
+                "large" or "rules-basic" => entry.GetProperty("root").GetString()!,
                 var other => throw new InvalidOperationException($"Unknown evaluation root '{other}'."),
             };
         }
 
         return new Evaluation(agreed, targets, roots);
+    }
+
+    /// <summary>The one file a large-fixture evaluation case targets but the fixture does not carry, or null when the case adds none.</summary>
+    /// <param name="name">The evaluation case name.</param>
+    /// <returns>The added file path and contents, or null for a case that adds none.</returns>
+    static (string Relative, string Contents)? EvaluationFile(string name) => name switch
+    {
+        "backend-state-record" => ("apps/api/src/Modules/Library.Lending/Domain/Loans/States/LoanState.cs", "namespace Library.Lending.Domain.Loans.States;\n\n/// <summary>One lifecycle state of a loan.</summary>\ninternal abstract record LoanState;\n"),
+        "backend-value-object" => ("apps/api/src/Library.Kernel/Values/ShelfMark.cs", "namespace Library.Kernel.Values;\n\n/// <summary>One exact shelf mark for a copy.</summary>\npublic sealed record ShelfMark\n{\n    private ShelfMark(string code) => Code = code;\n    public string Code { get; }\n    public static ShelfMark Create(string code) => new(code);\n}\n"),
+        "backend-domain-abstraction" => ("apps/api/src/Library.Kernel/Domain/IDomainEvent.cs", "namespace Library.Kernel.Domain;\n\n/// <summary>One immutable business fact an aggregate raised.</summary>\npublic interface IDomainEvent;\n"),
+        "backend-domain-event" => ("apps/api/src/Modules/Library.Lending/Domain/Loans/Events/LoanBorrowedDomainEvent.cs", "namespace Library.Lending.Domain.Loans.Events;\n\n/// <summary>A copy was lent.</summary>\ninternal sealed class LoanBorrowedDomainEvent;\n"),
+        "backend-endpoint" => ("apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.cs", "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\n/// <summary>Borrow copy endpoint.</summary>\n/// <implements>use-case/lending.borrow-copy</implements>\npublic sealed class BorrowCopyEndpoint;\n"),
+        "operations-proxy" => ("deploy/Caddyfile", "# <follows>decision/0001-loan-period</follows>\n# The library serves readers behind one proxy.\n\nloans.example {\n\treverse_proxy localhost:8080\n}\n"),
+        _ => null,
+    };
+
+    /// <summary>Adds one file to a temporary consumer root.</summary>
+    /// <param name="root">The temporary consumer root.</param>
+    /// <param name="relative">The file path, with forward-slash segments.</param>
+    /// <param name="contents">The file contents.</param>
+    static void AddFile(TempFolder root, string relative, string contents)
+    {
+        var file = Path.Combine(root.Path, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, contents);
     }
 }

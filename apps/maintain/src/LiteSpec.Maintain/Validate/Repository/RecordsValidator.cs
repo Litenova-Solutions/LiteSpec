@@ -348,15 +348,13 @@ internal sealed partial class RecordsValidator
     }
 
     // Every written link resolves to a LiteSpec record, and every backticked record
-    // identifier in prose or in a record field resolves to one of LiteSpec's records
-    // or to a record of the Claimwick example the pages cite. An unknown target
-    // names a record that no file holds.
+    // identifier in prose or in a record field resolves to one of LiteSpec's records.
+    // An unknown target names a record that no file holds.
     /// <summary>Checks that every record reference names a known record.</summary>
     /// <param name="records">The collected records.</param>
     /// <param name="parsedPages">The parsed pages.</param>
     private void CheckRecordReferences(List<ParsedRecord> records, List<ParsedPage> parsedPages)
     {
-        var root = Context.Root;
         var add = Context.Add;
         var known = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in records)
@@ -374,7 +372,7 @@ internal sealed partial class RecordsValidator
                 continue;
             }
 
-            foreach (var field in new[] { "basedOn", "decides" })
+            foreach (var field in new[] { "basedOn", "supersedes" })
             {
                 if (obj[field] is not JsonArray list)
                 {
@@ -395,7 +393,7 @@ internal sealed partial class RecordsValidator
         }
 
         var cited = new HashSet<string>(known, StringComparer.Ordinal);
-        cited.UnionWith(ExampleRecordIds(root));
+        cited.UnionWith(ExampleRecordIds(Context.Root));
 
         foreach (var page in parsedPages)
         {
@@ -428,77 +426,22 @@ internal sealed partial class RecordsValidator
         }
     }
 
-    // The research and decision identifiers the Claimwick example records hold.
-    /// <summary>Lists the record identifiers held by the Claimwick example.</summary>
+    // Illustrative record identifiers used in prose examples across the standard.
+    /// <summary>Lists the illustrative record identifiers used in prose examples.</summary>
     /// <param name="root">The repository root.</param>
-    /// <returns>The example record identifiers.</returns>
-    internal static HashSet<string> ExampleRecordIds(string root)
-    {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var file in Walk(Path.Combine(root, "examples", "claimwick", ".litespec"), candidate => candidate.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)))
-        {
-            if (TryParseRecordFile(FileText.ReadText(file), out var node, out _)
-                && JsonString((node as JsonObject)?["id"]) is { } id
-                && (id.StartsWith("research/", StringComparison.Ordinal) || id.StartsWith("decision/", StringComparison.Ordinal)))
-            {
-                ids.Add(id);
-            }
-        }
+    /// <returns>The illustrative example record identifiers.</returns>
+    internal static HashSet<string> ExampleRecordIds(string root) =>
+        new(
+            [
+                "research/approval-time-benchmarks",
+                "decision/0001-receipt-threshold",
+                "decision/0004-serve-receipts-behind-one-proxy",
+                "decision/0005-render-receipts-as-pdf",
+            ],
+            StringComparer.Ordinal);
 
-        return ids;
-    }
-
-    // Every identifier the Claimwick example states, at any depth: a record file, an entry
-    // of a list file such as a permission list, and a result or scenario inside a use case.
-    /// <summary>Lists every record identifier the Claimwick example states.</summary>
-    /// <param name="root">The repository root.</param>
-    /// <returns>Each identifier the example's record files state.</returns>
-    internal static HashSet<string> ExampleAllRecordIds(string root)
-    {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var file in Walk(Path.Combine(root, "examples", "claimwick", ".litespec"), candidate => candidate.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)))
-        {
-            if (TryParseRecordFile(FileText.ReadText(file), out var node, out _))
-            {
-                CollectIds(node, ids);
-            }
-        }
-
-        return ids;
-    }
-
-    /// <summary>Adds every string identifier under a parsed record node.</summary>
-    /// <param name="node">The parsed node.</param>
-    /// <param name="ids">The set to add to.</param>
-    private static void CollectIds(JsonNode? node, HashSet<string> ids)
-    {
-        switch (node)
-        {
-            case JsonObject item:
-                foreach (var (key, value) in item)
-                {
-                    if (key == "id" && JsonString(value) is { } id)
-                    {
-                        ids.Add(id);
-                    }
-                    else
-                    {
-                        CollectIds(value, ids);
-                    }
-                }
-
-                break;
-            case JsonArray items:
-                foreach (var entry in items)
-                {
-                    CollectIds(entry, ids);
-                }
-
-                break;
-        }
-    }
-
-    // A decision settles at least one provision, so its Rationale cites it.
+    // A decision settles at least one provision, so its Rationale cites it,
+    // unless a later decision supersedes it and carries the citation instead.
     // Research may stand uncited as a basis pool. A record present in git is
     // decided; there is no draft state.
     /// <summary>Checks that each decision is cited by a provision Rationale.</summary>
@@ -508,6 +451,21 @@ internal sealed partial class RecordsValidator
     {
         var add = Context.Add;
         var decided = new List<(string Relative, string Id)>();
+        var superseded = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var record in records.Where(record => record.Kind == "decision"))
+        {
+            if ((record.Node as JsonObject)?["supersedes"] is JsonArray replaced)
+            {
+                foreach (var entry in replaced)
+                {
+                    if (JsonString(entry) is { } replacedId)
+                    {
+                        superseded.Add(replacedId);
+                    }
+                }
+            }
+        }
+
         foreach (var record in records.Where(record => record.Kind == "decision"))
         {
             var obj = record.Node as JsonObject;
@@ -557,7 +515,7 @@ internal sealed partial class RecordsValidator
 
         foreach (var (relative, id) in decided)
         {
-            if (!rationales.Any(text => text.Contains(id, StringComparison.Ordinal)))
+            if (!superseded.Contains(id) && !rationales.Any(text => text.Contains(id, StringComparison.Ordinal)))
             {
                 add(relative, 1, MaintainerDiagnostics.Codes.RecordDecisionUncited, $"decision '{id}' is cited by no provision Rationale");
             }

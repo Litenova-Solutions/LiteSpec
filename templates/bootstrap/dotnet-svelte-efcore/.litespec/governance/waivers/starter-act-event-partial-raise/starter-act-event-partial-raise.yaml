@@ -1,0 +1,11 @@
+type: waiver
+id: waiver/starter-act-event-partial-raise
+title: Starter Act Event Partial Raise
+summary: The recorded event is raised in the hand-written part of the aggregate act.
+kind: lasting
+waives:
+- act-event-unimplemented
+appliesTo:
+- use-case/health.record-check-in
+reason: The generated record-check-in act calls the hand-written RecordCheckInBody part, which raises the recorded domain event; the declared raise is implemented there.
+consequences: The starter keeps the declared raise in its record; the finding returns if the hand-written body stops raising the event.

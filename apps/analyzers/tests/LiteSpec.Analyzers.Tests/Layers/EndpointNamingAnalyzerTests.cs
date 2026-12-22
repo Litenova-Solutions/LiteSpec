@@ -62,20 +62,52 @@ public sealed class EndpointNamingAnalyzerTests
             internal sealed class CreateDraftRoute : IEndpoint
             {
             }
-            """, assemblyName: "Shop.Application");
+            """, path: "Shop.Spending/Application/Source.cs");
 
-    /// <summary>LS2006 follows the LiteSpecLayer property over the assembly name.</summary>
+    /// <summary>LS2006 reports a transport Mcp endpoint without its suffix.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
-    [Fact(DisplayName = "LS2006 follows the LiteSpecLayer property over the assembly name")]
-    public Task FollowsTheDeclaredLayer() =>
+    [Fact(DisplayName = "LS2006 reports a transport Mcp endpoint without its suffix")]
+    public Task ReportsAnMcpEndpointWithoutItsSuffix() =>
         Verify.AnalyzerAsync<EndpointNamingAnalyzer>("""
-            namespace Shop.Core;
+            namespace Claimwick.Spending.Mcp.Expenses.ReimburseExpense;
 
             public interface IEndpoint { }
 
-            internal sealed class {|LS2006:CreateDraftRoute|} : IEndpoint
+            internal sealed class {|LS2006:ReimburseExpenseTool|} : IEndpoint
             {
             }
-            """, assemblyName: "Shop.Core", layer: "WebApi");
+            """, assemblyName: "Claimwick.Spending",
+            path: "Claimwick.Spending/Mcp/Expenses/ReimburseExpense/ReimburseExpenseTool.cs");
+
+    /// <summary>LS2006 accepts a transport Mcp endpoint with its suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2006 accepts a transport Mcp endpoint with its suffix")]
+    public Task AcceptsAnMcpEndpointWithItsSuffix() =>
+        Verify.AnalyzerAsync<EndpointNamingAnalyzer>("""
+            namespace Claimwick.Spending.Mcp.Expenses.ReimburseExpense;
+
+            public interface IEndpoint { }
+
+            internal sealed class ReimburseExpenseEndpoint : IEndpoint
+            {
+            }
+            """, assemblyName: "Claimwick.Spending",
+            path: "Claimwick.Spending/Mcp/Expenses/ReimburseExpense/ReimburseExpenseEndpoint.cs");
+
+    /// <summary>LS2006 ignores a transport Mcp tool outside the endpoint contract.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2006 ignores a transport Mcp tool outside the endpoint contract")]
+    public Task IgnoresAnMcpToolOutsideTheEndpointContract() =>
+        Verify.AnalyzerAsync<EndpointNamingAnalyzer>("""
+            namespace Claimwick.Spending.Mcp.Expenses.ReimburseExpense;
+
+            internal sealed class ReimburseExpenseTool
+            {
+            }
+            """, assemblyName: "Claimwick.Spending",
+            path: "Claimwick.Spending/Mcp/Expenses/ReimburseExpense/ReimburseExpenseTool.cs");
+
 }

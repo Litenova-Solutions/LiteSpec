@@ -5,31 +5,33 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>model render</c> rewrites marked skill copies, <c>model check</c> reports drift and an unread CLAUDE.md, and the carried skill frontmatter parses as YAML.</summary>
+/// <summary>Proves <c>litespec sync</c> writes the skill copy under <c>.agents/skills/litespec</c>, <c>litespec check</c> reports drift there and nowhere else, and the carried skill frontmatter parses as YAML.</summary>
 public sealed class AgentProtocolSkillTests
 {
-    /// <summary>Check reports skill-drift after a hand edit, and render rewrites the copy.</summary>
+    /// <summary>Check blocks on skill-drift after a hand edit, and sync rewrites the copy.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "check reports skill-drift and render rewrites the copy")]
-    public void CheckReportsSkillDriftAndRenderRewritesIt()
+    [Fact(DisplayName = "check reports skill-drift and sync rewrites the copy")]
+    public void CheckReportsSkillDriftAndSyncRewritesIt()
     {
-        using var fixture = ModelFixture.Prepare("small");
-        Assert.Equal(0, TestCli.Run("skill", "add", "--agent", "agents", "--root", fixture.Path).Status);
+        using var fixture = PrepareSynced();
+        SyncAgents(fixture.Path);
         var entry = Join(fixture.Path, ".agents/skills/litespec/SKILL.md");
+        Assert.True(File.Exists(entry), "sync writes the main skill copy");
         File.WriteAllText(entry, File.ReadAllText(entry) + "drift\n");
 
-        var drifted = TestCli.Run("model", "check", "--root", fixture.Path);
+        var drifted = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, drifted.Status);
         Assert.Contains("[skill-drift]", drifted.Output, StringComparison.Ordinal);
+        Assert.Contains("skill-drift (level G)", drifted.Output, StringComparison.Ordinal);
 
-        var rewritten = TestCli.Run("model", "render", "--root", fixture.Path);
+        var rewritten = TestCli.Run("sync", "--root", fixture.Path);
 
-        Assert.Equal(0, rewritten.Status);
-        Assert.Contains(".agents/skills/litespec/SKILL.md", rewritten.Stdout, StringComparison.Ordinal);
+        Assert.True(rewritten.Status == 0, rewritten.Output);
+        Assert.Contains(".agents/skills/litespec/SKILL.md", rewritten.Stdout.Replace(Path.DirectorySeparatorChar, '/'), StringComparison.Ordinal);
         Assert.DoesNotContain("drift\n", File.ReadAllText(entry), StringComparison.Ordinal);
 
-        var checkedResult = TestCli.Run("model", "check", "--root", fixture.Path);
+        var checkedResult = TestCli.Run("check", "--root", fixture.Path);
         Assert.True(checkedResult.Status == 0, checkedResult.Output);
         Assert.DoesNotContain("[skill-drift]", checkedResult.Output, StringComparison.Ordinal);
     }
@@ -39,177 +41,146 @@ public sealed class AgentProtocolSkillTests
     [Fact(DisplayName = "check stays clean without a skill copy")]
     public void CheckStaysCleanWithoutASkillCopy()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.True(result.Status == 0, result.Output);
         Assert.DoesNotContain("skill-drift", result.Output, StringComparison.Ordinal);
     }
 
-    /// <summary>Check ignores a skill copy without the marker, and render leaves it alone.</summary>
+    /// <summary>Check ignores a skill copy without the marker, and sync replaces the reserved copy path.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
     [Fact(DisplayName = "check ignores a skill copy without the marker")]
     public void CheckIgnoresAForeignSkillCopy()
     {
-        using var fixture = ModelFixture.Prepare("small");
-        Assert.Equal(0, TestCli.Run("model", "render", "--root", fixture.Path).Status);
+        using var fixture = PrepareSynced();
+        SyncAgents(fixture.Path);
         var folder = Join(fixture.Path, ".agents/skills/litespec");
+        Directory.Delete(folder, recursive: true);
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "SKILL.md"), "---\nname: litespec\ndescription: Mine.\n---\n\n# Mine\n");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.True(result.Status == 0, result.Output);
         Assert.DoesNotContain("skill-drift", result.Output, StringComparison.Ordinal);
 
-        var rendered = TestCli.Run("model", "render", "--root", fixture.Path);
+        var synced = TestCli.Run("sync", "--root", fixture.Path);
 
-        Assert.Equal(0, rendered.Status);
-        Assert.Equal("---\nname: litespec\ndescription: Mine.\n---\n\n# Mine\n", File.ReadAllText(Path.Combine(folder, "SKILL.md")));
-        Assert.DoesNotContain("skills/litespec", rendered.Stdout, StringComparison.Ordinal);
+        Assert.True(synced.Status == 0, synced.Output);
+        Assert.Contains("generated-by: litespec", File.ReadAllText(Path.Combine(folder, "SKILL.md")), StringComparison.Ordinal);
     }
 
-    /// <summary>Check ignores a drifted global copy outside the project.</summary>
+    /// <summary>Check ignores a drifted marked copy under a retired skill folder.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "check ignores a drifted global copy")]
-    public void CheckIgnoresGlobalCopies()
+    [Fact(DisplayName = "check ignores drift under a retired skill folder")]
+    public void CheckIgnoresRetiredSkillFolders()
     {
-        using var fixture = ModelFixture.Prepare("small");
-        using var userHome = TestCli.Temp("skill-global-check");
-        var environment = new Dictionary<string, string> { ["LITESPEC_SKILL_HOME"] = userHome.Path };
-        Assert.Equal(0, TestCli.Run(["skill", "add", "--global", "--agent", "agents"], environment: environment).Status);
-        var entry = Join(userHome.Path, ".agents/skills/litespec/SKILL.md");
-        File.WriteAllText(entry, File.ReadAllText(entry) + "drift\n");
+        using var fixture = PrepareSynced();
+        SyncAgents(fixture.Path);
+        var folder = Join(fixture.Path, ".claude/skills/litespec");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "SKILL.md"),
+            "---\nname: litespec\ndescription: Old copy.\nmetadata:\n  generated-by: litespec\n---\n\n# Old\ndrift\n");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.True(result.Status == 0, result.Output);
         Assert.DoesNotContain("skill-drift", result.Output, StringComparison.Ordinal);
     }
 
-    /// <summary>Render leaves a current skill copy alone and reports no rewritten file for it.</summary>
+    /// <summary>Sync leaves a current skill copy alone on the next run.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "render leaves a current skill copy alone")]
-    public void RenderLeavesACurrentSkillCopyAlone()
+    [Fact(DisplayName = "sync leaves a current skill copy alone")]
+    public void SyncLeavesACurrentSkillCopyAlone()
     {
-        using var fixture = ModelFixture.Prepare("small");
-        Assert.Equal(0, TestCli.Run("skill", "add", "--agent", "agents", "--root", fixture.Path).Status);
-        Assert.Equal(0, TestCli.Run("model", "render", "--root", fixture.Path).Status);
+        using var fixture = PrepareSynced();
+        SyncAgents(fixture.Path);
+        var entry = Join(fixture.Path, ".agents/skills/litespec/SKILL.md");
+        var afterFirst = File.ReadAllText(entry);
 
-        var second = TestCli.Run("model", "render", "--root", fixture.Path);
+        var second = TestCli.Run("sync", "--root", fixture.Path);
 
-        Assert.Equal(0, second.Status);
-        Assert.Contains("0 files rewritten.", second.Stdout, StringComparison.Ordinal);
-        Assert.DoesNotContain("skills/litespec", second.Stdout, StringComparison.Ordinal);
+        Assert.True(second.Status == 0, second.Output);
+        Assert.Equal(afterFirst, File.ReadAllText(entry));
+        Assert.DoesNotContain("skills/litespec", second.Stdout.Replace(Path.DirectorySeparatorChar, '/'), StringComparison.Ordinal);
     }
 
-    /// <summary>Check reports an extra file in a marked copy as drift, and render removes it.</summary>
+    /// <summary>Check blocks on an extra file in a marked copy as skill-drift, and sync removes it.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
     [Fact(DisplayName = "check reports an extra file as skill-drift")]
     public void CheckReportsAnExtraFileAsDrift()
     {
-        using var fixture = ModelFixture.Prepare("small");
-        Assert.Equal(0, TestCli.Run("skill", "add", "--agent", "claude", "--root", fixture.Path).Status);
-        var folder = Join(fixture.Path, ".claude/skills/litespec");
+        using var fixture = PrepareSynced();
+        SyncAgents(fixture.Path);
+        var folder = Join(fixture.Path, ".agents/skills/litespec");
         File.WriteAllText(Path.Combine(folder, "stale.md"), "stale\n");
 
-        var drifted = TestCli.Run("model", "check", "--root", fixture.Path);
+        var drifted = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, drifted.Status);
         Assert.Contains("[skill-drift]", drifted.Output, StringComparison.Ordinal);
+        Assert.Contains("skill-drift (level G)", drifted.Output, StringComparison.Ordinal);
 
-        Assert.Equal(0, TestCli.Run("model", "render", "--root", fixture.Path).Status);
+        Assert.True(TestCli.Run("sync", "--root", fixture.Path).Status == 0);
         Assert.False(File.Exists(Path.Combine(folder, "stale.md")));
+
+        var checkedResult = TestCli.Run("check", "--root", fixture.Path);
+        Assert.True(checkedResult.Status == 0, checkedResult.Output);
     }
 
-    /// <summary>Check reports agent-protocol-unreached as advisory when CLAUDE.md does not import AGENTS.md.</summary>
+    /// <summary>Check stays clean when CLAUDE.md does not import AGENTS.md, because the bridge is retired.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "check reports agent-protocol-unreached as advisory")]
-    public void CheckReportsUnreadAsAdvisory()
+    [Fact(DisplayName = "check stays clean when CLAUDE.md does not import AGENTS.md")]
+    public void CheckStaysCleanWhenClaudeDoesNotImport()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
+        SyncAgents(fixture.Path);
         File.WriteAllText(Path.Combine(fixture.Path, "CLAUDE.md"), "# Claude\n\nOur notes.\n");
 
-        var listed = TestCli.Run("model", "check", "--root", fixture.Path, "--all");
-
-        Assert.Equal(0, listed.Status);
-        Assert.Contains("[agent-protocol-unreached]", listed.Output, StringComparison.Ordinal);
-
-        var summarized = TestCli.Run("model", "check", "--root", fixture.Path);
-
-        Assert.Equal(0, summarized.Status);
-        Assert.DoesNotContain("[agent-protocol-unreached]", summarized.Output, StringComparison.Ordinal);
-        Assert.Contains("agent-protocol-unreached (level A)", summarized.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>Check stays clean when CLAUDE.md imports AGENTS.md.</summary>
-    /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "check stays clean when CLAUDE.md imports AGENTS.md")]
-    public void CheckStaysCleanWhenClaudeImports()
-    {
-        using var fixture = ModelFixture.Prepare("small");
-        File.WriteAllText(Path.Combine(fixture.Path, "CLAUDE.md"), "# Claude\n\n@AGENTS.md\n");
-
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--all");
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.True(result.Status == 0, result.Output);
         Assert.DoesNotContain("agent-protocol-unreached", result.Output, StringComparison.Ordinal);
     }
 
-    /// <summary>Check stays clean when the project holds no CLAUDE.md.</summary>
+    /// <summary>The carried skill renders with the release stamp and its entry frontmatter parses as YAML.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "check stays clean without a CLAUDE.md")]
-    public void CheckStaysCleanWithoutClaude()
-    {
-        using var fixture = ModelFixture.Prepare("small");
-
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--all");
-
-        Assert.True(result.Status == 0, result.Output);
-        Assert.DoesNotContain("agent-protocol-unreached", result.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>The carried skill renders at both scopes and each entry frontmatter parses as YAML.</summary>
-    /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "the carried skill renders at both scopes and each frontmatter parses as YAML")]
+    [Fact(DisplayName = "the carried skill renders stamped and its frontmatter parses as YAML")]
     public void CarriedSkillFrontmatterParsesAsYaml()
     {
         var templates = Path.Combine(TestCli.Repository, "templates");
         var project = SkillFiles.Render(templates, "9.9.9");
-        var global = SkillFiles.Render(templates, release: null);
 
         Assert.Equal(new[] { "SKILL.md", "references/commands.md", "references/report.md" }, project.Select(file => file.RelativePath).ToArray());
-        Assert.Equal(new[] { "SKILL.md", "references/commands.md", "references/report.md" }, global.Select(file => file.RelativePath).ToArray());
 
-        var projectEntry = project[0].Text;
-        var globalEntry = global[0].Text;
-        Assert.DoesNotContain("__LITESPEC_RELEASE_METADATA__", projectEntry, StringComparison.Ordinal);
-        Assert.DoesNotContain("__LITESPEC_RELEASE_METADATA__", globalEntry, StringComparison.Ordinal);
+        var entry = project[0].Text;
+        Assert.DoesNotContain("__LITESPEC_RELEASE_METADATA__", entry, StringComparison.Ordinal);
 
-        var projectFront = Assert.IsType<JsonObject>(RecordText.Parse(Frontmatter(projectEntry), yaml: true));
-        var globalFront = Assert.IsType<JsonObject>(RecordText.Parse(Frontmatter(globalEntry), yaml: true));
+        var front = Assert.IsType<JsonObject>(RecordText.Parse(Frontmatter(entry), yaml: true));
+        Assert.Equal("litespec", Assert.IsAssignableFrom<JsonValue>(front["name"]).GetValue<string>());
+        var description = Assert.IsAssignableFrom<JsonValue>(front["description"]).GetValue<string>();
+        Assert.True(description.Length is > 0 and < 1024, $"The description runs {description.Length} characters.");
+        Assert.Contains(".litespec/project.yaml", description, StringComparison.Ordinal);
+        Assert.Contains("code", description, StringComparison.Ordinal);
+        Assert.Contains("records", description, StringComparison.Ordinal);
+        Assert.Contains("provision", description, StringComparison.Ordinal);
+        Assert.Contains("completion report", description, StringComparison.Ordinal);
+        var metadata = Assert.IsType<JsonObject>(front["metadata"]);
+        Assert.Equal("litespec", Assert.IsAssignableFrom<JsonValue>(metadata["generated-by"]).GetValue<string>());
+        Assert.Equal("9.9.9", Assert.IsAssignableFrom<JsonValue>(metadata["litespec-release"]).GetValue<string>());
+        Assert.True(BodyLines(entry) < 200, "The skill body stays under 200 lines.");
+    }
 
-        foreach (var front in new[] { projectFront, globalFront })
-        {
-            Assert.Equal("litespec", Assert.IsAssignableFrom<JsonValue>(front["name"]).GetValue<string>());
-            var description = Assert.IsAssignableFrom<JsonValue>(front["description"]).GetValue<string>();
-            Assert.True(description.Length is > 0 and < 1024, $"The description runs {description.Length} characters.");
-            Assert.Contains(".litespec/project.yaml", description, StringComparison.Ordinal);
-            Assert.Contains("code", description, StringComparison.Ordinal);
-            Assert.Contains("records", description, StringComparison.Ordinal);
-            Assert.Contains("provision", description, StringComparison.Ordinal);
-            Assert.Contains("completion report", description, StringComparison.Ordinal);
-            var metadata = Assert.IsType<JsonObject>(front["metadata"]);
-            Assert.Equal("litespec", Assert.IsAssignableFrom<JsonValue>(metadata["generated-by"]).GetValue<string>());
-        }
-
-        var projectMetadata = Assert.IsType<JsonObject>(projectFront["metadata"]);
-        var globalMetadata = Assert.IsType<JsonObject>(globalFront["metadata"]);
-        Assert.Equal("9.9.9", Assert.IsAssignableFrom<JsonValue>(projectMetadata["litespec-release"]).GetValue<string>());
-        Assert.Null(globalMetadata["litespec-release"]);
-        Assert.True(BodyLines(projectEntry) < 200, "The project body stays under 200 lines.");
-        Assert.True(BodyLines(globalEntry) < 200, "The global body stays under 200 lines.");
+    /// <summary>Writes a heading-only agent context and runs sync, so the sync writes the region and the skill copy.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    static void SyncAgents(string root)
+    {
+        File.WriteAllText(Path.Combine(root, "AGENTS.md"), "# Notes\n\nOur notes.\n");
+        var synced = TestCli.Run("sync", "--root", root);
+        Assert.True(synced.Status == 0, synced.Output);
     }
 
     /// <summary>A consumer path from forward-slash segments.</summary>
@@ -260,5 +231,26 @@ public sealed class AgentProtocolSkillTests
         }
 
         throw new InvalidOperationException("The entry holds no closing frontmatter fence.");
+    }
+
+    /// <summary>Prepares the small fixture, removes the hand-written files that v7 sync renders as sealed generated files under Definitions and Inputs folders, and syncs so every generated file stands.</summary>
+    /// <returns>The prepared fixture folder.</returns>
+    static TempFolder PrepareSynced()
+    {
+        var fixture = ModelFixture.Prepare("small");
+        var modules = Path.Combine(fixture.Path, "apps", "api", "src", "Modules");
+        foreach (var file in Directory.GetFiles(modules, "*.cs", SearchOption.AllDirectories))
+        {
+            var segments = file.Split(Path.DirectorySeparatorChar);
+            if (!file.EndsWith(".generated.cs", StringComparison.Ordinal)
+                && (segments.Contains("Definitions") || segments.Contains("Inputs")))
+            {
+                File.Delete(file);
+            }
+        }
+
+        var synced = TestCli.Run("sync", "--root", fixture.Path);
+        Assert.True(synced.Status == 0, synced.Output);
+        return fixture;
     }
 }

@@ -1,0 +1,1141 @@
+using System.Text.Json;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Model;
+using LiteSpec.Standards;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     Renders the persistence registry of one module: one generated module file listing
+///     every stored type the records determine for the module, namely each aggregate typed
+///     identifier, each single-value Domain value wrapper a part declares, and each
+///     closed-set or States hierarchy with its base type, its sealed case types and the
+///     stable discriminator of every case. A separate generated file carries the
+///     executable store JSON configuration of the module, registering one coded value
+///     converter per closed set and one discriminated hierarchy converter per States
+///     hierarchy. Every file carries the module wiring trace mark where one module
+///     determines the file, and the sync-record provision mark where none does, beside
+///     its GeneratedCode attribute. This renderer also renders the sealed product
+///     DbContext wiring under the
+///     EF Core binding: one set per stored entity and the registration of every generated
+///     entity configuration.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class PersistenceRegistryRenderer
+{
+    /// <summary>One stored type the registry lists: its type name and the namespace it lives in.</summary>
+    /// <param name="Name">The stored type name, such as LoanId.</param>
+    /// <param name="NamespaceName">The namespace the stored type lives in.</param>
+    public sealed record StoredType(string Name, string NamespaceName);
+
+    /// <summary>One sealed case of a closed hierarchy: its type name and the stable discriminator the store carries for it.</summary>
+    /// <param name="TypeName">The sealed case type name.</param>
+    /// <param name="Discriminator">The stable discriminator text the store carries.</param>
+    public sealed record HierarchyCase(string TypeName, string Discriminator);
+
+    /// <summary>One closed hierarchy the registry lists: its base type, the namespace it lives in, and its sealed cases.</summary>
+    /// <param name="BaseType">The abstract base type name.</param>
+    /// <param name="NamespaceName">The namespace the hierarchy lives in.</param>
+    /// <param name="Cases">The sealed case types with their discriminators, in declaration order.</param>
+    public sealed record Hierarchy(string BaseType, string NamespaceName, IReadOnlyList<HierarchyCase> Cases);
+
+    /// <summary>One module persistence registry: every stored type and hierarchy its aggregates determine.</summary>
+    /// <param name="Module">The module name in kebab-case.</param>
+    /// <param name="ModulePascal">The module name in PascalCase, naming the registry type.</param>
+    /// <param name="TypedIds">The typed identifier types of the module aggregates.</param>
+    /// <param name="ValueWrappers">The single-value Domain wrapper types the aggregate parts declare.</param>
+    /// <param name="ClosedSets">The closed-set hierarchies the aggregate parts declare.</param>
+    /// <param name="StateHierarchies">The States hierarchies of the aggregates and their parts.</param>
+    public sealed record Registry(
+        string Module,
+        string ModulePascal,
+        IReadOnlyList<StoredType> TypedIds,
+        IReadOnlyList<StoredType> ValueWrappers,
+        IReadOnlyList<Hierarchy> ClosedSets,
+        IReadOnlyList<Hierarchy> StateHierarchies);
+
+    /// <summary>One stored entity the product DbContext wires: its entity type, its generated configuration type, and the module that determines both.</summary>
+    /// <param name="Module">The module name in kebab-case.</param>
+    /// <param name="EntityType">The stored entity type name, such as Copy.</param>
+    /// <param name="EntityNamespace">The namespace the entity type lives in.</param>
+    /// <param name="ConfigurationType">The generated entity configuration type name, such as CopyConfiguration.</param>
+    /// <param name="ConfigurationNamespace">The namespace the configuration type lives in.</param>
+    public sealed record DbContextEntity(
+        string Module,
+        string EntityType,
+        string EntityNamespace,
+        string ConfigurationType,
+        string ConfigurationNamespace);
+
+    /// <summary>One product DbContext wiring: the context type, the namespace it lives in, and every stored entity it wires.</summary>
+    /// <param name="DbContextType">The DbContext type name, such as LibraryDbContext.</param>
+    /// <param name="DbContextNamespace">The namespace the DbContext type lives in.</param>
+    /// <param name="Entities">The stored entities the context wires, in module then type order.</param>
+    public sealed record DbContextWiring(
+        string DbContextType,
+        string DbContextNamespace,
+        IReadOnlyList<DbContextEntity> Entities);
+
+    /// <summary>
+    ///     Renders one module persistence registry as C#: the header and one generated
+    ///     static class holding the typed identifiers, the value wrappers, the closed-set
+    ///     hierarchies and the States hierarchies of the module as literal lists in record
+    ///     order. The executable store JSON configuration renders in its own file through
+    ///     <see cref="RenderStoreJsonConfigurationDotnet" />.
+    /// </summary>
+    /// <param name="registry">The module registry and its stored types.</param>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDotnet(Registry registry, string @namespace, string version)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "System.CodeDom.Compiler",
+            "System.Collections.Generic",
+        };
+
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(
+            $"The stored types of the {SyncNaming.EscapeXml(registry.Module)} module: its typed identifiers, its value wrappers,\nand its closed hierarchies with their discriminators.",
+            ""));
+        lines.Add(SyncNaming.ImplementsLine($"module/{SyncNaming.Kebab(registry.Module)}", "wiring"));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
+        lines.Add($"internal static class {registry.ModulePascal}PersistenceRegistry");
+        lines.Add("{");
+        AddStoredTypes(lines, "TypedIds", "The typed identifier types of the module aggregates.", registry.TypedIds);
+        AddStoredTypes(lines, "ValueWrappers", "The single-value Domain wrapper types the aggregate parts declare.", registry.ValueWrappers);
+        AddHierarchies(lines, "ClosedSets", "The closed-set hierarchies the aggregate parts declare, each with its case discriminators.", registry.ClosedSets);
+        AddHierarchies(lines, "StateHierarchies", "The States hierarchies of the aggregates, each with its case discriminators.", registry.StateHierarchies);
+        lines.Add("}");
+
+        TrimRenderedUsings(lines, @namespace);
+
+        return SyncNaming.JoinLines(lines);
+    }
+
+    /// <summary>Renders the stored-type record one module registry lists as its own C# file beside the registry: one internal sealed record holding the stored type name and the namespace it lives in.</summary>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <param name="module">The kebab-case module determining the file, or null to take it from the namespace.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderStoredTypeDotnet(string @namespace, string version, string? module = null)
+    {
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+        lines.Add("using System.CodeDom.Compiler;");
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add("/// <summary>One stored type the registry lists: its type name and the namespace it lives in.</summary>");
+        lines.Add(SyncNaming.ImplementsLine($"module/{SyncNaming.Kebab(ModuleOfNamespace(@namespace, module))}", "wiring"));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add("/// <param name=\"Name\">The stored type name.</param>");
+        lines.Add("/// <param name=\"NamespaceName\">The namespace the stored type lives in.</param>");
+        lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
+        lines.Add("internal sealed record StoredType(string Name, string NamespaceName);");
+
+        TrimRenderedUsings(lines, @namespace);
+
+        return SyncNaming.JoinLines(lines);
+    }
+
+    /// <summary>Renders the sealed-case record of one closed hierarchy as its own C# file beside the registry: one internal sealed record holding the case type name and the stable discriminator the store carries for it.</summary>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <param name="module">The kebab-case module determining the file, or null to take it from the namespace.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderHierarchyCaseDotnet(string @namespace, string version, string? module = null)
+    {
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+        lines.Add("using System.CodeDom.Compiler;");
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add("/// <summary>One sealed case of a closed hierarchy: its type name and the stable discriminator the store carries for it.</summary>");
+        lines.Add(SyncNaming.ImplementsLine($"module/{SyncNaming.Kebab(ModuleOfNamespace(@namespace, module))}", "wiring"));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add("/// <param name=\"TypeName\">The sealed case type name.</param>");
+        lines.Add("/// <param name=\"Discriminator\">The stable discriminator text the store carries.</param>");
+        lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
+        lines.Add("internal sealed record HierarchyCase(string TypeName, string Discriminator);");
+
+        TrimRenderedUsings(lines, @namespace);
+
+        return SyncNaming.JoinLines(lines);
+    }
+
+    /// <summary>Renders the closed-hierarchy record one module registry lists as its own C# file beside the registry: one internal sealed record holding the base type, the namespace it lives in, and its sealed cases.</summary>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <param name="module">The kebab-case module determining the file, or null to take it from the namespace.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderHierarchyDotnet(string @namespace, string version, string? module = null)
+    {
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+        lines.Add("using System.CodeDom.Compiler;");
+        lines.Add("using System.Collections.Generic;");
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add("/// <summary>One closed hierarchy the registry lists: its base type, the namespace it lives in, and its sealed cases.</summary>");
+        lines.Add(SyncNaming.ImplementsLine($"module/{SyncNaming.Kebab(ModuleOfNamespace(@namespace, module))}", "wiring"));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add("/// <param name=\"BaseType\">The abstract base type name.</param>");
+        lines.Add("/// <param name=\"NamespaceName\">The namespace the hierarchy lives in.</param>");
+        lines.Add("/// <param name=\"Cases\">The sealed case types with their discriminators.</param>");
+        lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
+        lines.Add("internal sealed record Hierarchy(string BaseType, string NamespaceName, IReadOnlyList<HierarchyCase> Cases);");
+
+        TrimRenderedUsings(lines, @namespace);
+
+        return SyncNaming.JoinLines(lines);
+    }
+
+    /// <summary>
+    ///     Renders the executable store JSON configuration of one module as its own C#
+    ///     file: the header and one generated sealed class registering one coded value
+    ///     converter per closed set and one discriminated hierarchy converter per States
+    ///     hierarchy. Returns null when no hierarchy of the module declares a case, so
+    ///     no executable configuration file stands beside a metadata-only registry.
+    /// </summary>
+    /// <param name="registry">The module registry whose hierarchies the configuration registers.</param>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <returns>The file text with LF line endings, or null when no hierarchy declares a case.</returns>
+    public static string? RenderStoreJsonConfigurationDotnet(Registry registry, string @namespace, string version)
+    {
+        if (!registry.ClosedSets.Any(hierarchy => hierarchy.Cases.Count > 0)
+            && !registry.StateHierarchies.Any(hierarchy => hierarchy.Cases.Count > 0))
+        {
+            return null;
+        }
+
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "System",
+            "System.CodeDom.Compiler",
+            "System.Collections.Generic",
+            "System.Text.Json",
+            @namespace.Split('.')[0] + ".Platform.Persistence",
+            @namespace.Split('.')[0] + ".Platform.Persistence.Serialization",
+        };
+
+        foreach (var hierarchy in registry.ClosedSets.Concat(registry.StateHierarchies))
+        {
+            usings.Add(hierarchy.NamespaceName);
+        }
+
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        AddStoreJsonConfigurationOf(lines, registry, version);
+
+        TrimRenderedUsings(lines, @namespace);
+
+        return SyncNaming.JoinLines(lines);
+    }
+
+    /// <summary>Adds the executable store JSON configuration of one module: one coded value converter per closed set, keyed by its discriminator codes, and one discriminated hierarchy converter per States hierarchy, keyed by the $kind discriminator.</summary>
+    /// <param name="lines">The output lines to append the configuration class to.</param>
+    /// <param name="registry">The module registry whose hierarchies the configuration registers.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    private static void AddStoreJsonConfigurationOf(List<string> lines, Registry registry, string version)
+    {
+        var duplicatedBases = registry.ClosedSets.Concat(registry.StateHierarchies)
+            .GroupBy(hierarchy => hierarchy.BaseType, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+
+        string Qualified(Hierarchy hierarchy, string typeName) =>
+            duplicatedBases.Contains(hierarchy.BaseType) ? hierarchy.NamespaceName + "." + typeName : typeName;
+
+        lines.AddRange(SyncNaming.XmlDocLines(
+            $"The executable store JSON configuration of the {SyncNaming.EscapeXml(registry.Module)} module: coded closed sets by their code\nand States hierarchies by $kind.",
+            ""));
+        lines.Add(SyncNaming.ImplementsLine($"module/{SyncNaming.Kebab(registry.Module)}", "wiring"));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
+        lines.Add($"internal sealed class {registry.ModulePascal}StoreJsonConfiguration : IStoreJsonConfiguration");
+        lines.Add("{");
+        lines.Add("    /// <inheritdoc />");
+        lines.Add("    public void Configure(JsonSerializerOptions options)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(options);");
+
+        foreach (var hierarchy in registry.ClosedSets.Where(hierarchy => hierarchy.Cases.Count > 0))
+        {
+            lines.Add($"        options.Converters.Add(new CodedValueJsonConverter<{Qualified(hierarchy, hierarchy.BaseType)}>(");
+            lines.Add("            new Dictionary<string, Type>");
+            lines.Add("            {");
+
+            foreach (var hierarchyCase in hierarchy.Cases)
+            {
+                lines.Add($"                [\"{SyncNaming.EscapeLiteral(hierarchyCase.Discriminator)}\"] = typeof({Qualified(hierarchy, hierarchyCase.TypeName)}),");
+            }
+
+            lines.Add("            }));");
+        }
+
+        foreach (var hierarchy in registry.StateHierarchies.Where(hierarchy => hierarchy.Cases.Count > 0))
+        {
+            lines.Add($"        options.Converters.Add(new DiscriminatedHierarchyJsonConverter<{Qualified(hierarchy, hierarchy.BaseType)}>(");
+            lines.Add("            \"$kind\",");
+            lines.Add("            new Dictionary<Type, string>");
+            lines.Add("            {");
+
+            foreach (var hierarchyCase in hierarchy.Cases)
+            {
+                lines.Add($"                [typeof({Qualified(hierarchy, hierarchyCase.TypeName)})] = \"{SyncNaming.EscapeLiteral(hierarchyCase.Discriminator)}\",");
+            }
+
+            lines.Add("            }));");
+        }
+
+        lines.Add("    }");
+        lines.Add("}");
+    }
+
+    /// <summary>
+    ///     Renders the sealed product DbContext wiring as C#: one set property per stored
+    ///     entity and an <c>OnModelCreating</c> override registering every generated entity
+    ///     configuration. The context is a sealed generated class with its options
+    ///     constructor; no hand-written partial part sits beside it.
+    /// </summary>
+    /// <param name="wiring">The context type and its stored entities.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDbContext(DbContextWiring wiring, string version)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "Microsoft.EntityFrameworkCore",
+            "System",
+            "System.CodeDom.Compiler",
+        };
+
+        foreach (var entity in wiring.Entities)
+        {
+            if (!string.Equals(entity.EntityNamespace, wiring.DbContextNamespace, StringComparison.Ordinal))
+            {
+                usings.Add(entity.EntityNamespace);
+            }
+
+            if (!string.Equals(entity.ConfigurationNamespace, wiring.DbContextNamespace, StringComparison.Ordinal))
+            {
+                usings.Add(entity.ConfigurationNamespace);
+            }
+        }
+
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {wiring.DbContextNamespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(
+            $"The generated EF Core wiring of the {SyncNaming.EscapeXml(wiring.DbContextType)} context: one set per stored type\nand the registration of every generated configuration.",
+            ""));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
+        lines.Add($"public sealed class {wiring.DbContextType} : DbContext");
+        lines.Add("{");
+        lines.Add($"    /// <summary>Creates the {SyncNaming.EscapeXml(wiring.DbContextType)} context over its options.</summary>");
+        lines.Add($"    /// <param name=\"options\">The context options, holding the provider and connection string.</param>");
+        lines.Add($"    public {wiring.DbContextType}(DbContextOptions<{wiring.DbContextType}> options)");
+        lines.Add("        : base(options)");
+        lines.Add("    {");
+        lines.Add("    }");
+        lines.Add("");
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var duplicatedEntities = wiring.Entities
+            .GroupBy(entity => entity.EntityType, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        var duplicatedConfigurations = wiring.Entities
+            .GroupBy(entity => entity.ConfigurationType, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+
+        static string Qualified(HashSet<string> duplicated, string typeName, string namespaceName) =>
+            duplicated.Contains(typeName) ? namespaceName + "." + typeName : typeName;
+
+        foreach (var entity in wiring.Entities)
+        {
+            var setName = SyncNaming.UniqueName(Naming.PluralPascal(entity.EntityType), taken);
+            var entityType = Qualified(duplicatedEntities, entity.EntityType, entity.EntityNamespace);
+            lines.Add($"    /// <summary>The stored {SyncNaming.EscapeXml(Naming.Kebab(entity.EntityType))} rows.</summary>");
+            lines.Add($"    public DbSet<{entityType}> {setName} => Set<{entityType}>();");
+            lines.Add("");
+        }
+
+        lines.Add("    /// <inheritdoc />");
+        lines.Add("    protected override void OnModelCreating(ModelBuilder modelBuilder)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(modelBuilder);");
+        lines.Add("        base.OnModelCreating(modelBuilder);");
+
+        foreach (var entity in wiring.Entities)
+        {
+            var configurationType = Qualified(duplicatedConfigurations, entity.ConfigurationType, entity.ConfigurationNamespace);
+            lines.Add($"        modelBuilder.ApplyConfiguration(new {configurationType}());");
+        }
+
+        lines.Add("    }");
+        lines.Add("}");
+
+        TrimRenderedUsings(lines, wiring.DbContextNamespace);
+
+        return SyncNaming.JoinLines(lines);
+    }
+
+    /// <summary>Collects the generated product DbContext wiring file under the EF Core binding: one set and one configuration registration per stored aggregate and read model, written once in the product Platform persistence folder when one exists and otherwise beside the first module Persistence folder.</summary>
+    /// <param name="model">The built project model holding the aggregate and read-model records.</param>
+    /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
+    /// <param name="files">The output list to append the generated file to.</param>
+    public static void CollectDbContext(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
+    {
+        if (DbContextSpecOf(model, target) is not var (path, wiring))
+        {
+            return;
+        }
+
+        if (files.Any(file => string.Equals(file.AbsolutePath, path, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        var version = LiteSpecHome.Version is { } release ? ReleaseVersion.PackageOf(release) : "unknown";
+        files.Add(new SyncPlan.SyncedFile(path, RenderDbContext(wiring, version)));
+    }
+
+    /// <summary>Resolves the output path and wiring of the canonical sealed product DbContext, or null outside the EF Core binding, without stored entities, or when a hand-written product DbContext already stands under the Platform or Hosts folder.</summary>
+    /// <param name="model">The built project model holding the aggregate and read-model records.</param>
+    /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
+    /// <returns>The absolute file path and DbContext wiring, or null.</returns>
+    private static (string AbsolutePath, DbContextWiring Wiring)? DbContextSpecOf(ProjectModel model, SyncTarget target)
+    {
+        if (!string.Equals(target.PersistenceDialect, "efcore", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var entities = new List<DbContextEntity>();
+
+        foreach (var record in model.Records
+            .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var module = record.Module!;
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var pascal = SyncNaming.ModulePascal(name);
+            var plural = Naming.PluralPascal(name);
+            entities.Add(new DbContextEntity(
+                module,
+                pascal,
+                moduleNamespace + ".Domain." + plural,
+                pascal + "Configuration",
+                moduleNamespace + ".Infrastructure.Persistence." + plural));
+        }
+
+        foreach (var record in model.Records
+            .Where(record => record.Type == RecordTypes.ReadModel && !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out var home, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var module = record.Module ?? home ?? name;
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var pascal = SyncNaming.ModulePascal(name);
+            var plural = Naming.PluralPascal(name);
+            var (_, readModelNamespace, _, _) = SyncPlan.ReadModelHomeOf(model, target, module, name);
+            entities.Add(new DbContextEntity(
+                module,
+                pascal,
+                readModelNamespace,
+                pascal + "Configuration",
+                moduleNamespace + ".Infrastructure.Persistence.ReadModelMappings." + plural));
+        }
+
+        if (entities.Count == 0)
+        {
+            return null;
+        }
+
+        var ordered = entities
+            .OrderBy(entity => entity.Module, StringComparer.Ordinal)
+            .ThenBy(entity => entity.EntityType, StringComparer.Ordinal)
+            .ThenBy(entity => entity.EntityNamespace, StringComparer.Ordinal)
+            .ToList();
+        var root = ordered[0].EntityNamespace.Split('.')[0];
+        var folder = DbContextFolderOf(model, target, root, ordered[0].Module);
+        var typeName = root + "DbContext";
+
+        if (HasHandWrittenProductDbContext(model.Config.Root, root, typeName))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(folder, $"{typeName}.generated.cs");
+        var wiring = new DbContextWiring(typeName, root + ".Platform.Persistence", ordered);
+
+        return (path, wiring);
+    }
+
+    /// <summary>
+    ///     Resolves the folder of the generated product DbContext: the product Platform
+    ///     persistence folder when one exists on disk, either under the configured
+    ///     Platform root or under <c>apps/api/src</c>, and otherwise the Infrastructure
+    ///     Persistence folder of the first stored-entity module, where the generated
+    ///     DbContext stood before the Platform folder preference.
+    /// </summary>
+    /// <param name="model">The built project model holding the consumer configuration.</param>
+    /// <param name="target">The validated sync target resolving the first module folder.</param>
+    /// <param name="root">The product root namespace stem, such as Library.</param>
+    /// <param name="firstModule">The kebab-case module of the first stored entity.</param>
+    /// <returns>The absolute DbContext folder.</returns>
+    private static string DbContextFolderOf(ProjectModel model, SyncTarget target, string root, string firstModule)
+    {
+        var candidates = new List<string>();
+
+        if (model.Config.PlatformRoot is { Length: > 0 } platformRoot)
+        {
+            candidates.Add(Path.Combine(platformRoot, "Persistence"));
+        }
+
+        if (model.Config.Root is { Length: > 0 } consumerRoot)
+        {
+            candidates.Add(Path.Combine(consumerRoot, "apps", "api", "src", root + ".Platform", "Persistence"));
+            candidates.Add(Path.Combine(consumerRoot, "apps", "api", "src", "Platform", "Persistence"));
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return Path.Combine(
+            SyncPlan.ResolveDotnetFolder(model.Config.Root, target, firstModule),
+            "Infrastructure",
+            "Persistence");
+    }
+
+    /// <summary>Whether a hand-written product DbContext already stands under the Platform or Hosts folder: a non-generated C# file named for the context type, or a non-generated C# file declaring the context class.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="productRoot">The product root namespace stem, such as Library.</param>
+    /// <param name="typeName">The product DbContext type name, such as LibraryDbContext.</param>
+    /// <returns>True when a hand-written product DbContext stands beside the generated wiring.</returns>
+    private static bool HasHandWrittenProductDbContext(string root, string productRoot, string typeName)
+    {
+        var probeFolders = new[]
+        {
+            Path.Combine(root, "apps", "api", "src", $"{productRoot}.Platform"),
+            Path.Combine(root, "apps", "api", "src", "Hosts"),
+        };
+        var fileName = $"{typeName}.cs";
+
+        foreach (var probeFolder in probeFolders)
+        {
+            if (!Directory.Exists(probeFolder))
+            {
+                continue;
+            }
+
+            string[] files;
+
+            try
+            {
+                files = Directory.GetFiles(probeFolder, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files.OrderBy(candidate => candidate, StringComparer.Ordinal))
+            {
+                var candidateName = Path.GetFileName(file);
+
+                if (candidateName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.Equals(candidateName, fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (text.StartsWith(SyncNaming.HeaderLine, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var treeRoot = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text).GetRoot();
+
+                foreach (var declaration in treeRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>())
+                {
+                    if (declaration.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Rewrites the using block of one rendered file in place, keeping only the namespaces <see cref="SyncNaming.TrimUsings" /> retains for the rendered body beyond the using block.</summary>
+    /// <param name="lines">The rendered file lines, opening with the unified file header.</param>
+    /// <param name="currentNamespace">The namespace the file declares.</param>
+    private static void TrimRenderedUsings(List<string> lines, string currentNamespace)
+    {
+        const int headerLineCount = 4;
+
+        if (lines.Count <= headerLineCount)
+        {
+            return;
+        }
+
+        var candidates = new List<string>();
+        var index = headerLineCount;
+
+        while (index < lines.Count
+            && lines[index].StartsWith("using ", StringComparison.Ordinal)
+            && lines[index].EndsWith(';'))
+        {
+            candidates.Add(lines[index]["using ".Length..^1].Trim());
+            index++;
+        }
+
+        if (candidates.Count == 0)
+        {
+            return;
+        }
+
+        var restStart = index;
+
+        if (restStart < lines.Count && lines[restStart].Length == 0)
+        {
+            restStart++;
+        }
+
+        var body = string.Join("\n", lines.Skip(restStart));
+        var trimmed = SyncNaming.TrimUsings(candidates, body, currentNamespace).ToList();
+        lines.RemoveRange(headerLineCount, restStart - headerLineCount);
+
+        for (var position = 0; position < trimmed.Count; position++)
+        {
+            lines.Insert(headerLineCount + position, $"using {trimmed[position]};");
+        }
+
+        if (trimmed.Count > 0)
+        {
+            lines.Insert(headerLineCount + trimmed.Count, "");
+        }
+    }
+
+    /// <summary>The kebab-case module determining one standalone registry record file: the stated module, else the namespace segment before its Infrastructure segment, else its second segment, else its first segment.</summary>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="module">The stated module, or null.</param>
+    /// <returns>The module name in kebab-case.</returns>
+    private static string ModuleOfNamespace(string @namespace, string? module)
+    {
+        if (module is { Length: > 0 })
+        {
+            return module;
+        }
+
+        var segments = @namespace.Split('.');
+        var infrastructure = Array.IndexOf(segments, "Infrastructure");
+
+        if (infrastructure > 0)
+        {
+            return segments[infrastructure - 1];
+        }
+
+        return segments.Length > 1 ? segments[1] : segments[0];
+    }
+
+    /// <summary>Adds one stored-type list property of the registry: its summary and its literal entries in declaration order.</summary>
+    /// <param name="lines">The output lines to append the property to.</param>
+    /// <param name="property">The property name.</param>
+    /// <param name="summary">The property summary text.</param>
+    /// <param name="types">The stored types to list.</param>
+    private static void AddStoredTypes(List<string> lines, string property, string summary, IReadOnlyList<StoredType> types)
+    {
+        lines.Add("");
+        lines.Add($"    /// <summary>{summary}</summary>");
+        lines.Add($"    public static IReadOnlyList<StoredType> {property} {{ get; }} =");
+
+        if (types.Count == 0)
+        {
+            lines.Add("    [];");
+            return;
+        }
+
+        lines.Add("    [");
+
+        foreach (var type in types)
+        {
+            lines.Add($"        new(\"{SyncNaming.EscapeLiteral(type.Name)}\", \"{SyncNaming.EscapeLiteral(type.NamespaceName)}\"),");
+        }
+
+        lines.Add("    ];");
+    }
+
+    /// <summary>Adds one hierarchy list property of the registry: its summary and its literal hierarchies with their cases.</summary>
+    /// <param name="lines">The output lines to append the property to.</param>
+    /// <param name="property">The property name.</param>
+    /// <param name="summary">The property summary text.</param>
+    /// <param name="hierarchies">The hierarchies to list.</param>
+    private static void AddHierarchies(List<string> lines, string property, string summary, IReadOnlyList<Hierarchy> hierarchies)
+    {
+        lines.Add("");
+        lines.Add($"    /// <summary>{summary}</summary>");
+        lines.Add($"    public static IReadOnlyList<Hierarchy> {property} {{ get; }} =");
+
+        if (hierarchies.Count == 0)
+        {
+            lines.Add("    [];");
+            return;
+        }
+
+        lines.Add("    [");
+
+        foreach (var hierarchy in hierarchies)
+        {
+            if (hierarchy.Cases.Count == 0)
+            {
+                lines.Add($"        new(\"{SyncNaming.EscapeLiteral(hierarchy.BaseType)}\", \"{SyncNaming.EscapeLiteral(hierarchy.NamespaceName)}\", []),");
+                continue;
+            }
+
+            lines.Add($"        new(\"{SyncNaming.EscapeLiteral(hierarchy.BaseType)}\", \"{SyncNaming.EscapeLiteral(hierarchy.NamespaceName)}\",");
+            lines.Add("        [");
+
+            foreach (var hierarchyCase in hierarchy.Cases)
+            {
+                lines.Add($"            new HierarchyCase(\"{SyncNaming.EscapeLiteral(hierarchyCase.TypeName)}\", \"{SyncNaming.EscapeLiteral(hierarchyCase.Discriminator)}\"),");
+            }
+
+            lines.Add("        ]),");
+        }
+
+        lines.Add("    ];");
+    }
+
+    /// <summary>Collects one generated persistence registry file per module whose aggregates determine stored types, beside its standalone stored-type and hierarchy record files, which the registry properties always reference, and beside the separate generated store JSON configuration file when the module hierarchies declare cases and the configuration is emitted.</summary>
+    /// <param name="model">The built project model holding the aggregate records.</param>
+    /// <param name="target">The validated persistence-registry sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    public static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
+    {
+        var version = LiteSpecHome.Version is { } release ? ReleaseVersion.PackageOf(release) : "unknown";
+        var aggregates = model.Records
+            .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal)
+            .ToList();
+
+        var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target));
+        var isMarten = IsMartenDialect(model, target);
+
+        foreach (var group in aggregates
+            .GroupBy(record => ModuleOf(record), StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal))
+        {
+            var module = group.Key;
+
+            if (!SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+            var entries = group;
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var registry = RegistryOf(module, entries, moduleNamespace, typedIdSegment, model, target);
+
+            if (registry.TypedIds.Count == 0
+                && registry.ValueWrappers.Count == 0
+                && registry.ClosedSets.Count == 0
+                && registry.StateHierarchies.Count == 0)
+            {
+                continue;
+            }
+
+            var persistenceFolder = Path.Combine(
+                SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
+                "Infrastructure",
+                "Persistence");
+
+            var emitStoreJson = ShouldEmitStoreJsonConfiguration(model, isMarten, persistenceFolder, registry.ModulePascal, moduleNamespace);
+            var persistenceNamespace = moduleNamespace + ".Infrastructure.Persistence";
+
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(persistenceFolder, $"{registry.ModulePascal}PersistenceRegistry.generated.cs"),
+                RenderDotnet(registry, persistenceNamespace, version)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(persistenceFolder, "StoredType.generated.cs"),
+                RenderStoredTypeDotnet(persistenceNamespace, version, module)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(persistenceFolder, "HierarchyCase.generated.cs"),
+                RenderHierarchyCaseDotnet(persistenceNamespace, version, module)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(persistenceFolder, "Hierarchy.generated.cs"),
+                RenderHierarchyDotnet(persistenceNamespace, version, module)));
+
+            if (emitStoreJson
+                && RenderStoreJsonConfigurationDotnet(registry, persistenceNamespace, version) is { } storeJsonConfiguration)
+            {
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(persistenceFolder, $"{registry.ModulePascal}StoreJsonConfiguration.generated.cs"),
+                    storeJsonConfiguration));
+            }
+        }
+
+        CollectDbContext(model, target, files);
+    }
+
+    /// <summary>Whether the executable store JSON configuration class is emitted in its own file beside one module registry: never under the marten persistence dialect, never when a hand-written store configuration file or a hand-written store JSON configuration file for the module already owns the type, and never when a Platform project stands in the consumer without declaring the <c>IStoreJsonConfiguration</c> interface it implements. A hand-written suppressor does not suppress the registry file itself, and suppression is bypassed under a suppression-bypassing build.</summary>
+    /// <param name="model">The built project model holding the aggregate records and the consumer configuration.</param>
+    /// <param name="isMarten">Whether the resolved persistence dialect is marten.</param>
+    /// <param name="persistenceFolder">The module Infrastructure Persistence folder holding a hand-written store configuration when one exists.</param>
+    /// <param name="modulePascal">The module name in PascalCase, naming the hand-written store configuration file.</param>
+    /// <param name="moduleNamespace">The namespace of the module, whose first segment names the Platform project folder.</param>
+    /// <returns>True when the store JSON configuration class is emitted beside the registry.</returns>
+    private static bool ShouldEmitStoreJsonConfiguration(ProjectModel model, bool isMarten, string persistenceFolder, string modulePascal, string moduleNamespace)
+    {
+        if (isMarten)
+        {
+            return false;
+        }
+
+        if (!SyncPlan.CurrentOptions.BypassSuppression)
+        {
+            var storeConfigurationPath = Path.Combine(persistenceFolder, $"{modulePascal}StoreConfiguration.cs");
+
+            if (File.Exists(storeConfigurationPath) && !SyncPlan.IsDeletedPath(storeConfigurationPath))
+            {
+                return false;
+            }
+
+            var handWrittenPath = Path.Combine(persistenceFolder, $"{modulePascal}StoreJsonConfiguration.cs");
+
+            if (File.Exists(handWrittenPath) && !SyncPlan.IsDeletedPath(handWrittenPath))
+            {
+                return false;
+            }
+        }
+
+        return !HasPlatformProject(model, moduleNamespace)
+            || PlatformTypeLocator.InspectTypeMember(model, "IStoreJsonConfiguration", "Configure").FoundType;
+    }
+
+    /// <summary>Whether the resolved persistence dialect of a persistence-registry target is marten: the declared target dialect when one is stated, otherwise the dialect the configured .NET persistence pairing implies, with efcore or sqlite resolving to efcore and every other pairing to marten.</summary>
+    /// <param name="model">The built project model holding the consumer configuration.</param>
+    /// <param name="target">The validated persistence-registry sync target.</param>
+    /// <returns>True when the resolved persistence dialect is marten.</returns>
+    private static bool IsMartenDialect(ProjectModel model, SyncTarget target)
+    {
+        if (target.PersistenceDialect is { Length: > 0 } declared)
+        {
+            return declared.StartsWith("marten", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return !string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(model.Config.DotnetPersistenceProvider, "sqlite", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether a Platform project stands in the consumer: the configured Platform root exists on disk, a Platform folder for the product stands under <c>apps/api/src</c>, any <c>*.Platform</c> folder stands under <c>apps/api/src</c>, or a loaded source tree sits under a Platform folder.</summary>
+    /// <param name="model">The built project model holding the consumer configuration and the loaded source trees.</param>
+    /// <param name="moduleNamespace">The namespace of the module, whose first segment names the Platform project folder.</param>
+    /// <returns>True when a Platform project stands in the consumer.</returns>
+    internal static bool HasPlatformProject(ProjectModel model, string moduleNamespace)
+    {
+        if (model.Config.PlatformRoot is { Length: > 0 } platformRoot && Directory.Exists(platformRoot))
+        {
+            return true;
+        }
+
+        foreach (var file in model.SourceTrees.Keys)
+        {
+            var segments = file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            if (segments.Any(segment => string.Equals(segment, "Platform", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".Platform", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        if (model.Config.Root is not { Length: > 0 } root)
+        {
+            return false;
+        }
+
+        var apiSrc = Path.Combine(root, "apps", "api", "src");
+        var product = moduleNamespace.Split('.')[0];
+
+        if (Directory.Exists(Path.Combine(apiSrc, product + ".Platform"))
+            || Directory.Exists(Path.Combine(apiSrc, "Platform")))
+        {
+            return true;
+        }
+
+        try
+        {
+            return Directory.Exists(apiSrc)
+                && Directory.EnumerateDirectories(apiSrc, "*.Platform").Any();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The registry of one module: each aggregate typed identifier, each value part, closed-set part and states part, and each aggregate States hierarchy, in record order.</summary>
+    /// <param name="module">The module name in kebab-case.</param>
+    /// <param name="aggregates">The aggregate records of the module, in identifier order.</param>
+    /// <param name="moduleNamespace">The namespace of the module.</param>
+    /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="target">Optional active sync target resolving typed identifier placement.</param>
+    /// <returns>The module registry.</returns>
+    private static Registry RegistryOf(string module, IEnumerable<Record> aggregates, string moduleNamespace, string typedIdSegment = "Domain", ProjectModel? model = null, SyncTarget? target = null)
+    {
+        var typedIds = new List<StoredType>();
+        var wrappers = new List<StoredType>();
+        var closedSets = new List<Hierarchy>();
+        var stateHierarchies = new List<Hierarchy>();
+        var ownerBase = moduleNamespace;
+
+        if (ownerBase.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            ownerBase = ownerBase[..^".Contracts".Length];
+        }
+        else if (ownerBase.EndsWith(".Domain", StringComparison.Ordinal))
+        {
+            ownerBase = ownerBase[..^".Domain".Length];
+        }
+
+        foreach (var record in aggregates)
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var pascal = SyncNaming.ModulePascal(name);
+            var plural = Naming.PluralPascal(name);
+            var domainNamespace = moduleNamespace + ".Domain." + plural;
+            var idName = pascal + "Id";
+            var idNamespace = model is not null
+                && PlatformTypeLocator.ResolveKernelTypeNamespace(model, idName) is { Length: > 0 } kernelNamespace
+                    ? kernelNamespace
+                    : model is not null && target is not null
+                        ? SyncPlan.TypedIdNamespaceOf(model, target, module, name)
+                        : ownerBase + "." + typedIdSegment + "." + plural + ".Identifiers";
+
+            typedIds.Add(new StoredType(idName, idNamespace));
+
+            foreach (var part in record.Objects(RecordFields.Parts))
+            {
+                AddPart(part, domainNamespace, wrappers, closedSets, stateHierarchies);
+            }
+
+            if (StateHierarchyOf(record, pascal, domainNamespace + ".States") is { } hierarchy)
+            {
+                stateHierarchies.Add(hierarchy);
+            }
+        }
+
+        return new Registry(module, SyncNaming.ModulePascal(module), typedIds, wrappers, closedSets, stateHierarchies);
+    }
+
+    /// <summary>Adds one aggregate part to its registry list: a choices part as a closed-set hierarchy, a states part as a States hierarchy, and any other value part as a single-value wrapper.</summary>
+    /// <param name="part">The part entry object.</param>
+    /// <param name="domainNamespace">The Domain namespace of the aggregate holding the part.</param>
+    /// <param name="wrappers">The value wrapper list to append to.</param>
+    /// <param name="closedSets">The closed-set hierarchy list to append to.</param>
+    /// <param name="stateHierarchies">The States hierarchy list to append to.</param>
+    private static void AddPart(
+        JsonElement part,
+        string domainNamespace,
+        List<StoredType> wrappers,
+        List<Hierarchy> closedSets,
+        List<Hierarchy> stateHierarchies)
+    {
+        if (SyncPlan.EntryText(part, RecordFields.Name) is not { Length: > 0 } written)
+        {
+            return;
+        }
+
+        var pascal = Naming.Pascal(written);
+        var valuesNamespace = domainNamespace + ".Values";
+        var choices = SyncPlan.EntryStrings(part, "choices");
+
+        if (choices.Count > 0)
+        {
+            var cases = choices
+                .Select(choice => new HierarchyCase(pascal + SyncNaming.SanitizeConstName(choice), choice))
+                .ToList();
+            closedSets.Add(new Hierarchy(pascal, valuesNamespace, cases));
+            return;
+        }
+
+        if (StateNamesOf(part) is { Count: > 0 } stateNames)
+        {
+            stateHierarchies.Add(StateHierarchy(pascal, valuesNamespace, stateNames));
+            return;
+        }
+
+        if (!SyncPlan.EntryFlag(part, RecordFields.Identity))
+        {
+            wrappers.Add(new StoredType(pascal, valuesNamespace));
+        }
+    }
+
+    /// <summary>The States hierarchy of one aggregate record, or null when the record declares no states.</summary>
+    /// <param name="record">The aggregate record.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <param name="statesNamespace">The States namespace of the aggregate.</param>
+    /// <returns>The hierarchy, or null.</returns>
+    private static Hierarchy? StateHierarchyOf(Record record, string pascal, string statesNamespace)
+    {
+        var names = record.Objects(RecordFields.States)
+            .Select(entry => SyncPlan.EntryText(entry, RecordFields.Name))
+            .Where(name => name.Length > 0)
+            .ToList();
+
+        return names.Count == 0 ? null : StateHierarchy(pascal, statesNamespace, names);
+    }
+
+    /// <summary>One States hierarchy: the abstract state base with one sealed case and one stable code discriminator per state, in code order.</summary>
+    /// <param name="pascal">The owner name in PascalCase.</param>
+    /// <param name="namespaceName">The namespace the hierarchy lives in.</param>
+    /// <param name="stateNames">The state names as written.</param>
+    /// <returns>The hierarchy.</returns>
+    private static Hierarchy StateHierarchy(string pascal, string namespaceName, IReadOnlyList<string> stateNames)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var cases = new List<HierarchyCase>();
+
+        foreach (var state in stateNames
+            .Where(name => name.Trim().Length > 0)
+            .OrderBy(name => Naming.Kebab(name), StringComparer.Ordinal)
+            .ThenBy(name => name, StringComparer.Ordinal))
+        {
+            if (taken.Add(Naming.Kebab(state)))
+            {
+                cases.Add(new HierarchyCase(
+                    SyncNaming.AppendSuffixOnce(
+                        SyncNaming.JoinPascalNames(pascal, SyncNaming.SanitizeConstName(state)),
+                        "State"),
+                    Naming.Kebab(state)));
+            }
+        }
+
+        return new Hierarchy(SyncNaming.AppendSuffixOnce(pascal, "State"), namespaceName, cases);
+    }
+
+    /// <summary>The state names a part entry declares, or null when it declares none.</summary>
+    /// <param name="part">The part entry object.</param>
+    /// <returns>The state names in declaration order, or null.</returns>
+    private static List<string>? StateNamesOf(JsonElement part)
+    {
+        if (part.ValueKind != JsonValueKind.Object
+            || !part.TryGetProperty(RecordFields.States, out var states)
+            || states.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var names = states.EnumerateArray()
+            .Where(entry => entry.ValueKind == JsonValueKind.Object)
+            .Select(entry => SyncPlan.EntryText(entry, RecordFields.Name))
+            .Where(name => name.Length > 0)
+            .ToList();
+
+        return names.Count > 0 ? names : null;
+    }
+
+    /// <summary>The module name of one aggregate record: its declared module, else its identifier home segment.</summary>
+    /// <param name="record">The aggregate record.</param>
+    /// <returns>The module name in kebab-case.</returns>
+    private static string ModuleOf(Record record)
+    {
+        if (record.Module is { Length: > 0 } module)
+        {
+            return module;
+        }
+
+        return Identifiers.TrySplit(record.Id, out _, out var home, out var name)
+            && home is { Length: > 0 }
+                ? home
+                : name;
+    }
+}
+
+/// <summary>The persistence registry part of the sync plan: collects one generated registry file per module.</summary>
+#pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
+static partial class SyncPlan
+{
+    /// <summary>Collects generated module persistence registry files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    static partial void CollectPersistenceRegistry(ProjectModel model, SyncTarget target, List<SyncedFile> files) =>
+        PersistenceRegistryRenderer.Collect(model, target, files);
+}
+#pragma warning restore SA1402

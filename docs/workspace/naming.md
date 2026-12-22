@@ -3,19 +3,19 @@
 **Stack:** any
 **Concern:** workspace
 
-## Intent
-
-Names are the first documentation a reader meets: a name states the business intent and architectural role without opening the file. In a LiteSpec codebase every architectural role carries a fixed suffix, every type an aggregate owns starts with its root's name, and every frontend file follows one casing map. This page states those suffixes, anchors, and casings, with the exception-naming, boolean, async, and language-version rules beside them, for anyone who names code, and especially for agents working across sessions.
+This page defines how code gets named in a LiteSpec codebase: a fixed suffix per architectural role, the aggregate root name at the start of each type an aggregate owns, and one casing map for frontend files. A name states the business intent and architectural role without opening the file. The rules apply to anyone who names code, and especially to agents working across sessions.
 
 ## Concepts
 
 ### Anchored Names
 
-An aggregate root is the single type through which outside code changes an aggregate. Every type the aggregate owns starts its qualified name with the root's full name, so the name reveals its owner without folder context. `PostPublishedEvent` and `PostState.Published` both lead with `Post`; a namespace-level `PublishedState` does not.
+An aggregate root is the single type through which outside code changes an aggregate. Each type the aggregate owns starts its qualified name with the full name of the root, so the name reveals its owner without folder context. `PostPublishedDomainEvent` and `PostState.Published` both lead with `Post`, while a namespace-level `PublishedState` leaves the owner out.
+
+A type nested inside a declaring type inherits the prefix of that type through its qualified name. `PostState.Published` satisfies the shape, while a flat `PostStatePublishedState` repeats the anchor twice. The shape covers events, states, child entities, values, and discriminated unions.
 
 ### Role Suffixes
 
-Each architectural role carries a fixed suffix: a command handler ends in `CommandHandler`, a result part carries its result name, an endpoint in `Endpoint`. The Role Suffixes table below lists every role with its pattern and one example. Full suffixes keep coordination apart from projection and boundary data apart from business objects. In a use case folder the suffix also states the file's layer: a type whose name ends in `Endpoint`, `RequestModel`, or `ResponseModel` is WebApi, and one ending in `Command`, `Query`, `Result`, `Handler`, or `Validator` is Application.
+Each architectural role carries a fixed suffix: a command handler ends in `CommandHandler`, a result part carries its result full name, and an endpoint ends in `Endpoint`. The Role Suffixes table lists each role with its pattern and one example:
 
 | Role | Pattern | Example |
 |:---|:---|:---|
@@ -32,36 +32,96 @@ Each architectural role carries a fixed suffix: a command handler ends in `Comma
 | Aggregate state base | `{Aggregate}State` | `PostState` |
 | Aggregate state case, flat | `{Aggregate}{State}State` | `PostPublishedState` |
 | Aggregate state case, nested | `{Aggregate}State.{State}` | `PostState.Published` |
-| Domain event | `{Aggregate}{PastFact}Event` | `PostPublishedEvent` |
-| Event handler | `{Action}On{Fact}Handler` | `NotifySubscribersOnPostPublishedHandler` |
+| Domain event | `{Aggregate}{PastFact}DomainEvent` | `PostPublishedDomainEvent` |
+| Module event | `{Aggregate}{Fact}ModuleEvent` | `ExpenseReimbursedModuleEvent` |
+| Integration event | `{Fact}IntegrationEvent` | `ExpenseSubmittedIntegrationEvent` |
+| Event handler | `{Action}On{Fact}EventHandler` | `NotifySubscribersOnPostPublishedEventHandler` |
+| Read model projection | `{ReadModel}On{Fact}Projection` | `ReimbursedExpenseOnExpenseReimbursedProjection` |
 | Repository implementation | `{Aggregate}Repository` | `PostRepository` |
 | Endpoint | `{UseCase}Endpoint` | `CreateDraftEndpoint` |
-| HTTP request model | `{UseCase}RequestModel` | `CreateDraftRequestModel` |
-| HTTP response model | `{UseCase}ResponseModel` | `CreateDraftResponseModel` |
-| HTTP response item model | `{UseCase}ResponseItemModel` | `ListPostsResponseItemModel` |
+| HTTP request | `{UseCase}Request` | `CreateDraftRequest` |
+| HTTP response | `{UseCase}Response` | `CreateDraftResponse` |
+| HTTP response part | `{UseCase}Response{Part}` | `ListPostsResponseItem` |
 | HTTP pagination model | `PaginationModel` | `PaginationModel` |
 | Polymorphic transport model base | `{Concept}Model` | `FulfillmentOutcomeModel` |
 | Polymorphic transport model case | `{Case}{Concept}Model` | `ShippedFulfillmentOutcomeModel` |
 | Persistence configuration | `{PersistedType}Configuration` | `PostConfiguration` |
 | Registration class | `{Layer}ServiceRegistration` | `InfrastructureServiceRegistration` |
 
+Full suffixes keep coordination apart from projection, and boundary data apart from business objects. The top folder states the layer of the file, and inside a layer folder the suffix states its role: a type whose name ends in `Endpoint`, `Request`, or `Response` is a WebApi file, and one ending in `Command`, `Query`, `Result`, `Handler`, or `Validator` is an Application file.
+
+### Test Role Suffixes
+
+Each test role carries a fixed suffix and a fixed folder. The folder states which plane the test proves, and the suffix states that role in the type name. This table owns suffix patterns only: test project names, closed folder sets, and library stacks live on the stack testing page for the stack in use, such as the [.NET Testing](../packs/dotnet/testing.md) page. The table lists each role with its folder, pattern, and one example:
+
+| Role | Folder | Pattern | Example |
+|:---|:---|:---|:---|
+| Domain use-case tests | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}DomainTests` | `SubmitExpenseDomainTests` |
+| Domain calculation examples | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}CalculationExamplesTests` | `CalculatePerDiemCalculationExamplesTests` |
+| Aggregate state transitions | `{Module}/{Aggregates}/` | `{Aggregate}TransitionsTests` | `ExpenseTransitionsTests` |
+| Domain rule tests | `{Module}/{Aggregates}/Rules/` or `{Module}/Rules/` | `{Rule}RuleTests` | `ReceiptThresholdRuleTests` |
+| Kernel or rulebook tests | `Kernel/{Group}/` or `{Jurisdiction}/` | `{Concept}DomainTests` | `MoneyDomainTests` |
+| Use-case integration scenarios | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}ScenarioTests` | `ApproveExpenseScenarioTests` |
+| Use-case pipeline proofs | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}PipelineTests` | `ApproveExpensePipelineTests` |
+| Reaction tests | `{Module}/Reactions/On{Fact}/` | `{Action}On{Fact}ReactionTests` | `SchedulePayoutOnExpenseApprovedReactionTests` |
+| Job tests | `{Module}/Jobs/{Job}/` | `{Job}JobTests` | `ExpirePendingApprovalsJobTests` |
+| Process or saga tests | `{Module}/Processes/{Process}/` | `{Process}ProcessTests` | `ExpenseReimbursementProcessTests` |
+| Cross-module seam contract | `Seams/{Producer}To{Consumer}/` | `{Event}SeamContractTests` | `ExpenseApprovedSeamContractTests` |
+| External adapter tests | `{Module}/Adapters/{ExternalSystem}/` | `{ExternalSystem}AdapterTests` | `PayoutGatewayAdapterTests` |
+| Single-use-case HTTP contract | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}HttpTests` | `SubmitExpenseHttpTests` |
+| Multi-step HTTP flow | `Flows/{Flow}/` | `{Flow}FlowFeatureTests` | `SubmitAndApproveExpenseFlowFeatureTests` |
+| HTTP security contract | `Security/` | `{Topic}HttpTests` | `AuthorizationMatrixHttpTests` |
+| HTTP or MCP surface contract | `Surface/` | `{Topic}HttpTests` | `ProblemDetailsHttpTests` |
+| Schema parity plumbing | `Plumbing/` | `{Topic}ParityTests` | `MigrationSchemaParityTests` |
+| Concurrency plumbing | `Plumbing/` | `{Topic}ConcurrencyTests` | `PersistenceConcurrencyTests` |
+| Host or persistence plumbing | `Plumbing/` | `{Topic}PlumbingTests` | `TenantIsolationPlumbingTests` |
+| Architecture rules | Project root | `{Topic}ArchitectureTests` | `LayerBoundaryArchitectureTests` |
+| Withheld money-risk runner | `{Withheld}/{Module}/` | `{Aggregate}WithheldTests` or `{Module}WithheldTests` | `ExpenseWithheldTests` |
+
+### Test Support Suffixes
+
+Each test support type carries the suffix its role assigns and holds zero `[Fact]` or `[Theory]` methods. Support code provides hosting, building, driving, and fault injection for the tests that use it, and a support type that proves behavior belongs in the test role tables instead. The closed table lists each support role with its folder, pattern, and one example:
+
+| Role | Folder | Pattern | Example |
+|:---|:---|:---|:---|
+| Assembly-wide fixture | `Support/Host/` | `{Product}TestAssemblyFixture` | `ClaimwickTestAssemblyFixture` |
+| Class-level integration fixture | `Support/Host/` | `{Product}ApplicationFixture` | `ClaimwickApplicationFixture` |
+| Template database manager | `Support/Host/` | `{Product}TemplateDatabase` | `ClaimwickTemplateDatabase` |
+| ASP.NET Core test host | `Support/Host/` | `{Product}WebAppFactory` | `ClaimwickWebAppFactory` |
+| xUnit collection definition | `Support/Host/` | `{Topic}Collection` | `ExpensesHttpCollection` |
+| Outbox harness implementation | `Support/Outbox/` | `{Product}OutboxTestHarness` | `ClaimwickOutboxTestHarness` |
+| Scenario entry wrapper | `Support/Outbox/` | `{Product}Scenario` | `ClaimwickScenario` |
+| Clock or harness extensions | `Support/Outbox/` | `{Subject}Extensions` | `FakeTimeProviderExtensions` |
+| External port stub | `Support/Ports/` | `{ExternalSystem}PortStub` | `IdentityProviderPortStub` |
+| Fault injection decorator | `Support/Ports/` | `{Aspect}Faults` | `CommandDispatchFaults` |
+| Integration world builder | Lowest common `Support/` | `{Scope}WorldBuilder` | `ExpenseWorldBuilder` |
+| Pure domain test data factory | Lowest common `Support/` | `{Aggregate}TestData` | `ExpenseTestData` |
+| Typed HTTP test driver | `Support/Drivers/` | `{Module}HttpDriver` | `ExpensesHttpDriver` |
+| Withheld YAML loader or spec model | `Support/` | `WithheldYamlLoader`, `WithheldCaseSpec` | `WithheldYamlLoader` |
+
+Batch sharding artifacts (`Part1`, `CoreScenario`, `EntriesA`, `Batch1`, `Slice1`, `Wave1`, `Temp`, `V2`, `Old`) and vague bucket names (`Helpers`, `Helper`, `Utils`, `Utility`, `Common`, `Shared`, `Misc`, `Other`, `General`, `Base`, `TestBase`, `Manager`, `Stuff`) are not used in test and support type names.
+
+### Exceptions, Booleans, and Language Shape
+
+An exception name states the rule that failed on which type. The Domain form puts both in the name: `{Root}{Refusal}DomainException`, ending in `DomainException` and starting with the aggregate root, as `ExpenseReceiptMissingDomainException` shows for the expense root.
+
+A boolean answers a yes-or-no question, so its name asks one. The prefixes `Is`, `Has`, `Can`, or a precise verb make the question explicit: `HasLines` and `CanPublish` state a condition. A name fixed by an outside contract or an overridden member keeps its fixed wording.
+
+Production code targets the pinned language version and uses its current construct over an older equivalent. In the dotnet stack that means collection expressions and pattern matching, which express the same intent with less incidental code. A generic name invites unrelated responsibility, because nothing in it excludes the next addition.
+
+Vague bucket names stay out of class names where a narrower name exists, because a name that excludes nothing invites unrelated responsibility. The .NET stack page binds the exact banned list as a build error outside its kernel; this page states the naming reason only. `Factory` stays exact on a named static aggregate factory method in stacks that allow the method, so the ban covers the class and not the method where it applies.
+
+### Frontend and Boundary Names
+
+Each file gets one predictable name: kebab-case folders, PascalCase components with matching exports, and `use-{name}` hooks. One mapping lets you move between the documentation tree and the source tree without translation, and lets an agent derive the file from the feature name.
+
+One business name per module spans Domain, Application, endpoints, features, and documentation. The Posts module maps to `Shop/Posts`, `features/posts`, and `.litespec/behavior/modules/posts` without translation. A second name in any layer reads as a second concept that exists nowhere.
+
+A namespace starts with the product name and follows the folders beneath the project root. `src` and `apps` stay out, since they couple the type name to a workspace layout decision. The project root is the directory holding the project file, so each folder above it stays outside the namespace.
+
+Route segments and JSON field names derive from the current aggregate or ubiquitous term, the shared Domain word for the concept. Renaming a Domain concept then renames its boundary names with it, so the contract and the language stay aligned. A project with client-facing names that predate its glossary records its own boundary naming in its project documentation.
+
 ## Standards
-
-### Anchor Aggregate-Owned Types on the Aggregate Root
-
-**ID:** `litespec/workspace/naming#anchor-aggregate-owned-types-on-the-aggregate-root`
-
-**Strength:** required
-
-**Applies to:** `artifact: aggregate`
-
-**Statement:** An aggregate-owned type's qualified name MUST start with its aggregate root's full name.
-
-**Rationale:** Leading with the root name reveals the owner without folder context. The rule covers events, states, child entities, values, and discriminated unions. A type nested inside a declaring type inherits that type's prefix through its qualified name, so `PostState.Published` satisfies the rule while a flat `PostStatePublishedState` repeats the anchor twice.
-
-**Example:** `PostPublishedEvent` and `PostState.Published` both lead with `Post`. `PublishedState` declared at namespace level does not.
-
-**Reviewed for:** Each aggregate-owned type name in `apps/api/src` begins with its aggregate root name, through nesting or prefix.
 
 ### Use Architectural Suffixes
 
@@ -73,19 +133,17 @@ Each architectural role carries a fixed suffix: a command handler ends in `Comma
 
 **Statement:** An architectural type MUST carry the suffix its role assigns in the Role Suffixes table.
 
-**Example:**
+**Rationale:** A short name hides the role: `{UseCase}Handler` says nothing about coordination versus projection, and `{UseCase}Request` says nothing about passive boundary data. Full suffixes put the role in the name, so you sort types without opening files.
 
-An event handler folder starts with `On` and names the business fact without the `Event` suffix: `OnPostPublished` holds `NotifySubscribersOnPostPublishedHandler` for `PostPublishedEvent` (`litespec/workspace/naming#group-event-handlers-by-the-fact-they-handle`). The `On` prefix already marks the handler, and folder names carry no technical suffix, so `OnPostPublishedEvent` is wrong. The event type keeps its `Event` suffix (`litespec/workspace/naming#anchor-aggregate-owned-types-on-the-aggregate-root`).
+**Example:** An event handler names its act, the fact it answers, and the `EventHandler` suffix. `NotifySubscribersOnPostPublishedEventHandler` answers `PostPublishedDomainEvent` and sits in `Application/Reactions/OnPostPublished/`. The fact segment names the fact alone, so `NotifySubscribersOnPostPublishedDomainEventHandler` is wrong, while the event type keeps its `DomainEvent` suffix.
 
-Application types keep their full suffix: `{UseCase}Result`, `{UseCase}Handler`, and `{UseCase}Validator` shorten away the command-or-query distinction the full name carries. A result part carries the full name of its result, as `litespec/workspace/naming#name-result-parts-after-their-result` states, not a bare summary name like `PostSummary`. The full role suffix distinguishes command coordination from query projection without opening the file.
+Application types keep their full suffix. The short forms `{UseCase}Result`, `{UseCase}Handler`, and `{UseCase}Validator` drop the command-or-query distinction the full name carries. A result part carries the full name of its result, not a bare summary name like `PostSummary`.
 
-HTTP transport types keep their full suffix too: `{UseCase}Request` and `{UseCase}Response` shorten away the boundary marking. `Model` marks the type as passive boundary data rather than an operation or rich business object. Other project-owned, passive HTTP DTOs also name their concrete role and end in `Model`, such as `ListPostsResponseItemModel` or `PaginationModel`.
+HTTP transport types keep their full use-case name too. `{UseCase}Request` and `{UseCase}Response` name the operation's boundary data, and each part in `Requests/` or `Responses/` leads with that name, such as `ListPostsResponseItem` for `ListPostsResponse`. A bare `Model` suffix marks a type as passive boundary data of no operation instead.
 
-A polymorphic transport model mirrors a Domain discriminated union (`litespec/backend/api#mirror-a-domain-closed-set-as-a-transport-model-of-the-same-shape`). Its abstract base names the concept and each sealed case names its case, with both ending in `Model`: `FulfillmentOutcomeModel` and `ShippedFulfillmentOutcomeModel`.
+A polymorphic transport model mirrors a Domain discriminated union. Its abstract base names the concept and each sealed case names its case, with both ending in `Model`: `FulfillmentOutcomeModel` and `ShippedFulfillmentOutcomeModel`. The transport name drops the aggregate prefix of the Domain union, such as `OrderFulfillmentOutcome`, while its discriminator string keeps the stable case code of the Domain union unchanged.
 
-The transport name drops the Domain union's aggregate prefix, such as `OrderFulfillmentOutcome`, while its discriminator string keeps the Domain union's stable case code unchanged.
-
-**Reviewed for:** Each type name and each frontend file name carries the suffix its role assigns in the Role Suffixes table.
+**Checked by:** `dotnet build` reports `LS2061` for an architectural suffix type outside the folder its role assigns.
 
 ### Name Result Parts After Their Result
 
@@ -95,29 +153,45 @@ The transport name drops the Domain union's aggregate prefix, such as `OrderFulf
 
 **Applies to:** artifact: use-case
 
-**Statement:** Each type nested in a use-case result MUST be named after the result it belongs to, as `{UseCase}QueryResult{Part}` or `{UseCase}CommandResult{Part}`.
+**Statement:** Each message, event, read-model, or transport part MUST lead with the full name of the owner it belongs to, as `{Owner}{Part}`: a use-case message or result part leads with `{UseCase}Command`, `{UseCase}CommandResult`, `{UseCase}Query`, or `{UseCase}QueryResult`; a domain, module, or integration event part leads with `{Aggregate}{Fact}DomainEvent`, `{Aggregate}{Fact}ModuleEvent`, or `{Aggregate}{Fact}IntegrationEvent`; a read-model part in `ReadModels/{Plural}/` leads with `{ReadModel}`; and a request, response, or tool part leads with `{UseCase}Request`, `{UseCase}Response`, `{UseCase}McpToolInput`, or `{UseCase}McpToolOutput`.
 
-**Rationale:** A result part named for its own shape instead of its result collides with every other use case shaping the same thing: two summaries named `PostSummary` answer different queries with different fields. Leading with the full result name keeps each part beside the result it belongs to in every listing, and keeps command coordination apart from query projection without opening the file.
+**Rationale:** A part named for its own shape instead of its owner collides with each other owner shaping the same thing: two summaries named `PostSummary` answer different queries with different fields. Leading with the full owner name keeps each part beside the owner it belongs to in each listing, and keeps command coordination apart from query projection without opening the file.
 
-**Example:** `ListPostsQueryResultItem` belongs to `ListPostsQueryResult`, and `ReadLoanQueryResultHold` belongs to `ReadLoanQueryResult`.
+**Example:** `ListPostsQueryResultItem` belongs to `ListPostsQueryResult`, and `ReadLoanQueryResultHold` belongs to `ReadLoanQueryResult`. Both read beside their results in each listing. In Claimwick, the submit-expense request part `SubmitExpenseRequestLine` belongs to `SubmitExpenseRequest`, and the expense summary part `ExpenseSummaryLine` belongs to the `ExpenseSummary` read model.
 
-**Reviewed for:** Each type nested in a use-case result carries the full result name as its prefix.
+**Checked by:** `dotnet build` reports `LS2009` for a part in an owner namespace or its `Inputs/`, `Outputs/`, `Requests/`, `Responses/`, or `Models/` child namespace whose name does not start with the owner name.
 
-### Group Event Handlers by the Fact They Handle
+### Name Every Result After Its Use Case and Message Kind
 
-**ID:** `litespec/workspace/naming#group-event-handlers-by-the-fact-they-handle`
+**ID:** `litespec/workspace/naming#name-every-result-after-its-use-case-and-message-kind`
 
 **Strength:** required
 
-**Applies to:** artifact: reaction
+**Applies to:** artifact: use-case
 
-**Statement:** Each event handler MUST live in a folder named `On{Fact}`, the event name without its `Event` suffix, inside the `UseCases/` folder of the subscriber module, and be named `{Action}On{Fact}Handler`.
+**Statement:** Every result type MUST carry the name of its use case and message kind, as `{UseCase}CommandResult` for a command and `{UseCase}QueryResult` for a query.
 
-**Rationale:** The folder answers "what happens when this fact is recorded?" with one listing: one folder holds every handler of that fact in that module. The subscriber is the module whose records the handler changes, or for a handler that changes nothing, the module that owns the fact. A folder named for the handler instead scatters one fact across as many folders as handlers.
+**Rationale:** A short result name hides which use case it answers and whether that use case reads or writes: two use cases shaping the same thing each return a summary under one bare name, and each reader guesses. Carrying the full message name keeps each result beside the message it answers in every listing, and keeps command coordination apart from query projection without opening the file.
 
-**Example:** `Lending/UseCases/OnLoanBorrowed/SendDueNoticeOnLoanBorrowedHandler` sends the due notice when a loan is borrowed.
+**Example:** `SubmitExpenseCommandResult` answers `SubmitExpenseCommand`, and `ListExpensesQueryResult` answers `ListExpensesQuery`. A result named `ExpenseSummary` answers neither on its face, so it is wrong.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` (level S) for an event handler declared outside the `On{Fact}` folder its event names.
+**Checked by:** `dotnet build` reports `LS2042` for a command or query message whose result type is not named after the message.
+
+### Place Each Trigger with What It Runs
+
+**ID:** `litespec/workspace/naming#place-each-trigger-with-what-it-runs`
+
+**Strength:** required
+
+**Applies to:** artifact: reaction, job
+
+**Statement:** Each event handler class MUST live in the `Application/Reactions/On{Fact}/` folder named for the fact it answers, and each job class in its `Application/Jobs/{Job}/` folder, with an event handler named `{Action}On{Fact}EventHandler`, and a handler whose record runs another module's use case stays in its own module, in the trigger folder its fact names.
+
+**Rationale:** A reaction and a job are triggers, like an endpoint, and a trigger belongs to the fact or schedule that starts it. Placed in `Reactions/On{Fact}/`, the handler names the fact it answers, so the folder shows every answer to that fact in one listing. The question of what happens when a fact gets recorded gets answered by the record query on the event and by the handler names, which carry the fact.
+
+**Example:** `Lending/Application/Reactions/OnLoanReturned/ExpireHoldOnLoanReturnedEventHandler` runs the expire-hold use case when a loan gets returned, and `Lending/Application/Reactions/OnLoanBorrowed/SendDueNoticeOnLoanBorrowedEventHandler` only sends the due notice. Both live in the `Reactions/` folder named for the fact they answer.
+
+**Checked by:** `litespec check` reports `code-placement-drift` (level S) for an event handler or job class outside the folder its record's effects name.
 
 ### Name Repository Variables After Their Interface
 
@@ -129,15 +203,15 @@ The transport name drops the Domain union's aggregate prefix, such as `OrderFulf
 
 **Statement:** Each repository parameter, field or local MUST be named after its interface without the `I` prefix, ending in `Repository`.
 
-**Rationale:** A short plural name hides which aggregate the variable guards: `orders` could be a list, a query, or the repository, and each reader guesses. Naming the variable after its interface keeps one name per repository at every use site, so a reviewer reads the dependency from the name alone.
+**Rationale:** A short plural name hides which aggregate the variable guards. `orders` reads as a list, a query, or the repository, and each reader guesses. Naming the variable after its interface keeps one name per repository at each use site, so you read the dependency from the name alone.
 
-**Example:** A parameter of type `IExpenseRepository` is named `expenseRepository`, and a field of type `ILoanRepository` is named `loanRepository`.
+**Example:** A parameter of type `IExpenseRepository` is named `expenseRepository`, and a field of type `ILoanRepository` is named `loanRepository`. Each use site then names the same dependency the same way.
 
-**Reviewed for:** Each repository parameter, field, or local carries the name of its interface without the `I` prefix.
+**Reviewed for:** Does each repository parameter, field, or local carry the name of its interface without the `I` prefix? Read the repository use sites.
 
-### Name Asynchronous Operations Completely
+### Reveal Asynchrony and Cancellation in Operation Names
 
-**ID:** `litespec/workspace/naming#name-asynchronous-operations-completely`
+**ID:** `litespec/workspace/naming#reveal-asynchrony-and-cancellation-in-operation-names`
 
 **Strength:** required
 
@@ -145,132 +219,44 @@ The transport name drops the Domain union's aggregate prefix, such as `OrderFulf
 
 **Statement:** An asynchronous operation MUST reveal its asynchrony in its name and accept cancellation explicitly when the operation is cancelable.
 
-**Rationale:** A caller decides from the signature whether to await and what to cancel. Naming the asynchrony and accepting cancellation explicitly put both answers in the signature. An operation is cancelable when it performs I/O or awaits; anything else has nothing to cancel.
+**Rationale:** A caller decides from the signature whether to await and what to cancel, so both answers belong in the signature: the name reveals the asynchrony and a cancelable operation accepts cancellation explicitly. An operation is cancelable when it performs I/O or awaits, and anything else has nothing to cancel.
 
-**Reviewed for:** Each asynchronous operation name reveals asynchrony, and each cancelable operation signature takes cancellation explicitly; read the public signatures in `apps/api/src`.
+**Checked by:** `dotnet build` reports `LS3001` for an asynchronous method whose name does not end in `Async`.
 
-### Name Exceptions by Failed Rule
+### Avoid Primary Constructors on Classes and Structs
 
-**ID:** `litespec/workspace/naming#name-exceptions-by-failed-rule`
-
-**Strength:** required
-
-**Applies to:** artifact: aggregate
-
-**Statement:** An exception name MUST state the rule that failed, using `{DomainType}{Reason}Exception` for a Domain rejection.
-
-**Rationale:** An exception name is the first diagnosis: it states which rule failed on which type. `{DomainType}{Reason}Exception` puts both in the name. `DomainType` is the aggregate root or an anchored owned type, so the name always starts with the aggregate root.
-
-**Reviewed for:** Each exception name states its failed rule, with Domain rejections in `{DomainType}{Reason}Exception` form leading with the aggregate root.
-
-### Use Intent-Revealing Boolean Names
-
-**ID:** `litespec/workspace/naming#use-intent-revealing-boolean-names`
-
-**Strength:** advisory
-
-**Applies to:** artifact: aggregate, state-record, value-object, domain-event, use-case, command-handler, query-handler, validator, reaction, port, repository, endpoint, migration, job
-
-**Statement:** A boolean property or method SHOULD use `Is`, `Has`, `Can`, or a precise verb.
-
-**Deviation:** A name fixed by an external contract or an overridden member keeps its fixed wording.
-
-**Rationale:** A boolean answers a yes-or-no question, so its name asks one. `Is`, `Has`, `Can`, or a precise verb make the question explicit: `HasLines` and `CanPublish` state a condition. `LinesPresent` and `CheckPublish` state neither a question nor an answer, so the caller reads the body to learn the polarity.
-
-**Reviewed for:** Each boolean property and method name in `apps/api/src` starts with `Is`, `Has`, `Can`, or a precise verb.
-
-### Use Current Language Features
-
-**ID:** `litespec/workspace/naming#use-current-language-features`
-
-**Strength:** advisory
-
-**Applies to:** artifact: aggregate, state-record, value-object, domain-event, use-case, command-handler, query-handler, validator, reaction, port, repository, endpoint, migration, job
-
-**Statement:** Production code SHOULD target the pinned language version and use its current construct over an older equivalent.
-
-**Deviation:** Code that targets an older runtime or generated output keeps the construct its target needs.
-
-**Rationale:** A pinned language version gives every writer the same constructs. Using the current construct over its older equivalent keeps one idiom across the codebase instead of one per author. In the dotnet stack, collection expressions, pattern matching, and primary constructors express the same intent with less incidental code.
-
-**Reviewed for:** Production code targets the pinned language version and uses its current constructs; read the toolchain pins and the language idioms in `apps/api/src`.
-
-### Use Predictable Frontend Names
-
-**ID:** `litespec/workspace/naming#use-predictable-frontend-names`
+**ID:** `litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs`
 
 **Strength:** required
 
-**Applies to:** artifact: component, route, form
+**Applies to:** artifact: aggregate, state-record, value-object, domain-event, use-case, command-handler, query-handler, validator, reaction, port, repository, endpoint, migration, job
 
-**Statement:** A frontend folder MUST use kebab-case, a component file and its export PascalCase, and a React hook file `use-{name}`.
+**Statement:** A class or struct MUST NOT declare a primary constructor, except a positional record, which keeps its positional parameters for immutable data instead of captured state.
 
-**Rationale:** Kebab-case folders, PascalCase components with matching exports, and `use-{name}` hooks give every file one predictable name. One mapping lets a reader move between the documentation tree and the source tree without translation, and lets an agent derive the file from the feature name.
+**Rationale:** A primary constructor parameter is captured, mutable, and visible in the whole class body. Nothing marks it read-only, so a method reassigns it and each later call sees the new value. Inside the body, the parameter name reads the same as a local, so you lose the cue that something is class state.
 
-**Reviewed for:** Each frontend folder uses kebab-case, each component file and export uses PascalCase, and each React hook file uses `use-{name}`.
+Copying a parameter into a property while using the parameter elsewhere stores it twice. Validation, guard clauses, and derived fields have no home: they need either field initializers with side effects or a second constructor that chains to the primary one. Documentation for the parameters moves to the type, where tools show it less well than on a constructor.
+
+A type with several dependencies puts them all on the type line, which wraps badly and hides the type name and role. Positional records look the same but behave differently, with generated read-only properties, which misleads readers who know records. An explicit constructor with private read-only fields avoids each one of these.
+
+**Example:**
+
+```csharp
+internal sealed class ApproveExpenseCommandHandler : ICommandHandler<ApproveExpenseCommand, ApproveExpenseCommandResult>
+{
+    private readonly IExpenseRepository _expenseRepository;
+
+    public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository)
+    {
+        _expenseRepository = expenseRepository;
+    }
+}
+```
+
+Positional records keep their positional form.
+
+**Checked by:** `dotnet build` reports `LS3005` for a class or struct that declares a primary constructor.
 
 ## Conventions
 
-### Align Business Names Across Layers
-
-**ID:** `litespec/workspace/naming#align-business-names-across-layers`
-
-**Strength:** default
-
-**Applies to:** artifact: record:module
-
-**Default:** Use one business name for a module across Domain, Application, endpoints, features, and documentation.
-
-**Replacement:** A project whose module carries different names per layer records its own per-layer names in its project documentation.
-
-**Rationale:** One business name per module keeps every layer pointing at the same word. The Posts module maps to `Shop/Posts`, `features/posts`, and `.litespec/behavior/modules/posts` without translation. A second name in any layer reads as a second concept that does not exist.
-
-**Reviewed for:** One business name for each module spans Domain, Application, endpoints, features, and documentation; where replaced, the project documentation names the project's own per-layer names.
-
-### Keep Namespaces Aligned with Folders
-
-**ID:** `litespec/workspace/naming#keep-namespaces-aligned-with-folders`
-
-**Strength:** default
-
-**Applies to:** artifact: aggregate, state-record, value-object, domain-event, use-case, command-handler, query-handler, validator, reaction, port, repository, endpoint, migration, job
-
-**Default:** Start a namespace with the product name and follow the folders beneath the project root.
-
-**Replacement:** A project whose layout needs another root records its own namespace root in its project documentation.
-
-**Rationale:** Starting the namespace with the product name and following the folders beneath it puts each type exactly where its namespace says. Including `src` or `apps` couples the type name to a workspace layout decision. The project root is the directory holding the project file, so every folder above it stays outside the namespace.
-
-**Reviewed for:** Each namespace starts with its product name and follows the folders beneath the project root; where replaced, the project documentation names the project's own namespace root.
-
-### Avoid Generic Type Names
-
-**ID:** `litespec/workspace/naming#avoid-generic-type-names`
-
-**Strength:** advisory
-
-**Applies to:** artifact: aggregate, state-record, value-object, domain-event, use-case, command-handler, query-handler, validator, reaction, port, repository, endpoint, migration, job
-
-**Default:** Avoid `Manager`, `Helper`, `Processor`, `Common`, `Utility`, `BaseService`, `DataService`, `MessageBus`, `Engine`, `Facade`, `Wrapper`, and `Factory` when a narrower name exists.
-
-**Replacement:** A project that keeps a listed name records the name and its reason in its project documentation.
-
-**Rationale:** A generic name invites unrelated responsibility, because nothing in it excludes the next addition. A narrower name states what the type does and, by exclusion, what it does not. `Factory` is generic on a class and exact on a named static aggregate factory method, so the default names the class and not the method.
-
-**Reviewed for:** Each type name in `apps/api/src` avoids the listed generic names where a narrower name exists; where replaced, the project documentation names the kept name and its reason.
-
-### Derive Boundary Names from the Ubiquitous Term
-
-**ID:** `litespec/workspace/naming#derive-boundary-names-from-the-ubiquitous-term`
-
-**Strength:** default
-
-**Applies to:** artifact: use-case, endpoint
-
-**Default:** Derive route segments and JSON field names from the current aggregate or ubiquitous term.
-
-**Replacement:** A project with client-facing names that predate its glossary records its own boundary naming in its project documentation.
-
-**Rationale:** Route segments and JSON field names are the contract clients read. Deriving them from the current aggregate or ubiquitous term, the Domain's shared word for the concept, keeps the contract speaking the Domain language. Renaming a Domain concept then renames its boundary names, so the contract and the language stay aligned.
-
-**Reviewed for:** Each route segment and JSON field name derives from its current aggregate or ubiquitous term; where replaced, the project documentation names the project's own boundary naming.
+None.

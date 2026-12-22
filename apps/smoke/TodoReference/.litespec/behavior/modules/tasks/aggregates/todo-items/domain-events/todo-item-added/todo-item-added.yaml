@@ -1,0 +1,17 @@
+type: domain-event
+id: domain-event/todo-item.todo-item-added
+title: Todo Item Added
+meaning: A new todo item was added with primitive fields safe for cross-module transport.
+fields:
+- name: todoItemId
+  type: id
+- name: todoListId
+  type: id
+- name: title
+  type: text
+- name: priority
+  type: integer
+- name: occurredAt
+  type: date-time
+visibility: domain
+summary: Integration event emitted when a todo item is added to a todo list.

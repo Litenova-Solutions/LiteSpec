@@ -1,0 +1,667 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using LiteSpec.Cli.Agent;
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Scaffold;
+using LiteSpec.CommandLine;
+using LiteSpec.Model;
+using LiteSpec.Standards;
+
+namespace LiteSpec.Cli.Sync;
+
+/// <summary>
+///     The <c>litespec sync</c> command: writes the pure data the records determine,
+///     from the <c>generate</c> targets and the frontend clients of the consumer declaration.
+/// </summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+static class SyncCommand
+{
+    /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>
+    public const string Usage = """
+        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--verify] [--scaffold <id> [--diff] [--no-tests]] [--help]
+
+        Formats records, renders derived artifacts, writes all convention-derived sealed
+        generated files for the project's stacks, persistence binding, and selected
+        extensions, and updates AGENTS.md, .agents/rules/, and harness hooks.
+        With --check it writes nothing and exits 1 when any file would change.
+        With --clients it also runs each configured client's OpenAPI export script and
+        @hey-api/openapi-ts regeneration in its package folder, after the sync files
+        are written. --clients cannot combine with --check, because regeneration writes files.
+        With --verify it runs chunked 'fuse check <paths> --brief' over the generated C#
+        files written by sync. --verify cannot combine with --check or --scaffold.
+        With --scaffold <id> it writes the starter hand-owned files of one use case,
+        aggregate, reaction, job, process, or screen record (skipping existing files).
+
+          --root       The consumer repository to read. Defaults to the working directory.
+          --check      Write nothing; list each file that would change and exit 1 when any would.
+          --clients    Run each configured OpenAPI export and client regeneration step.
+          --verify     Run chunked 'fuse check --brief' over generated C# files written by sync.
+          --scaffold   Scaffold hand-owned starter files for one record id.
+          --diff       With --scaffold, print each file that would be created without writing.
+          --no-tests   With --scaffold, omit starter test files.
+          --help       Print this text and exit.
+
+        Exit codes: 0 the files are written or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), a client step fails (the sync files are still written), or --verify reports compiler/analyzer errors, 2 the options are invalid or the project file is missing.
+        """;
+
+    /// <summary>Runs the sync command.</summary>
+    /// <param name="args">The command arguments.</param>
+    /// <returns>The exit code: 0 written or current, 1 drift with --check, an unreadable record or a screen route that cannot render, 2 usage error or unreadable consumer.</returns>
+    public static int Run(string[] args)
+    {
+        if (args is ["--help"] or ["-h"] or ["help"])
+        {
+            CliHost.Out.WriteLine(Usage);
+            return 0;
+        }
+
+        var parsed = CliArgs.Parse(
+            args,
+            ["--check", "--clients", "--verify", "--diff", "--no-tests"],
+            ["--root", "--scaffold"],
+            maxPositionals: 0);
+
+        if (parsed.Help)
+        {
+            CliHost.Out.WriteLine(Usage);
+            return 0;
+        }
+
+        if (parsed.Error is { } error)
+        {
+            return CommandFailure.UsageError(error, Usage, json: false);
+        }
+
+        var scaffoldId = parsed.Value("--scaffold");
+
+        if (scaffoldId is not null)
+        {
+            if (scaffoldId.Length == 0)
+            {
+                return CommandFailure.UsageError("Option --scaffold needs a record id.", Usage, json: false);
+            }
+
+            if (parsed.Has("--check") || parsed.Has("--clients") || parsed.Has("--verify"))
+            {
+                return CommandFailure.UsageError("--scaffold cannot be combined with --check, --clients, or --verify.", Usage, json: false);
+            }
+
+            var scaffoldArgs = new List<string> { scaffoldId };
+
+            if (parsed.Value("--root") is { Length: > 0 } scaffoldRoot)
+            {
+                scaffoldArgs.Add("--root");
+                scaffoldArgs.Add(scaffoldRoot);
+            }
+
+            if (parsed.Has("--diff"))
+            {
+                scaffoldArgs.Add("--diff");
+            }
+
+            if (parsed.Has("--no-tests"))
+            {
+                scaffoldArgs.Add("--no-tests");
+            }
+
+            return ScaffoldCommand.Run([.. scaffoldArgs]);
+        }
+
+        if (parsed.Has("--diff") || parsed.Has("--no-tests"))
+        {
+            return CommandFailure.UsageError("--diff and --no-tests require --scaffold <id>.", Usage, json: false);
+        }
+
+        if (parsed.Has("--check") && parsed.Has("--clients"))
+        {
+            return CommandFailure.UsageError(
+                "--clients cannot be combined with --check, because client regeneration writes files.",
+                Usage,
+                json: false);
+        }
+
+        if (parsed.Has("--check") && parsed.Has("--verify"))
+        {
+            return CommandFailure.UsageError(
+                "--verify cannot be combined with --check, because --verify checks files written during sync.",
+                Usage,
+                json: false);
+        }
+
+        var config = ConsumerRoot.Open(parsed.Value("--root"), json: false, out var openExit);
+
+        if (config is null)
+        {
+            return openExit;
+        }
+
+        var check = parsed.Has("--check");
+        var (formattedFiles, formatInvalid) = RecordFormatter.Format(config, check);
+
+        if (formatInvalid.Count > 0)
+        {
+            foreach (var file in formatInvalid)
+            {
+                CliHost.Error.WriteLine($"{file}: does not parse.");
+            }
+
+            CliHost.Out.WriteLine("0 files rewritten.");
+            return 2;
+        }
+
+        var model = ModelBuilder.Build(config, forSync: true);
+
+        // A synced file must never be quietly short: when a record file
+        // does not parse, sync writes nothing and names each invalid file instead.
+        var invalid = model.Problems
+            .Where(finding => finding.Code == "record-invalid" && IsParseFailure(finding))
+            .Select(finding => PathText.Relative(config.Root, finding.Path))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
+
+        if (invalid.Count > 0)
+        {
+            foreach (var file in invalid)
+            {
+                CliHost.Error.WriteLine($"{file}: does not parse.");
+            }
+
+            CliHost.Out.WriteLine("0 files rewritten.");
+            return 2;
+        }
+
+        var plan = SyncPlan.Build(model);
+
+        // A target error stops only that target: every file that rendered
+        // cleanly is still written or reported, and the command exits 1.
+        foreach (var targetError in plan.Errors)
+        {
+            CliHost.Error.WriteLine(targetError);
+        }
+
+        // Non-blocking shape-gate warnings inform the caller without failing sync.
+        foreach (var warning in plan.Warnings)
+        {
+            CliHost.Error.WriteLine($"warning: {warning}");
+        }
+
+        var changed = plan.Files
+            .Where(file => !File.Exists(file.AbsolutePath) || File.ReadAllText(file.AbsolutePath) != file.Content)
+            .ToList();
+
+        if (!check)
+        {
+            foreach (var file in changed)
+            {
+                try
+                {
+                    if (Path.GetDirectoryName(file.AbsolutePath) is { Length: > 0 } folder)
+                    {
+                        Directory.CreateDirectory(folder);
+                    }
+
+                    File.WriteAllText(file.AbsolutePath, file.Content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    return CommandFailure.Fail($"Cannot write '{PathText.Relative(config.Root, file.AbsolutePath)}': {exception.Message}", json: false, code: 1);
+                }
+            }
+
+            foreach (var deleted in plan.Deletions)
+            {
+                try
+                {
+                    File.Delete(deleted.AbsolutePath);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    return CommandFailure.Fail($"Cannot delete '{PathText.Relative(config.Root, deleted.AbsolutePath)}': {exception.Message}", json: false, code: 1);
+                }
+            }
+
+            PruneEmptyParents(plan.Deletions, config);
+
+            ModelBridgeRenderer.WriteIfChanged(model);
+        }
+
+        var renderedRegions = GeneratedRegions.Render(model, check);
+        var renderedFrontend = FrontendRecords.Write(model, check);
+        var reported = new List<string>();
+        reported.AddRange(formattedFiles);
+        reported.AddRange(changed.Select(file => PathText.Relative(config.Root, file.AbsolutePath)));
+        reported.AddRange(plan.Deletions.Select(deleted => PathText.Relative(config.Root, deleted.AbsolutePath)));
+        reported.AddRange(renderedRegions);
+        reported.AddRange(renderedFrontend);
+
+        foreach (var file in reported)
+        {
+            CliHost.Out.WriteLine(file);
+        }
+
+        var total = reported.Count;
+        CliHost.Out.WriteLine(check ? $"{total} files would change." : $"{total} files rewritten.");
+        PrintSyncSummary(plan);
+
+        var exit = plan.Errors.Count > 0 || (check && total > 0) ? 1 : 0;
+
+        if (LiteSpecHome.Root is not null && File.Exists(Path.Combine(config.Root, "AGENTS.md")))
+        {
+            string[] agentArgs = check
+                ? ["sync", "--root", config.Root, "--check"]
+                : ["sync", "--root", config.Root];
+            var agentExit = AgentSyncCommand.Run(agentArgs);
+            if (agentExit != 0 && exit == 0)
+            {
+                exit = agentExit;
+            }
+        }
+
+        if (parsed.Has("--clients") && !RegenerateClients(config))
+        {
+            exit = 1;
+        }
+
+        if (parsed.Has("--verify"))
+        {
+            var writtenCsFiles = changed
+                .Select(file => PathText.Relative(config.Root, file.AbsolutePath))
+                .Concat(renderedRegions)
+                .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+
+            var verifyResult = SyncVerifyRunner.Verify(config.Root, writtenCsFiles);
+
+            if (!string.IsNullOrWhiteSpace(verifyResult.Output))
+            {
+                CliHost.Out.WriteLine(verifyResult.Output.TrimEnd());
+            }
+
+            if (!string.IsNullOrWhiteSpace(verifyResult.Error))
+            {
+                CliHost.Error.WriteLine(verifyResult.Error.TrimEnd());
+            }
+
+            if (!verifyResult.Passed)
+            {
+                exit = 1;
+            }
+        }
+
+        return exit;
+    }
+
+    /// <summary>
+    ///     Prints the bottom sync summary on the error stream when the plan has target
+    ///     errors, non-blocking warnings, or orphan generated files the recursive sweep
+    ///     stood down from deleting: the counts first, then each error, each warning, and
+    ///     up to twenty skipped orphan paths. A clean plan prints nothing, so normal
+    ///     clean output stays uncluttered.
+    /// </summary>
+    /// <param name="plan">The sync plan whose errors, warnings, and skipped orphans the summary reports.</param>
+    private static void PrintSyncSummary(SyncPlan.Plan plan)
+    {
+        const int listedOrphans = 20;
+        IReadOnlyList<string> skippedOrphans = plan.SkippedOrphans ?? [];
+
+        if (plan.Errors.Count == 0 && plan.Warnings.Count == 0 && skippedOrphans.Count == 0)
+        {
+            return;
+        }
+
+        var parts = new List<string>();
+
+        if (plan.Errors.Count > 0)
+        {
+            parts.Add($"{plan.Errors.Count} {(plan.Errors.Count == 1 ? "error" : "errors")}");
+        }
+
+        if (plan.Warnings.Count > 0)
+        {
+            parts.Add($"{plan.Warnings.Count} {(plan.Warnings.Count == 1 ? "warning" : "warnings")}");
+        }
+
+        if (skippedOrphans.Count > 0)
+        {
+            var noun = skippedOrphans.Count == 1 ? "file" : "files";
+            parts.Add($"{skippedOrphans.Count} orphan generated {noun} not deleted (target errors stood down recursive sweep)");
+        }
+
+        CliHost.Error.WriteLine($"Summary: {string.Join(", ", parts)}.");
+
+        foreach (var targetError in plan.Errors)
+        {
+            CliHost.Error.WriteLine(targetError);
+        }
+
+        foreach (var warning in plan.Warnings)
+        {
+            CliHost.Error.WriteLine($"warning: {warning}");
+        }
+
+        foreach (var orphan in skippedOrphans.Take(listedOrphans))
+        {
+            CliHost.Error.WriteLine(orphan);
+        }
+
+        if (skippedOrphans.Count > listedOrphans)
+        {
+            CliHost.Error.WriteLine($"... and {skippedOrphans.Count - listedOrphans} more");
+        }
+    }
+
+    /// <summary>
+    ///     Prunes the empty parent folders that deleting orphan generated files leaves
+    ///     behind, walking up from each deleted file until a folder still holds something,
+    ///     a configured root folder is reached, or the consumer root is reached. Configured
+    ///     roots (the module folders, the tests folder, the sources folder, and the
+    ///     <c>.litespec</c> folder) are never removed, and only empty folders are removed.
+    /// </summary>
+    /// <param name="deletions">The deleted files whose parent folders may now be empty.</param>
+    /// <param name="config">The consumer declaration holding the configured root folders.</param>
+    private static void PruneEmptyParents(IReadOnlyList<SyncPlan.DeletedFile> deletions, ConsumerConfig config)
+    {
+        var root = Path.GetFullPath(config.Root);
+        var protectedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root };
+        var protectedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Modules",
+            "tests",
+            "src",
+            ".litespec",
+        };
+
+        void Protect(string? folder)
+        {
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                protectedFolders.Add(Path.GetFullPath(folder));
+            }
+        }
+
+        foreach (var folder in config.ModulesRoots)
+        {
+            Protect(folder);
+        }
+
+        foreach (var folder in config.WebApiRoots)
+        {
+            Protect(folder);
+        }
+
+        foreach (var folder in config.WorkerRoots)
+        {
+            Protect(folder);
+        }
+
+        foreach (var folder in config.TestRoots)
+        {
+            Protect(folder);
+        }
+
+        Protect(config.KernelRoot);
+        Protect(config.PlatformRoot);
+        Protect(Path.Combine(root, ".litespec", "proof", "withheld"));
+
+        foreach (var deleted in deletions)
+        {
+            for (var folder = Path.GetDirectoryName(Path.GetFullPath(deleted.AbsolutePath));
+                 folder is { Length: > 0 };
+                 folder = Path.GetDirectoryName(folder))
+            {
+                var full = Path.GetFullPath(folder);
+
+                if (protectedFolders.Contains(full)
+                    || protectedNames.Contains(Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))))
+                {
+                    break;
+                }
+
+                if (!Directory.Exists(full))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (Directory.EnumerateFileSystemEntries(full).Any())
+                    {
+                        break;
+                    }
+
+                    Directory.Delete(full, recursive: false);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Runs each configured client's OpenAPI export and regeneration steps in
+    ///     its package folder: the package export script when one is configured
+    ///     (<c>api:export</c>, <c>openapi:export</c>, or <c>export:openapi</c>),
+    ///     then the <c>api:codegen</c> script, or <c>openapi-ts</c> against the
+    ///     package <c>openapi.config.ts</c> when the package declares no script.
+    /// </summary>
+    /// <param name="config">The consumer declaration holding the frontend clients.</param>
+    /// <returns>True when every configured client regenerated; otherwise false.</returns>
+    private static bool RegenerateClients(ConsumerConfig config)
+    {
+        var packages = ClientPackages(config);
+
+        if (packages.Count == 0)
+        {
+            CliHost.Error.WriteLine(
+                "No configured frontend client to regenerate: name a frontend client contract and generated folder in the project file.");
+            return false;
+        }
+
+        var regenerated = true;
+        foreach (var package in packages)
+        {
+            var relative = PathText.Relative(config.Root, package);
+            var scripts = ReadScripts(package, relative, ref regenerated);
+
+            if (scripts is null)
+            {
+                continue;
+            }
+
+            var exportScript = ExportScriptOf(scripts);
+            if (exportScript is not null
+                && !RunStep(package, relative, "pnpm", ["run", exportScript], ref regenerated))
+            {
+                continue;
+            }
+
+            if (scripts.Contains("api:codegen"))
+            {
+                RunStep(package, relative, "pnpm", ["run", "api:codegen"], ref regenerated);
+            }
+            else if (File.Exists(Path.Combine(package, "openapi.config.ts")))
+            {
+                RunStep(package, relative, "pnpm", ["exec", "openapi-ts", "-c", "openapi.config.ts"], ref regenerated);
+            }
+            else
+            {
+                CliHost.Error.WriteLine(
+                    $"Cannot regenerate the client in '{relative}': no api:codegen script and no openapi.config.ts configure the @hey-api/openapi-ts generator there.");
+                regenerated = false;
+            }
+        }
+
+        return regenerated;
+    }
+
+    /// <summary>The package folders holding a configured client, in path order, without duplicates.</summary>
+    /// <param name="config">The consumer declaration holding the frontend clients.</param>
+    /// <returns>The client package folders.</returns>
+    private static List<string> ClientPackages(ConsumerConfig config)
+    {
+        var seeds = new List<string>();
+
+        foreach (var frontend in config.Frontends)
+        {
+            if (frontend.Client is { } client)
+            {
+                seeds.Add(Path.GetDirectoryName(client.Contract) ?? client.Contract);
+                seeds.Add(client.Generated);
+            }
+        }
+
+        if (config.ContractPath is { } contract)
+        {
+            seeds.Add(Path.GetDirectoryName(contract) ?? contract);
+        }
+
+        if (config.ApiClientSrc.Length > 0)
+        {
+            seeds.Add(config.ApiClientSrc);
+        }
+
+        var packages = new List<string>();
+        foreach (var seed in seeds)
+        {
+            if (PackageOf(seed, config.Root) is { } package
+                && !packages.Contains(package, StringComparer.Ordinal))
+            {
+                packages.Add(package);
+            }
+        }
+
+        packages.Sort(StringComparer.Ordinal);
+        return packages;
+    }
+
+    /// <summary>
+    ///     The folder holding <c>openapi.config.ts</c> at or above a seed folder,
+    ///     up to and including the consumer root, or null when none holds one.
+    /// </summary>
+    /// <param name="seed">The folder to start from: a contract folder, a generated folder, or the client sources.</param>
+    /// <param name="root">The consumer root the walk stops at.</param>
+    /// <returns>The package folder, or null.</returns>
+    private static string? PackageOf(string seed, string root)
+    {
+        for (var folder = Path.GetFullPath(seed); ; folder = Path.GetDirectoryName(folder) ?? folder)
+        {
+            if (File.Exists(Path.Combine(folder, "openapi.config.ts")))
+            {
+                return folder;
+            }
+
+            if (string.Equals(folder, Path.GetFullPath(root), StringComparison.Ordinal)
+                || Path.GetDirectoryName(folder) is null)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>The script names a package folder declares, or null when its package file cannot be read.</summary>
+    /// <param name="package">The client package folder.</param>
+    /// <param name="relative">The package folder relative to the consumer root, for messages.</param>
+    /// <param name="regenerated">Set false when the package file cannot be read.</param>
+    /// <returns>The script names, or null.</returns>
+    private static HashSet<string>? ReadScripts(string package, string relative, ref bool regenerated)
+    {
+        var file = Path.Combine(package, "package.json");
+        var scripts = new HashSet<string>(StringComparer.Ordinal);
+
+        if (!File.Exists(file))
+        {
+            return scripts;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(File.ReadAllText(file)) is JsonObject document
+                && document["scripts"] is JsonObject declared)
+            {
+                foreach (var pair in declared)
+                {
+                    scripts.Add(pair.Key);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
+        {
+            CliHost.Error.WriteLine($"Cannot read '{relative}/package.json': {exception.Message}");
+            regenerated = false;
+            return null;
+        }
+
+        return scripts;
+    }
+
+    /// <summary>The configured OpenAPI export script name, or null when the package declares none.</summary>
+    /// <param name="scripts">The script names the package declares.</param>
+    /// <returns>The export script name, or null.</returns>
+    private static string? ExportScriptOf(HashSet<string> scripts)
+    {
+        foreach (var candidate in new[] { "api:export", "openapi:export", "export:openapi" })
+        {
+            if (scripts.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Runs one client step in its package folder and reports the outcome.</summary>
+    /// <param name="package">The client package folder.</param>
+    /// <param name="relative">The package folder relative to the consumer root, for messages.</param>
+    /// <param name="file">The program to run.</param>
+    /// <param name="args">The program arguments, in order.</param>
+    /// <param name="regenerated">Set false when the step fails.</param>
+    /// <returns>True when the step exits 0; otherwise false.</returns>
+    private static bool RunStep(
+        string package, string relative, string file, IReadOnlyList<string> args, ref bool regenerated)
+    {
+        var result = ProcessRunner.Capture(file, args, package, TimeSpan.FromMinutes(5));
+        var command = file + " " + string.Join(" ", args);
+
+        if (result.Status == 0)
+        {
+            CliHost.Out.WriteLine($"{relative}: ran {command}.");
+            return true;
+        }
+
+        var detail = result.Error.Trim().Length > 0 ? result.Error.Trim() : result.Stdout.Trim();
+        CliHost.Error.WriteLine(detail.Length > 0
+            ? $"Cannot regenerate the client in '{relative}': {command} failed: {TailOf(detail)}"
+            : $"Cannot regenerate the client in '{relative}': {command} failed.");
+        regenerated = false;
+        return false;
+    }
+
+    /// <summary>The last lines of a step failure, kept short enough for one message.</summary>
+    /// <param name="detail">The captured failure text.</param>
+    /// <returns>The last three non-empty lines.</returns>
+    private static string TailOf(string detail)
+    {
+        var lines = detail.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0)
+            .TakeLast(3)
+            .ToList();
+        return string.Join(" ", lines);
+    }
+
+    /// <summary>Whether the finding reports a file the reader could not read, rather than a record the file holds.</summary>
+    /// <param name="finding">The record-invalid finding.</param>
+    /// <returns>True when the file does not parse.</returns>
+    private static bool IsParseFailure(Finding finding) =>
+        finding.Message.Contains("could not be read", StringComparison.Ordinal)
+        || finding.Message.StartsWith("The glossary is not YAML", StringComparison.Ordinal);
+}

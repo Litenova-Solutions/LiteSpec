@@ -1,0 +1,3 @@
+# The local package feed folder. The gate that publishes LiteSpec.Analyzers
+# into a consumer copies its packages beside this file; the API Dockerfile
+# copies this folder, so it must exist in a fresh clone.

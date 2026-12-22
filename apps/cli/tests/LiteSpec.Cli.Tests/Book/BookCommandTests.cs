@@ -48,16 +48,16 @@ public sealed class BookCommandTests
             "Per-record pages still ship.");
 
         var shell = File.ReadAllText(Path.Combine(temp.Path, "index.html"));
-        Assert.Contains("<script src=\"assets/book.js\"></script>", shell, StringComparison.Ordinal);
+        Assert.Contains("<script src=\"assets/book.js\" defer></script>", shell, StringComparison.Ordinal);
         Assert.Contains("<link rel=\"stylesheet\" href=\"assets/book.css\">", shell, StringComparison.Ordinal);
         Assert.Contains("<div id=\"app\"></div>", shell, StringComparison.Ordinal);
         Assert.Contains("<noscript>", shell, StringComparison.Ordinal);
-        Assert.Contains("Library", shell, StringComparison.Ordinal);
+        Assert.Matches("<title>[^<]+</title>", shell);
         Assert.DoesNotContain("{{title}}", shell, StringComparison.Ordinal);
         Assert.DoesNotContain("{{noscript}}", shell, StringComparison.Ordinal);
     }
 
-    /// <summary>The manifest carries the project, roots, editor template, totals, layers, shard map, search shards, unplaced ids and generation date, and no approvals.</summary>
+    /// <summary>The manifest carries the project, the product id, source links, release, claims, coverage, totals, layers, shard map, search shards, unplaced ids and generation date, and no approvals.</summary>
     /// <proves>litespec/core/model#organize-the-book-by-the-record-layers</proves>
     [Fact]
     public void ManifestCarriesTheBookContract()
@@ -74,12 +74,17 @@ public sealed class BookCommandTests
         var project = manifest["project"]!.AsObject();
         Assert.Equal("product/library", project["id"]!.GetValue<string>());
         Assert.Equal("Library", project["title"]!.GetValue<string>());
+        Assert.Equal("product/library", manifest["productId"]!.GetValue<string>());
 
-        var roots = manifest["roots"]!.AsObject();
-        Assert.True(roots["consumer"]!.GetValue<string>().Length > 0);
-        Assert.True(roots["litespec"]!.GetValue<string>().Length > 0);
+        // A static export without --links links no sources.
+        Assert.Null(manifest["links"]);
+        Assert.True(manifest["release"]!.GetValue<string>().Length > 0);
 
-        Assert.Equal("vscode://file/{root}/{path}:{line}", manifest["editor"]!.GetValue<string>());
+        var claims = manifest["claims"]!.AsArray();
+        Assert.Equal(
+            new[] { "intent", "behavior", "implementation", "proof" },
+            claims.Select(node => node!.AsObject()["layer"]!.GetValue<string>()).ToList());
+        Assert.NotNull(manifest["intentCoverage"]);
 
         var totals = manifest["totals"]!.AsObject();
         var total = totals.Sum(pair => pair.Value!.GetValue<int>());
@@ -90,7 +95,7 @@ public sealed class BookCommandTests
 
         var layers = manifest["layers"]!.AsArray();
         Assert.Equal(
-            new[] { "intent", "behavior", "implementation", "proof", "governance", "glossary" },
+            new[] { "intent", "behavior", "implementation", "proof", "governance", "glossary", "cast" },
             layers.Select(node => node!.AsObject()["key"]!.GetValue<string>()).ToList());
         foreach (var layer in layers)
         {
@@ -129,7 +134,7 @@ public sealed class BookCommandTests
         Assert.Null(manifest["approvals"]);
     }
 
-    /// <summary>The console line names each unplaced identifier with the failed record-parent-missing rule.</summary>
+    /// <summary>The console line names each unplaced identifier with the failed record-placement-invalid rule.</summary>
     /// <proves>litespec/core/model#organize-the-book-by-the-record-layers</proves>
     [Fact]
     public void UnplacedConsoleLineNamesTheFailedRule()
@@ -146,7 +151,7 @@ public sealed class BookCommandTests
             """)!;
         var line = BookTestBooks.Write(model, temp.Path, Path.Combine(temp.Path, "out"));
 
-        Assert.Contains("record-parent-missing", line, StringComparison.Ordinal);
+        Assert.Contains("record-placement-invalid", line, StringComparison.Ordinal);
         Assert.Contains("requirement/nowhere.lost", line, StringComparison.Ordinal);
     }
 
@@ -193,7 +198,7 @@ public sealed class BookCommandTests
         Assert.NotEmpty(lexicon["links"]!.AsArray());
     }
 
-    /// <summary>The --root and --editor values reach the manifest; --editor none suppresses source links.</summary>
+    /// <summary>The --links value reaches the manifest with the consumer root filled in; --links none leaves it empty.</summary>
     /// <proves>litespec/core/model#point-every-book-entry-to-its-source</proves>
     [Fact]
     public void RootAndEditorOptionsReachTheManifest()
@@ -204,23 +209,24 @@ public sealed class BookCommandTests
             "book",
             "--root", consumer.Path,
             "--out", Path.Combine(temp.Path, "out"),
-            "--editor", "none");
+            "--links", "none");
         Assert.Equal(0, result.Status);
 
         var manifest = ReadShard(Path.Combine(temp.Path, "out", "data", "manifest.js"), "manifest");
-        Assert.Equal(Path.GetFullPath(consumer.Path), manifest["roots"]!.AsObject()["consumer"]!.GetValue<string>());
-        Assert.Equal("none", manifest["editor"]!.GetValue<string>());
+        Assert.Null(manifest["links"]);
 
-        using var custom = TestCli.Temp("book-editor");
+        using var custom = TestCli.Temp("book-links");
         result = TestCli.Run(
             "book",
             "--root", consumer.Path,
             "--out", custom.Path,
-            "--editor", "myeditor://open?f={root}/{path}&l={line}");
+            "--links", "myeditor://open?f={root}/{path}&l={line}");
         Assert.Equal(0, result.Status);
 
         manifest = ReadShard(Path.Combine(custom.Path, "data", "manifest.js"), "manifest");
-        Assert.Equal("myeditor://open?f={root}/{path}&l={line}", manifest["editor"]!.GetValue<string>());
+        Assert.Equal(
+            "myeditor://open?f=" + Path.GetFullPath(consumer.Path) + "/{path}&l={line}",
+            manifest["links"]!.GetValue<string>());
     }
 
     /// <summary>A screen capture the model lists is copied into the book output and its shard names the book path.</summary>
@@ -245,95 +251,7 @@ public sealed class BookCommandTests
         Assert.Contains("assets/captures/screen-library-app-search/home.png", shard, StringComparison.Ordinal);
     }
 
-    /// <summary>The consumer root defaults to the consumer found from the working directory, and the output to its book folder.</summary>
-    /// <proves>litespec/core/model#point-every-book-entry-to-its-source</proves>
-    [Fact]
-    public void RootAndOutDefaultToTheConsumerAndItsBookFolder()
-    {
-        using var consumer = ModelFixture.Prepare("small");
-
-        // No --out: the book lands in .litespec/book under the consumer root.
-        var result = TestCli.Run("book", "--root", consumer.Path);
-        Assert.Equal(0, result.Status);
-
-        var bookDir = Path.Combine(consumer.Path, ".litespec", "book");
-        Assert.True(File.Exists(Path.Combine(bookDir, "index.html")), "index.html was not written to the default book folder.");
-        var manifest = ReadShard(Path.Combine(bookDir, "data", "manifest.js"), "manifest");
-        Assert.Equal(Path.GetFullPath(consumer.Path), manifest["roots"]!.AsObject()["consumer"]!.GetValue<string>());
-
-        // No --root: the consumer is found by walking up from the working directory.
-        using var temp = TestCli.Temp("book");
-        result = TestCli.Run(
-            ["book", "--out", Path.Combine(temp.Path, "cwd-out")],
-            workingDirectory: Path.Combine(consumer.Path, ".litespec", "behavior"));
-        Assert.Equal(0, result.Status);
-
-        // The operating system hands the CLI its working directory resolved, so on macOS a consumer under
-        // /var arrives as /private/var. The reported root is the consumer folder when it carries the
-        // consumer's own folder name and holds its project file, in either form.
-        manifest = ReadShard(Path.Combine(temp.Path, "cwd-out", "data", "manifest.js"), "manifest");
-        var found = manifest["roots"]!.AsObject()["consumer"]!.GetValue<string>();
-        Assert.Equal(Path.GetFileName(Path.GetFullPath(consumer.Path)), Path.GetFileName(found));
-        Assert.True(File.Exists(Path.Combine(found, ".litespec", "project.yaml")), $"The reported root '{found}' holds no project file.");
-    }
-
-    /// <summary>A root without a project file exits 2 and names the missing file, the usage error for a root that is not a consumer.</summary>
-    /// <proves>litespec/core/model#organize-the-book-by-the-record-layers</proves>
-    [Fact]
-    public void BookWithoutProjectFileExits2()
-    {
-        using var temp = TestCli.Temp("book");
-        var result = TestCli.Run("book", "--root", temp.Path);
-        Assert.Equal(2, result.Status);
-        Assert.Contains(".litespec/project.yaml", result.Output);
-    }
-
-    /// <summary>An unwritable output exits 1 and names the output folder.</summary>
-    /// <proves>litespec/core/model#organize-the-book-by-the-record-layers</proves>
-    [Fact]
-    public void UnwritableOutputExits1()
-    {
-        using var consumer = ModelFixture.Prepare("small");
-        using var temp = TestCli.Temp("book");
-        var blocker = Path.Combine(temp.Path, "blocker");
-        File.WriteAllText(blocker, "not a folder");
-        var result = TestCli.Run("book", "--root", consumer.Path, "--out", blocker);
-        Assert.Equal(1, result.Status);
-        Assert.Contains(blocker, result.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>A carried LiteSpec page that lost its shape exits 2 and names the file.</summary>
-    /// <proves>litespec/core/model#add-a-missing-fact-to-litespec-before-the-book-shows-it</proves>
-    [Fact]
-    public void BrokenCarriedPageExits2NamingTheFile()
-    {
-        using var consumer = ModelFixture.Prepare("small");
-        using var temp = TestCli.Temp("book");
-        using var home = TestCli.Temp("book-home");
-        File.WriteAllText(Path.Combine(home.Path, "litespec.manifest.yaml"), """{"version":"6.0.0"}""");
-        var result = TestCli.Run(
-            ["book", "--root", consumer.Path, "--out", temp.Path],
-            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
-        Assert.Equal(2, result.Status);
-        Assert.Contains("model.md", result.Output, StringComparison.Ordinal);
-    }
-
-    /// <summary>A missing carried LiteSpec release exits 2, like every other command.</summary>
-    /// <proves>litespec/core/model#add-a-missing-fact-to-litespec-before-the-book-shows-it</proves>
-    [Fact]
-    public void MissingCarriedReleaseExits2()
-    {
-        using var consumer = ModelFixture.Prepare("small");
-        using var temp = TestCli.Temp("book");
-        using var home = TestCli.Temp("book-no-home");
-        var result = TestCli.Run(
-            ["book", "--root", consumer.Path, "--out", temp.Path],
-            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
-        Assert.Equal(2, result.Status);
-        Assert.Contains("Cannot find the carried LiteSpec release", result.Output, StringComparison.Ordinal);
-    }
-
-    static JsonObject ReadShard(string path, string key)
+    internal static JsonObject ReadShard(string path, string key)
     {
         var text = File.ReadAllText(path);
         var prefix = $"BookData.put(\"{key}\", ";
@@ -342,7 +260,7 @@ public sealed class BookCommandTests
         return JsonNode.Parse(text[prefix.Length..^3])!.AsObject();
     }
 
-    static JsonArray ReadShardArray(string path, string key)
+    internal static JsonArray ReadShardArray(string path, string key)
     {
         var text = File.ReadAllText(path);
         var prefix = $"BookData.put(\"{key}\", ";

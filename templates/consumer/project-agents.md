@@ -1,59 +1,14 @@
 # <Project> Agent Context
 
-<!-- generated:agent-protocol -->
-When this file disagrees with `__LITESPEC_COMMAND__ rules`, `__LITESPEC_COMMAND__ model query` or a record, the tool output and the record win; this file only points to them.
-
-This project follows LiteSpec __LITESPEC_PACKAGE_VERSION__: size __SIZE__, shape __SHAPE__, stacks __STACKS__, extensions __EXTENSIONS__.
-Layers: __LAYERS__.
-Before a task, read https://litespec.dev/__LITESPEC_VERSION__/select/__SELECTION_KEY__/llms.txt and fetch only the pages the task touches.
-UI work: the pattern pages listed in that index.
-
-Read `.litespec/project.yaml` before changing the project. (litespec/core/agent#select-task-context)
-
-Follow one order on every task: query the model for the records, run `__LITESPEC_COMMAND__ rules <path>` for each file to edit, read the pages `rules` cites, then read neighboring code. (litespec/core/agent#select-task-context, litespec/core/agent#load-applicable-provisions-before-editing, litespec/core/agent#inspect-local-examples-after-standards)
-
-`__LITESPEC_COMMAND__ model query <record-id>` returns one record with its links. Query the record before changing behavior it describes, and query again when a link leads further. (litespec/core/agent#select-task-context)
-
-Run `__LITESPEC_COMMAND__ rules <path>` before editing a file. (litespec/core/agent#load-applicable-provisions-before-editing)
-
-Answer each judgment provision `__LITESPEC_COMMAND__ rules --since <base>` lists before reporting done. (litespec/core/agent#load-applicable-provisions-before-editing)
-
-Write each record from a record in the layer above it, and never compute a record from code. (litespec/core/layers#write-each-layer-from-the-layer-above-it, litespec/core/model#keep-code-out-of-intent-and-behavior-fields)
-
-Build only what the specification states, and take anything missing to the owner. (litespec/core/layers#implement-only-declared-behavior, litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items)
-
-Never delete, skip, or weaken a test that proves a scenario, or change its expected values, unless the scenario changed in the same change; report a test you believe is wrong instead of editing it. (litespec/core/agent#protect-proofs-from-implementation-edits)
-
-Declare every edge between use cases, reactions, jobs, notifications, integration events, and external systems. An undeclared edge is the defect. (litespec/core/system#declare-every-edge-between-records)
-
-A project departure record sets a Standard aside only when it names the provision ID, with its reason, and with an expiry date when the gap is meant to close. (litespec/core/agent#apply-guidance-precedence)
-
-An explicit project convention in `.litespec/governance/conventions/` can replace a baseline Convention when it cites the Convention's ID. (litespec/core/agent#apply-guidance-precedence)
-
-Read `.litespec/intent/product.yaml` and the affected module's feature files before changing behavior that touches money, payouts, or terms. (litespec/core/intent#keep-intent-in-its-homes)
-
-Record a product decision for any changed product choice. Research outside `.litespec/` is source material, never authority. (litespec/core/intent#treat-generated-research-as-source-material)
-<!-- /generated:agent-protocol -->
+<!-- generated:litespec -->
+This project follows LiteSpec __LITESPEC_PACKAGE_VERSION__: size __SIZE__, shape __SHAPE__, stacks __STACKS__.
+Persistence and extensions: __PERSISTENCE_EXTENSIONS__.
+Run these commands from the consumer root: `__LITESPEC_COMMAND__ sync`, `__LITESPEC_COMMAND__ check`, and `__LITESPEC_COMMAND__ verify`.
+Start `__LITESPEC_COMMAND__ serve` once per session and call the four MCP tools: `litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`.
+Hand-written code belongs only in the eight hand-written slots of the 8-Slot Hand-Written Taxonomy: four partial hooks (aggregate root behavior, custom cross-field validation, custom non-declarative handler, custom module adapter wiring) and four pure slots (domain entities, values, policies, and rare domain services; complex read-model projections and SQL readers; external adapters, migrations, and schema upcasters; custom UI domain widgets and non-declarative proofs). Every other generated file is sealed.
+__HANDOVER_READY_GENERATED_CODE__
+<!-- /generated:litespec -->
 
 ## Project Commands
 
-Run the backend gates for every changed API boundary. (litespec/core/release#run-boundary-selected-checks)
-
-```bash
-dotnet build <api-solution> --configuration Release
-dotnet test <api-solution> --configuration Release --no-build
-```
-
-Run the root pnpm gates for every changed frontend in `.litespec/project.yaml`. (litespec/core/release#run-boundary-selected-checks)
-
-Run metadata and model checks for each changed record, source, or test. Query the model again after the change, and report what stays red. (litespec/core/system#update-records-with-behavior, litespec/core/model#declare-structured-specification-metadata)
-
-Report every skipped check with its reason, and name the provisions `rules` returned and how each was judged. (litespec/core/release#report-verification-exactly)
-
-Compose each route from one floorplan in the frontend `DESIGN.md`, or name the decision behind a freestyle route. (litespec/frontend/ui#compose-each-route-from-one-floorplan, litespec/frontend/ui#record-a-freestyle-route)
-
-Cite every path of every use case a route calls in a test title, or record an exclusion with its reach. (litespec/core/edges#show-every-refusal-a-screen-can-reach)
-
-Run `__LITESPEC_COMMAND__ model check` after changing UI configuration, the design contract, source locks, CSS, or primitives. Run the route suite after changing a route. (litespec/frontend/ui#prove-ui-behavior-and-appearance, litespec/frontend/ui#check-every-route)
-
-Record a departure before selecting another visual system or component base. (litespec/frontend/ui#select-one-visual-authority)
+Write the project-owned commands for this repository below this line. `__LITESPEC_COMMAND__ sync` keeps the region above current; it never touches this section.

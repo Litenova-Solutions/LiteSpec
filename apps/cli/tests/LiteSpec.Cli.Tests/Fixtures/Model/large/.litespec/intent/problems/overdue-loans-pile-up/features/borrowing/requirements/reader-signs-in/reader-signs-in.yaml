@@ -1,0 +1,8 @@
+type: requirement
+id: requirement/borrowing.reader-signs-in
+title: Reader signs in
+kind: functional
+statement: A reader signs in before seeing or changing their own loans and holds.
+rationale: A loan and a hold name one reader, so the library app shows them to that reader alone.
+basedOn:
+- constraint/library-privacy-law

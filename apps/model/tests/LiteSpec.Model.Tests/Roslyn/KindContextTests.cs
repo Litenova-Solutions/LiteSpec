@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Model.Tests.Roslyn;
 
-/// <summary>Tests the cross-file name sets, including the transitive handler, job and event contracts.</summary>
+/// <summary>Tests the cross-file name sets, including the transitive handler, job, event, validator, parser, pipeline, tool, repository, and state contracts.</summary>
 public sealed class KindContextTests
 {
     /// <summary>The empty context holds no names.</summary>
@@ -24,6 +24,12 @@ public sealed class KindContextTests
         Assert.Empty(KindContext.Empty.JobHosts);
         Assert.Empty(KindContext.Empty.DomainEvents);
         Assert.Empty(KindContext.Empty.TechnicalClasses);
+        Assert.Empty(KindContext.Empty.Validators);
+        Assert.Empty(KindContext.Empty.Parsers);
+        Assert.Empty(KindContext.Empty.PipelineDefinitions);
+        Assert.Empty(KindContext.Empty.McpTools);
+        Assert.Empty(KindContext.Empty.Repositories);
+        Assert.Empty(KindContext.Empty.StateTypes);
     }
 
     /// <summary>The three-argument constructor leaves the contract sets empty.</summary>
@@ -40,6 +46,12 @@ public sealed class KindContextTests
         Assert.Empty(context.JobHosts);
         Assert.Empty(context.DomainEvents);
         Assert.Empty(context.TechnicalClasses);
+        Assert.Empty(context.Validators);
+        Assert.Empty(context.Parsers);
+        Assert.Empty(context.PipelineDefinitions);
+        Assert.Empty(context.McpTools);
+        Assert.Empty(context.Repositories);
+        Assert.Empty(context.StateTypes);
     }
 
     /// <summary>The constructor stores every set.</summary>
@@ -56,7 +68,13 @@ public sealed class KindContextTests
             ["LoanBorrowedReactionBase"],
             ["ScanServiceBase"],
             ["ILoanEvent"],
-            ["CommitStep"]);
+            ["CommitStep"],
+            ["SubmitExpenseValidator"],
+            ["SubmitExpenseParser"],
+            ["SubmitExpenseAuthorizationDefinition"],
+            ["BorrowCopyMcpTool"],
+            ["IExpenseRepository"],
+            ["ExpenseState"]);
 
         Assert.Contains("Expense", context.AggregateRoots);
         Assert.Contains("ReceiptMissingException", context.DomainExceptions);
@@ -67,6 +85,12 @@ public sealed class KindContextTests
         Assert.Contains("ScanServiceBase", context.JobHosts);
         Assert.Contains("ILoanEvent", context.DomainEvents);
         Assert.Contains("CommitStep", context.TechnicalClasses);
+        Assert.Contains("SubmitExpenseValidator", context.Validators);
+        Assert.Contains("SubmitExpenseParser", context.Parsers);
+        Assert.Contains("SubmitExpenseAuthorizationDefinition", context.PipelineDefinitions);
+        Assert.Contains("BorrowCopyMcpTool", context.McpTools);
+        Assert.Contains("IExpenseRepository", context.Repositories);
+        Assert.Contains("ExpenseState", context.StateTypes);
     }
 
     /// <summary>A null required collection throws.</summary>
@@ -101,6 +125,12 @@ public sealed class KindContextTests
         Assert.Empty(context.JobHosts);
         Assert.Empty(context.DomainEvents);
         Assert.Empty(context.TechnicalClasses);
+        Assert.Empty(context.Validators);
+        Assert.Empty(context.Parsers);
+        Assert.Empty(context.PipelineDefinitions);
+        Assert.Empty(context.McpTools);
+        Assert.Empty(context.Repositories);
+        Assert.Empty(context.StateTypes);
     }
 
     /// <summary>Names compare with ordinal case sensitivity.</summary>

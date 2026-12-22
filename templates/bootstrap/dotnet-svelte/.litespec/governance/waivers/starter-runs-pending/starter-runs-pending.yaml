@@ -1,0 +1,18 @@
+type: waiver
+id: waiver/starter-runs-pending
+title: Starter Runs Pending
+summary: A freshly initialized starter has executed no test run yet, so its scenarios have no passing proof.
+kind: gap
+waives:
+- use-case-unverified
+appliesTo:
+- use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in
+reason: A freshly initialized starter has executed no test run, so its scenarios have no passing proof.
+exitWhen: The gap closes when the project runs its tests and records the passing proofs the checks read.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in

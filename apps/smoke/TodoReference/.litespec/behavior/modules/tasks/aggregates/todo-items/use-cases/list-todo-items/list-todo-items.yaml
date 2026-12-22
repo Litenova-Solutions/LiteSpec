@@ -1,0 +1,91 @@
+type: use-case
+id: use-case/tasks.list-todo-items
+title: List Todo Items
+summary: Lists todo items filtered by minimum priority and optional string array tags via HTTP GET query parameters.
+kind: query
+access:
+  grant: signed-in
+  tenant: none
+  tenantReason: TodoReference is a single-tenant smoke application.
+via:
+- entry-point/todo-web
+http:
+  method: GET
+  route: /api/tasks/todo-lists/{todoListId}/items
+inputs:
+- name: todoListId
+  meaning: The todo list identifier whose items are queried.
+  type: id
+  identifies: aggregate/tasks.todo-list
+  required: true
+  origin: caller
+  classification: internal
+- name: minPriority
+  meaning: Minimum priority threshold to include.
+  type: integer
+  required: true
+  min: 1
+  max: 5
+  origin: caller
+  classification: internal
+- name: tags
+  meaning: Optional tag filters supplied as repeated query string parameters.
+  type: list
+  items:
+    type: text
+  required: false
+  optional: true
+  origin: caller
+  classification: internal
+outputs:
+  include:
+    rows:
+      fields:
+      - name: items
+        meaning: Matching todo item rows.
+        type: list
+        items:
+          fields:
+          - name: todoItemId
+            meaning: The listed todo item.
+            type: id
+            identifies: aggregate/tasks.todo-item
+            required: true
+          - name: title
+            meaning: The todo item title.
+            type: text
+            required: true
+          - name: priority
+            meaning: The numeric priority from 1 to 5.
+            type: integer
+            required: true
+          - name: tags
+            meaning: Optional tags attached to the task.
+            type: list
+            items:
+              type: text
+            required: false
+          unique:
+          - todoItemId
+      classification: internal
+      reads:
+      - aggregate/tasks.todo-item
+      freshness:
+        mode: immediate
+paging:
+  mode: none
+reads:
+- aggregate/tasks.todo-item
+results:
+- id: result/list-todo-items.listed
+  title: Listed
+  outcome: success
+  meaning: The matching todo items were returned.
+scenarios:
+- id: scenario/list-todo-items.filtering-by-tags-and-priority
+  title: Filtering by Tags and Priority Succeeds
+  given: Todo items exist with priorities and tags.
+  when: Alex queries items with minPriority 2 and tags urgent, home.
+  then: Only matching items are returned.
+  result: result/list-todo-items.listed
+  exercises: []

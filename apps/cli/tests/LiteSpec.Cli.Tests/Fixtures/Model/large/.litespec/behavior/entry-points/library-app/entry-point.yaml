@@ -1,9 +1,15 @@
-type: entry-point-list
+type: entry-point-set
 title: Entry points
-records:
-- type: entry-point
-  id: entry-point/library-app
+entryPoints:
+- id: entry-point/library-app
   title: Library app
   kind: browser
-  auth:
+  authentication:
   - session
+  audience:
+  - actor/reader
+  - actor/librarian
+  anonymous: landing
+  formats:
+    money: code-and-decimals-with-the-column-totals-at-the-foot
+    moment: grouped-by-day-so-the-column-is-the-day

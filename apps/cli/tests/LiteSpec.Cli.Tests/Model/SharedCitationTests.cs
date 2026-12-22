@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Model;
 using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Tests.Model;
@@ -10,7 +12,7 @@ public sealed class SharedCitationTests
     /// <summary>The version the throwaway home pins and the fixture reviews, so the release check passes.</summary>
     const string PinnedVersion = "9.9.9";
 
-    /// <summary>A new-form citation that the carried release holds exits 0.</summary>
+    /// <summary>A new-form citation that the carried release holds exits 0, after sync stamps the generated files with the carried release.</summary>
     /// <proves>litespec/core/language#resolve-every-identifier-citation</proves>
     [Fact]
     public void SharedCitationThatResolvesPasses()
@@ -18,9 +20,13 @@ public sealed class SharedCitationTests
         using var temp = ModelFixture.Prepare("small");
         using var home = WriteFixtureHome();
         PinReviewedVersion(temp.Path);
-        AppendCitation(temp.Path, "litespec/core/principles#retire-records-with-replaces");
+        AppendCitation(temp.Path, "litespec/core/principles#keep-one-authored-source");
+        var sync = TestCli.Run(
+            ["sync", "--root", temp.Path],
+            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
+        Assert.True(sync.Status == 0, sync.Output);
         var result = TestCli.Run(
-            ["model", "check", "--root", temp.Path, "--format", "json"],
+            ["check", "--root", temp.Path, "--format", "json"],
             environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
         Assert.True(result.Status == 0, result.Output);
     }
@@ -35,7 +41,7 @@ public sealed class SharedCitationTests
         PinReviewedVersion(temp.Path);
         AppendCitation(temp.Path, "litespec/core/principles#no-such-provision");
         var result = TestCli.Run(
-            ["model", "check", "--root", temp.Path, "--format", "json"],
+            ["check", "--root", temp.Path, "--format", "json"],
             environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
         Assert.Equal(1, result.Status);
         Assert.Contains("reference-unknown", result.Output);
@@ -57,9 +63,8 @@ public sealed class SharedCitationTests
         var folder = Path.Combine(home.Path, "docs", "core");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "principles.md"), PinnedPage);
-        var backend = Path.Combine(home.Path, "docs", "backend");
-        Directory.CreateDirectory(backend);
-        File.WriteAllText(Path.Combine(backend, "application.md"), PinnedDeviationTarget);
+        File.WriteAllText(Path.Combine(folder, "backend-application.md"), PinnedWaiverTarget);
+        File.WriteAllText(Path.Combine(folder, "model.md"), PinnedModelPage);
         return home;
     }
 
@@ -73,8 +78,10 @@ public sealed class SharedCitationTests
 
     static void AppendCitation(string root, string citation)
     {
-        var page = Path.Combine(root, ".litespec", "intent", "product.md");
-        File.AppendAllText(page, $"\nSee {citation}.\n");
+        var relative = Path.Combine(".litespec", "product.yaml");
+        var record = (JsonObject)JsonNode.Parse(YamlText.Parse(File.ReadAllText(Path.Combine(root, relative))).ToJson())!;
+        record["summary"] = record["summary"]!.GetValue<string>() + $" See {citation}.";
+        File.WriteAllText(Path.Combine(root, relative), RecordFile.Write(record));
     }
 
     const string PinnedPage = """
@@ -82,13 +89,13 @@ public sealed class SharedCitationTests
 
         ## Standards
 
-        ### Retire records with replaces
+        ### Keep One Authored Source
 
-        A retired record stays readable.
+        Each fact has one authored source.
         """;
 
     /// <summary>The provision the fixture's exception cites, so pinning stays complete.</summary>
-    const string PinnedDeviationTarget = """
+    const string PinnedWaiverTarget = """
         # Application Layer
 
         ## Standards
@@ -96,5 +103,16 @@ public sealed class SharedCitationTests
         ### Enforce target authorization in the pipeline
 
         Authorization runs once per command.
+        """;
+
+    /// <summary>The sync provision generated wiring files cite, so pinning stays complete.</summary>
+    const string PinnedModelPage = """
+        # Model
+
+        ## Standards
+
+        ### Sync Record-Determined Code From the Records
+
+        Generated files follow the records.
         """;
 }

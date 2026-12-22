@@ -20,6 +20,9 @@ static class ConsumerRoot
     /// <summary>The project file name inside the LiteSpec folder.</summary>
     public const string ProjectFileName = "project.yaml";
 
+    /// <summary>The UI Registry lock file name inside the LiteSpec folder.</summary>
+    public const string UiRegistryLockFileName = "ui-registry.lock.yaml";
+
     /// <summary>The project file path as written in messages, relative to the repository root.</summary>
     public const string ProjectFileDisplay = ".litespec/project.yaml";
 
@@ -27,6 +30,11 @@ static class ConsumerRoot
     /// <param name="root">The consumer repository root.</param>
     /// <returns>The project file path under the root's LiteSpec folder.</returns>
     public static string ProjectFile(string root) => Path.Combine(root, FolderName, ProjectFileName);
+
+    /// <summary>The absolute path of the UI Registry lock file for a consumer root.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <returns>The lock file path under the root's LiteSpec folder.</returns>
+    public static string UiRegistryLockFile(string root) => Path.Combine(root, FolderName, UiRegistryLockFileName);
 
     /// <summary>
     ///     The consumer root a command works on: the first folder, from the start

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <IsTestProject>true</IsTestProject>
+    <LiteSpecLayer>Tests</LiteSpecLayer>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Testing.Platform" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/TodoReference.Kernel/TodoReference.Kernel.csproj" />
+    <ProjectReference Include="../../src/TodoReference.Platform/TodoReference.Platform.csproj" />
+    <ProjectReference Include="../../src/Modules/TodoReference.Tasks/TodoReference.Tasks.csproj" />
+    <ProjectReference Include="../../src/Modules/TodoReference.Reminders/TodoReference.Reminders.csproj" />
+    <ProjectReference Include="../../src/Hosts/TodoReference.WebApi/TodoReference.WebApi.csproj" />
+  </ItemGroup>
+</Project>

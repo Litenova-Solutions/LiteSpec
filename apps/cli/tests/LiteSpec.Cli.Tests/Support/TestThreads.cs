@@ -15,7 +15,7 @@ static class TestThreads
     internal static void Size()
     {
         ThreadPool.GetMinThreads(out var workers, out var completion);
-        var wanted = Math.Max(workers, Environment.ProcessorCount * 8);
+        var wanted = Math.Max(workers, Environment.ProcessorCount * 2);
         ThreadPool.SetMinThreads(wanted, completion);
     }
 }

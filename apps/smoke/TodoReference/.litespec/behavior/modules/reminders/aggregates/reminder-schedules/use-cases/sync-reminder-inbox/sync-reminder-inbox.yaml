@@ -1,0 +1,48 @@
+type: use-case
+id: use-case/reminders.sync-reminder-inbox
+title: Sync Reminder Inbox
+summary: Coordinates the fan-out worker inbox sweep for reminder schedules.
+kind: command
+access:
+  grant: system
+  orSystem: true
+  tenant: none
+  tenantReason: TodoReference is a single-tenant smoke application.
+inputs:
+- name: batchLimit
+  meaning: Maximum number of reminder inbox items processed in one pass.
+  type: integer
+  required: true
+  min: 1
+  max: 500
+  origin: caller
+  classification: internal
+outputs:
+- name: processedCount
+  meaning: Number of inbox entries processed.
+  type: integer
+writes:
+- aggregate/reminders.reminder-schedule
+idempotency:
+  mode: state
+  recognizedBy: each inbox entry already being marked processed
+audit:
+  level: required
+  category: data-mutation
+  target:
+    from: outputs
+    field: processedCount
+  targetKind: aggregate/reminders.reminder-schedule
+results:
+- id: result/sync-reminder-inbox.synced
+  title: Synced
+  outcome: success
+  meaning: The reminder inbox pass completed.
+scenarios:
+- id: scenario/sync-reminder-inbox.syncing-inbox-succeeds
+  title: Syncing Inbox Succeeds
+  given: Pending inbox work exists.
+  when: The fan-out worker processes a batch.
+  then: Processed entries are acknowledged.
+  result: result/sync-reminder-inbox.synced
+  exercises: []

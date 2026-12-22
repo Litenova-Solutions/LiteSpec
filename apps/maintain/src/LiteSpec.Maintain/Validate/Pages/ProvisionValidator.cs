@@ -26,7 +26,7 @@ internal sealed partial class ProvisionValidator
 
     /// <summary>Gets the shipped litespec command names.</summary>
     private static readonly HashSet<string> LiteSpecCommands = new(
-        ["model", "book", "init", "new", "rename", "rules"],
+        ["init", "record", "sync", "check", "verify", "ui", "book", "serve", "hook"],
         StringComparer.Ordinal);
 
     /// <summary>Gets the shipped litespec-maintain command names.</summary>
@@ -44,6 +44,29 @@ internal sealed partial class ProvisionValidator
 
     /// <summary>Gets the set of stable diagnostic codes.</summary>
     private static HashSet<string> StableCodeSet => StableCodeSetLazy.Value;
+
+    // The finding codes the `litespec verify --ui` browser pass ships. Some hold a row in the
+    // finding code table; the rest ship only from the audit script and the browser pass, so
+    // a citation of any of them is recognized beside the table.
+    /// <summary>Gets the finding codes the <c>litespec verify --ui</c> browser pass ships.</summary>
+    private static readonly HashSet<string> UiAuditCodes = new(
+        [
+            "card-nesting-invalid", "card-row-height", "chrome-doubled", "command-missing",
+            "command-zone", "default-locale-mismatch", "fact-repeated", "focus-visible-missing",
+            "frame-left-edge-drift", "heading-duplicate", "heading-missing", "horizontal-overflow",
+            "inner-vertical-scrollbar", "overlay-escape-failed", "overlay-focus-lost",
+            "overlay-open-failed", "overlay-scroll-locked", "page-accessibility-failed",
+            "page-console-error", "page-exception-unhandled", "page-request-failed",
+            "primary-action-count", "raw-text-leak", "spacing-off-scale", "state-missing",
+            "target-too-small", "text-too-small",
+        ],
+        StringComparer.Ordinal);
+
+    /// <summary>Reports whether a span names a finding code a check emits: a code in the finding code table, or a code the <c>litespec verify --ui</c> browser pass ships.</summary>
+    /// <param name="span">The span to read.</param>
+    /// <returns>True when the span names a shipped finding code.</returns>
+    internal static bool IsRecognizedFindingCode(string span) =>
+        FindingCodes.IsKnown(span) || UiAuditCodes.Contains(span);
 
     // A claim is the comparable core of a heading, a Statement, a Default, or a
     // summary bullet: lowercase words with punctuation, code marks, and any leading
@@ -105,7 +128,7 @@ internal sealed partial class ProvisionValidator
                     else if (name == "Deviation" && provision.Section == "Standards")
                     {
                         // The modal lives in the Statement; the Deviation states the
-                        // bounded reason that permits a departure, in plain words.
+                        // bounded reason that permits a deviation, in plain words.
                         if (HasNormativeVocabulary(PageReader.VisibleText(item.Line)))
                         {
                             add(relative, item.Number, MaintainerDiagnostics.Codes.StandardDeviationNormative, $"Deviation for '{provision.Id}' contains normative vocabulary");
@@ -238,6 +261,8 @@ internal sealed partial class ProvisionValidator
             add(relative, assertion.Number, MaintainerDiagnostics.Codes.StandardSentenceCount, $"Statement for '{provision.Id}' must contain one sentence");
         }
 
+        // A recommendation states the bounds its advice is set aside within, so it carries a Deviation statement.
+        // A required Statement carries none: a waiver from it is recorded in the project's waivers.
         var should = ShouldPattern().IsMatch(visibleStatement);
         var deviations = nonblank.Where(item => item.Line.StartsWith("**Deviation:**", StringComparison.Ordinal)).ToList();
         if (should && deviations.Count == 0)
@@ -286,10 +311,10 @@ internal sealed partial class ProvisionValidator
         }
 
         // A Replacement names the local convention that takes the default's
-        // place. A departure instrument belongs to a Standard, never here.
-        if (replacements.Count > 0 && DeviationMentionPattern().IsMatch(PageReader.VisibleText(replacements[0].Line["**Replacement:**".Length..])))
+        // place. A waiver instrument belongs to a Standard, never here.
+        if (replacements.Count > 0 && WaiverMentionPattern().IsMatch(PageReader.VisibleText(replacements[0].Line["**Replacement:**".Length..])))
         {
-            add(relative, replacements[0].Number, MaintainerDiagnostics.Codes.ConventionReplacementDeviation, $"Replacement for '{provision.Id}' names an exception or deviation; name the local convention instead");
+            add(relative, replacements[0].Number, MaintainerDiagnostics.Codes.ConventionReplacementWaiver, $"Replacement for '{provision.Id}' names an exception or waiver; name the local convention instead");
         }
     }
 
@@ -351,7 +376,7 @@ internal sealed partial class ProvisionValidator
         var add = Context.Add;
         // A provision whose Statement or Default only repeats its own heading
         // states no obligation. The heading is a label; the assertion belongs in the
-        // labeled block. (litespec/core/authoring#write-atomic-standards-provisions, litespec/core/authoring#identify-actionable-conventions)
+        // labeled block. (litespec/core/authoring#keep-each-standard-to-one-obligation, litespec/core/authoring#write-each-convention-with-a-default-and-a-replacement)
         foreach (var provision in provisions)
         {
             var label = provision.Section == "Standards" ? "Statement" : "Default";
@@ -465,7 +490,7 @@ internal sealed partial class ProvisionValidator
         var pageLayer = Provisions.PageLayer(relative, ScopeValues(page, "concern"));
 
         // On a page where one provision names the kind of file it governs, every provision
-        // names one, so litespec rules can match each provision to its files.
+        // names one, so `litespec record rules` can match each provision to its files.
         var artifactNamed = provisions
             .Select(provision => (provision, named: provision.Body
                 .Where(item => PageReader.TryParseAppliesToLine(item.Line, out _))
@@ -865,18 +890,30 @@ internal sealed partial class ProvisionValidator
                     add(relative, line, MaintainerDiagnostics.Codes.CheckedByUnknown, $"Verification for '{id}' names '{span}', which is not a litespec-maintain diagnostic code");
                 }
             }
-            else if (FindingCodePattern().IsMatch(span) && !FindingCodes.IsKnown(span))
+            else if (FindingCodePattern().IsMatch(span) && !IsRecognizedFindingCode(span))
             {
                 add(relative, line, MaintainerDiagnostics.Codes.CheckedByUnknown, $"Verification for '{id}' names '{span}', which is not a finding code");
             }
         }
 
-        // The model check reports findings, so its Checked by line names the finding code it
+        // A level claim beside a finding code states the level the table holds for it, so a
+        // claim that differs from the table misstates the check that runs.
+        foreach (Match claim in LevelClaimPattern().Matches(evidence))
+        {
+            var code = claim.Groups[1].Value;
+            var claimed = claim.Groups[2].Success ? claim.Groups[2].Value : claim.Groups[3].Value;
+            if (FindingCodes.IsKnown(code) && !string.Equals(claimed, FindingCodes.Of(code).Level, StringComparison.Ordinal))
+            {
+                add(relative, line, MaintainerDiagnostics.Codes.CheckedByUnknown, $"Verification for '{id}' states '{code}' at level {claimed}, but the finding code table puts it at level {FindingCodes.Of(code).Level}");
+            }
+        }
+
+        // The check command reports findings, so its Checked by line names the finding code it
         // reports. A line that names the command with no code states no check that a reader can read.
-        if (command.Groups[1].Value.Contains("litespec model check", StringComparison.Ordinal)
+        if (command.Groups[1].Value.Contains("litespec check", StringComparison.Ordinal)
             && !InlineCodes(evidence).Any(span => FindingCodes.IsKnown(span)))
         {
-            add(relative, line, MaintainerDiagnostics.Codes.CheckedByFindingMissing, $"Verification for '{id}' names 'litespec model check' but no finding code");
+            add(relative, line, MaintainerDiagnostics.Codes.CheckedByFindingMissing, $"Verification for '{id}' names 'litespec check' but no finding code");
         }
     }
 
@@ -934,10 +971,10 @@ internal sealed partial class ProvisionValidator
     [GeneratedRegex(@"\b(?:REQUIRED|FORBIDDEN|SHALL)\b")]
     private static partial Regex OtherNormativePattern();
 
-    /// <summary>Gets the pattern that matches a deviation mention.</summary>
+    /// <summary>Gets the pattern that matches a waiver mention.</summary>
     /// <returns>The compiled pattern.</returns>
-    [GeneratedRegex(@"\b(?:exceptions?|deviations?)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex DeviationMentionPattern();
+    [GeneratedRegex(@"\b(?:exceptions?|waivers?)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex WaiverMentionPattern();
 
     /// <summary>Gets the pattern that matches generic evidence wording.</summary>
     /// <returns>The compiled pattern.</returns>
@@ -999,8 +1036,17 @@ internal sealed partial class ProvisionValidator
     [GeneratedRegex(@"^[A-Z][A-Z0-9_]*_[A-Z0-9_]+$")]
     private static partial Regex MaintainCodePattern();
 
-    /// <summary>Gets the pattern that matches a consumer finding code.</summary>
+    /// <summary>Gets the pattern that matches a consumer finding code: a kebab-case span that ends in a problem word. The problem words are the ones the record language page declares for finding code names, plus the suffixes of the codes the table holds and the problem-word shapes a mistaken citation takes, so a code that ends in any of them is read as a finding code and checked against the table. A code ending in <c>wide</c> holds at least three segments, as every wide finding code does, so the two-segment <c>reach</c> values <c>subject-wide</c> and <c>platform-wide</c> stay outside it.</summary>
     /// <returns>The compiled pattern.</returns>
-    [GeneratedRegex(@"^[a-z0-9]+(?:-[a-z0-9]+)*-(?:missing|unknown|undeclared|unrecorded|unimplemented|unreached|drift|invalid|duplicate|clash|expired|reopened)$")]
+    [GeneratedRegex(@"^[a-z0-9]+(?:-[a-z0-9]+)*-(?:alias|bare|break|clash|count|dead-end|doubled|drift|duplicate|expired|failed|foreign|height|invalid|limit|mismatch|missing|orphaned|oversized|repeated|reopened|scale|shown|skipped|small|unbacked|uncarried|unchanged|uncited|undeclared|unexercised|ungrouped|unhandled|unimplemented|unlisted|unmounted|unknown|unreached|unrecorded|unreserved|unselected|unreachable|unused|unverified|unresolved|vague|written|zone)$|^[a-z0-9]+(?:-[a-z0-9]+)+-wide$")]
     internal static partial Regex FindingCodePattern();
+
+    /// <summary>The pattern that matches a finding code span at once followed by a level claim: <c>(level X)</c>, <c>(check level X)</c> or <c>at level X</c>, where X is G, S, R or A. Its first group is the code; its second and third groups hold the claimed level of the two shapes.</summary>
+    private static readonly Regex LevelClaimRegex = new(
+        @"`([a-z][a-z0-9-]*)`\s*,?\s*(?:\((?:check\s+)?level\s+([GSRA])\)|at\s+level\s+([GSRA])\b)",
+        RegexOptions.Compiled);
+
+    /// <summary>Gets the pattern that matches a level claim beside a finding code span.</summary>
+    /// <returns>The compiled pattern.</returns>
+    internal static Regex LevelClaimPattern() => LevelClaimRegex;
 }

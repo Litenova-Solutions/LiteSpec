@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Analyzers.Records;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
@@ -12,73 +13,87 @@ using Microsoft.CodeAnalysis;
 namespace LiteSpec.Analyzers.Rules.Traceability;
 
 /// <summary>
-///     What every traceability rule needs for one compilation: its layer, the
-///     record layers the project claims, the consumer's records, the
-///     cross-file kind names, the event id of every event type marked in
-///     source, and the live departures built once so reporting a diagnostic
+///     What every traceability rule needs for one compilation: the assembly name
+///     that places its files, the record layers the project claims, the consumer's
+///     records, the cross-file kind names, the event id of every event type marked
+///     in source, and the live waivers built once so reporting a diagnostic
 ///     never rescans every record.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 /// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 internal sealed class TraceabilityContext
 {
-    /// <summary>Holds the traceability context built for each compilation, keyed weakly so compilations stay collectable.</summary>
+    /// <summary>Holds the cache built for each compilation, keyed weakly so compilations stay collectable.</summary>
     private static readonly ConditionalWeakTable<Compilation, TraceabilityContext> Cache = new();
 
-    /// <summary>Holds the live collected for this operation, keyed or ordered as the type states.</summary>
-    private readonly List<LiveException> live;
+    /// <summary>The longest span, in days, a gap waiver may run from its start to its <c>expiresOn</c> date.</summary>
+    private const int MaximumGapDays = 30;
+
+    /// <summary>
+    ///     The placement, naming, and analyzer finding codes no lasting waiver
+    ///     holds, exactly as <see cref="Suppression" /> holds them: a perpetual
+    ///     waiver never sets these aside, so a project closes the finding or
+    ///     carries a dated gap waiver instead.
+    /// </summary>
+    private static readonly HashSet<string> LastingBanCodes = new(StringComparer.Ordinal)
+    {
+        "record-placement-invalid",
+        "code-placement-drift",
+        "shared-type-placement-wide",
+        "on-failure-placement-invalid",
+        "external-system-placement-wide",
+        "folder-ungrouped",
+        "mark-folder-drift",
+        "identifier-invalid",
+        "identifier-title-invalid",
+        "rule-name-invalid",
+        "job-name-invalid",
+        "integration-event-name-invalid",
+        "template-key-invalid",
+        "read-model-key-invalid",
+        "use-case-verb-invalid",
+        "use-case-verb-unknown",
+        "permission-verb-unknown",
+        "analyzer-lowering-unrecorded",
+    };
+
+    /// <summary>Holds the live waivers built once for this compilation, each already passing the whole waiver discipline.</summary>
+    private readonly List<LiveWaiver> live;
 
     /// <summary>Initializes a new instance of the <see cref="TraceabilityContext"/> class.Creates the context for one compilation.</summary>
-    /// <param name="layout">The backend layout the consumer builds.</param>
-    /// <param name="declared">The declared layer name, or null when the project sets none.</param>
     /// <param name="claims">The record layers the project claims.</param>
-    /// <param name="store">The consumer's records.</param>
+    /// <param name="records">The consumer's records.</param>
     /// <param name="kinds">The cross-file kind names.</param>
     /// <param name="eventIds">The event id by simple event type name.</param>
     /// <param name="project">The assembly name, for project checks.</param>
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
     public TraceabilityContext(
-        BackendLayout layout, string? declared, LayerClaims claims, CompilationRecords store, KindContext kinds, IReadOnlyDictionary<string, string> eventIds, string project)
+        LayerClaims claims, CompilationRecords records, KindContext kinds, IReadOnlyDictionary<string, string> eventIds, string project, string? declaredLayer = null)
     {
-        Layout = layout;
-        Declared = declared;
         Claims = claims;
-        Store = store;
+        Records = records;
         Kinds = kinds;
         EventIds = eventIds;
         Project = project;
+        DeclaredLayer = declaredLayer;
 
         var today = DateTime.UtcNow.Date;
-        live = new List<LiveException>();
 
-        foreach (var record in store.Index.Records)
-        {
-            if (record.Type != "departure")
-            {
-                continue;
-            }
-
-            // A departure with no expiry date is lasting: it stays live until the record changes.
-            var expiresOn = record.Field("expiresOn");
-
-            if (expiresOn is null
-                || (IsoDate(expiresOn, out var expires) && today <= expires))
-            {
-                live.Add(new LiveException(record));
-            }
-        }
+        // A waiver holds a finding only when it passes the whole discipline, exactly as
+        // Suppression.Partition decides it for the CLI: one concrete known code that is
+        // not a load code, and a live span for its kind.
+        live = records.Index.Records
+            .Where(record => record.Type == "waiver")
+            .Select(waiver => new LiveWaiver(waiver))
+            .Where(waiver => waiver.Code is not null && waiver.IsLive(today))
+            .ToList();
     }
-
-    /// <summary>Gets the backend layout the consumer builds.</summary>
-    public BackendLayout Layout { get; }
-
-    /// <summary>Gets the declared layer name, or null when the project sets none.</summary>
-    public string? Declared { get; }
 
     /// <summary>Gets the record layers the project claims.</summary>
     public LayerClaims Claims { get; }
 
     /// <summary>Gets the consumer's records.</summary>
-    public CompilationRecords Store { get; }
+    public CompilationRecords Records { get; }
 
     /// <summary>Gets the cross-file kind names.</summary>
     public KindContext Kinds { get; }
@@ -89,56 +104,55 @@ internal sealed class TraceabilityContext
     /// <summary>Gets the assembly name, for project checks.</summary>
     public string Project { get; }
 
-    /// <summary>Returns the layer of the file declaring the symbol, or None when it has none.</summary>
+    /// <summary>Gets the declared LiteSpecLayer build property, or null when the build sets none.</summary>
+    public string? DeclaredLayer { get; }
+
+    /// <summary>Returns the layer of the file declaring the symbol, classified exactly as the layer rules classify it.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
     /// <returns>The layer.</returns>
     public ArchitectureLayer LayerOf(ISymbol symbol)
     {
         foreach (var reference in symbol.DeclaringSyntaxReferences)
         {
-            return ArchitectureLayerResolver.FileLayer(reference.SyntaxTree?.FilePath, Project, Layout, Declared);
+            return CodeMap.Classify(reference.SyntaxTree?.FilePath, Project, DeclaredLayer, Claims);
         }
 
         return ArchitectureLayer.None;
     }
 
-    /// <summary>
-    ///     The project name the kind reader checks the symbol against: the assembly
-    ///     name under layer-projects, otherwise the short name of the symbol's file layer.
-    /// </summary>
+    /// <summary>The project name the kind reader checks the symbol against: the short name of the symbol's file layer.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
     /// <returns>The project name.</returns>
     public string ProjectOf(ISymbol symbol)
     {
-        if (Layout == BackendLayout.LayerProjects)
-        {
-            return Project;
-        }
-
         switch (LayerOf(symbol))
         {
             case ArchitectureLayer.Domain: return "Domain";
-            case ArchitectureLayer.ApplicationAbstractions: return "Application.Abstractions";
             case ArchitectureLayer.Application: return "Application";
+            case ArchitectureLayer.Ports: return "Ports";
             case ArchitectureLayer.Infrastructure: return "Infrastructure";
             case ArchitectureLayer.WebApi: return "WebApi";
             case ArchitectureLayer.Worker: return "Worker";
+            case ArchitectureLayer.Mcp: return "Mcp";
+            case ArchitectureLayer.ReadModels: return "ReadModels";
             case ArchitectureLayer.Test: return "Test";
             default: return Project;
         }
     }
 
     /// <summary>
-    ///     Whether a live departure covers the finding, as
+    ///     Whether a live waiver covers the finding, as
     ///     <see cref="Suppression.Partition" /> decides for the CLI but from the
-    ///     sets built once in the constructor. A departure is live when it is
-    ///     present and unexpired.
+    ///     sets built once in the constructor. A waiver holds the one concrete
+    ///     finding code its single <c>waives</c> item names, on an explicit
+    ///     subject record or an exact file path, inside its live span. A
+    ///     waiver finding is never held.
     /// </summary>
     /// <param name="finding">The finding to test.</param>
     /// <returns>True when the finding is known and stays silent.</returns>
     public bool IsKnown(Finding finding)
     {
-        if (finding.Code == "departure-expired")
+        if (finding.Code is "waiver-expired" or "waiver-invalid")
         {
             return false;
         }
@@ -152,23 +166,23 @@ internal sealed class TraceabilityContext
             if ((finding.Subject.StartsWith("scenario/", StringComparison.Ordinal) || finding.Subject.StartsWith("result/", StringComparison.Ordinal))
                 && Identifiers.TrySplit(finding.Subject, out _, out var home, out _)
                 && home is not null
-                && Store.UseCaseOfHome(home) is string holder)
+                && Records.UseCaseOfHome(home) is string holder)
             {
                 subjects.Add(holder);
             }
         }
 
-        var relative = RootRelative(Store.Root, finding.Path);
+        var relative = RootRelative(Records.Root, finding.Path);
 
-        foreach (var departure in live)
+        foreach (var waiver in live)
         {
-            if (!departure.Codes.Contains(finding.Code))
+            if (!string.Equals(waiver.Code, finding.Code, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            if (subjects.Any(subject => departure.Subjects.Contains(subject))
-                || departure.Paths.Any(pattern => GlobMatches(pattern, relative)))
+            if (subjects.Any(subject => waiver.Subjects.Contains(subject))
+                || waiver.Paths.Contains(relative))
             {
                 return true;
             }
@@ -182,21 +196,18 @@ internal sealed class TraceabilityContext
     ///     for the aggregate roots, domain exceptions, marked ports and event ids.
     /// </summary>
     /// <param name="compilation">The compilation.</param>
-    /// <param name="layout">The backend layout the consumer builds.</param>
-    /// <param name="declared">The declared layer name, or null when the project sets none.</param>
-    /// <param name="store">The consumer's records.</param>
+    /// <param name="records">The consumer's records.</param>
     /// <returns>The context.</returns>
-    public static TraceabilityContext Create(Compilation compilation, BackendLayout layout, string? declared, CompilationRecords store) =>
-        Create(compilation, layout, declared, LayerClaims.All, store);
+    public static TraceabilityContext Create(Compilation compilation, CompilationRecords records) =>
+        Create(compilation, LayerClaims.All, records);
 
     /// <summary>Builds the context for one compilation under the layers it claims.</summary>
     /// <param name="compilation">The compilation.</param>
-    /// <param name="layout">The backend layout the consumer builds.</param>
-    /// <param name="declared">The declared layer name, or null when the project sets none.</param>
     /// <param name="claims">The record layers the project claims.</param>
-    /// <param name="store">The consumer's records.</param>
+    /// <param name="records">The consumer's records.</param>
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
     /// <returns>The context.</returns>
-    public static TraceabilityContext Create(Compilation compilation, BackendLayout layout, string? declared, LayerClaims claims, CompilationRecords store)
+    public static TraceabilityContext Create(Compilation compilation, LayerClaims claims, CompilationRecords records, string? declaredLayer = null)
     {
         var roots = new HashSet<string>(StringComparer.Ordinal);
         var exceptions = new HashSet<string>(StringComparer.Ordinal);
@@ -230,7 +241,7 @@ internal sealed class TraceabilityContext
         }
 
         return new TraceabilityContext(
-            layout, declared, claims, store, new KindContext(roots, exceptions, ports), events, compilation.AssemblyName ?? string.Empty);
+            claims, records, new KindContext(roots, exceptions, ports), events, compilation.AssemblyName ?? string.Empty, declaredLayer);
     }
 
     /// <summary>Reads the cached context for the compilation, when one was built.</summary>
@@ -245,35 +256,31 @@ internal sealed class TraceabilityContext
     ///     every traceability analyzer reuses the one walk over the source types.
     /// </summary>
     /// <param name="compilation">The compilation.</param>
-    /// <param name="layout">The backend layout the consumer builds.</param>
-    /// <param name="declared">The declared layer name, or null when the project sets none.</param>
-    /// <param name="store">The consumer's records.</param>
+    /// <param name="records">The consumer's records.</param>
     /// <returns>The compilation's context.</returns>
-    public static TraceabilityContext GetOrCreate(Compilation compilation, BackendLayout layout, string? declared, CompilationRecords store) =>
-        GetOrCreate(compilation, layout, declared, LayerClaims.All, store);
+    public static TraceabilityContext GetOrCreate(Compilation compilation, CompilationRecords records) =>
+        GetOrCreate(compilation, LayerClaims.All, records);
 
     /// <summary>Reads the cached context for the compilation or builds and caches it under the layers it claims.</summary>
     /// <param name="compilation">The compilation.</param>
-    /// <param name="layout">The backend layout the consumer builds.</param>
-    /// <param name="declared">The declared layer name, or null when the project sets none.</param>
     /// <param name="claims">The record layers the project claims.</param>
-    /// <param name="store">The consumer's records.</param>
+    /// <param name="records">The consumer's records.</param>
+    /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
     /// <returns>The compilation's context.</returns>
-    public static TraceabilityContext GetOrCreate(Compilation compilation, BackendLayout layout, string? declared, LayerClaims claims, CompilationRecords store)
+    public static TraceabilityContext GetOrCreate(Compilation compilation, LayerClaims claims, CompilationRecords records, string? declaredLayer = null)
     {
         if (Cache.TryGetValue(compilation, out var cached)
-            && cached.Layout == layout
-            && cached.Declared == declared
             && cached.Claims == claims
-            && ReferenceEquals(cached.Store, store))
+            && cached.DeclaredLayer == declaredLayer
+            && ReferenceEquals(cached.Records, records))
         {
             return cached;
         }
 
-        var created = Create(compilation, layout, declared, claims, store);
+        var created = Create(compilation, claims, records, declaredLayer);
         var result = Cache.GetValue(compilation, _ => created);
 
-        if (result.Layout == layout && result.Declared == declared && result.Claims == claims && ReferenceEquals(result.Store, store))
+        if (result.Claims == claims && result.DeclaredLayer == declaredLayer && ReferenceEquals(result.Records, records))
         {
             return result;
         }
@@ -423,7 +430,7 @@ internal sealed class TraceabilityContext
             {
                 foreach (var mark in MarkReader.Read(member))
                 {
-                    if (mark.RecordId.StartsWith("event/", StringComparison.Ordinal))
+                    if (mark.RecordId.StartsWith("domain-event/", StringComparison.Ordinal))
                     {
                         return mark.RecordId;
                     }
@@ -520,139 +527,130 @@ internal sealed class TraceabilityContext
     private static bool IsoDate(string text, out DateTime date) =>
         DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
 
-    /// <summary>A live departure, with the codes, subjects and paths it holds.</summary>
-    private sealed class LiveException
+    /// <summary>The one concrete finding code a waiver names, or null when its <c>waives</c> holds anything else, exactly as <see cref="Suppression" /> decides it.</summary>
+    /// <param name="waiver">The waiver record.</param>
+    /// <returns>The single known finding code the waiver names, or null when it names a provision, a page, several items, an unknown code, or a code the model needs in order to load.</returns>
+    private static string? SingleCode(IRecordFields waiver)
     {
-        /// <summary>Initializes a new instance of the <see cref="LiveException"/> class.</summary>
-        /// <param name="departure">The departure record under inspection.</param>
-        public LiveException(IRecordFields departure)
+        var waives = waiver.Ids("waives");
+
+        if (waives.Count != 1)
         {
-            Subjects = new HashSet<string>(departure.Ids("subject"), StringComparer.Ordinal);
-            Paths = departure.Ids("paths");
-            Codes = new HashSet<string>(departure.Ids("covers"), StringComparer.Ordinal);
+            return null;
         }
 
-        /// <summary>Gets the subjects for the live departure.</summary>
+        var item = waives[0].Trim();
+
+        if (!FindingCodes.IsKnown(item) || FindingCodes.Load.Contains(item))
+        {
+            return null;
+        }
+
+        return item;
+    }
+
+    /// <summary>Whether the path names one exact file: it holds no glob character and does not end in a folder slash, exactly as <see cref="Suppression" /> decides it.</summary>
+    /// <param name="path">The path text the waiver states.</param>
+    /// <returns>The path with forward slashes and no leading slash, or null when the path is not one exact file.</returns>
+    private static string? ExactPath(string path)
+    {
+        var exact = path.Trim().Replace('\\', '/').TrimStart('/');
+
+        if (exact.Length == 0
+            || exact.EndsWith("/", StringComparison.Ordinal)
+            || exact.Contains('*')
+            || exact.Contains('?'))
+        {
+            return null;
+        }
+
+        return exact;
+    }
+
+    /// <summary>A disciplined waiver, with the one code it holds, its subjects, its exact paths, and its kind dates.</summary>
+    private sealed class LiveWaiver
+    {
+        /// <summary>Initializes a new instance of the <see cref="LiveWaiver"/> class.</summary>
+        /// <param name="waiver">The waiver record.</param>
+        public LiveWaiver(IRecordFields waiver)
+        {
+            Code = SingleCode(waiver);
+            Subjects = new HashSet<string>(waiver.Ids("appliesTo"), StringComparer.Ordinal);
+            Paths = new HashSet<string>(
+                waiver.Ids("paths").Select(ExactPath).Where(path => path is not null).Select(path => path!),
+                StringComparer.Ordinal);
+            Kind = waiver.Field("kind");
+            ExpiresOn = waiver.Field("expiresOn");
+            Created = waiver.Field("created");
+        }
+
+        /// <summary>Gets the one finding code the waiver holds, or null when it holds no code.</summary>
+        public string? Code { get; }
+
+        /// <summary>Gets the subjects the waiver holds.</summary>
         public HashSet<string> Subjects { get; }
 
-        /// <summary>Gets the paths for the live departure.</summary>
-        public IReadOnlyList<string> Paths { get; }
+        /// <summary>Gets the exact file paths the waiver holds.</summary>
+        public HashSet<string> Paths { get; }
 
-        /// <summary>Gets the covers for the live departure.</summary>
-        public HashSet<string> Codes { get; }
-    }
+        /// <summary>Gets the stated waiver kind, or null when the record states none.</summary>
+        public string? Kind { get; }
 
-    /// <summary>
-    ///     Whether the glob matches the forward-slash path from the project root:
-    ///     <c>**</c> spans folders, <c>*</c> and <c>?</c> stay inside one segment,
-    ///     and a trailing slash holds the whole folder.
-    /// </summary>
-    /// <param name="pattern">The pattern text to match against.</param>
-    /// <param name="path">The file path as the host reports it.</param>
-    /// <returns>True when the glob-matches condition holds; otherwise false.</returns>
-    private static bool GlobMatches(string pattern, string path)
-    {
-        var glob = pattern.Replace('\\', '/');
+        /// <summary>Gets the stated expiry date text, or null when the record states none.</summary>
+        public string? ExpiresOn { get; }
 
-        if (glob.StartsWith("/", StringComparison.Ordinal))
+        /// <summary>Gets the stated start date text, or null when the record states none.</summary>
+        public string? Created { get; }
+
+        /// <summary>
+        ///     Whether the waiver holds findings on the day, exactly as
+        ///     <see cref="Suppression" /> decides it. A gap waiver holds only
+        ///     until its expiry date and only inside a span of at most thirty
+        ///     days from its start, its <c>created</c> date when it states one
+        ///     and today otherwise. A lasting waiver holds with no expiry date
+        ///     except on a placement, naming, or analyzer code. A waiver with
+        ///     no stated kind reads its expiry date alone, as the record shape
+        ///     check reports the missing kind.
+        /// </summary>
+        /// <param name="today">Today's date.</param>
+        /// <returns>True when the waiver holds findings today.</returns>
+        public bool IsLive(DateTime today)
         {
-            glob = glob.Substring(1);
-        }
+            var expires = default(DateTime);
+            var hasExpiry = ExpiresOn is not null && IsoDate(ExpiresOn, out expires);
 
-        if (glob.EndsWith("/", StringComparison.Ordinal))
-        {
-            glob += "**";
-        }
-
-        return GlobSegments(
-            glob.Split(['/'], StringSplitOptions.None),
-            0,
-            path.Split(['/'], StringSplitOptions.None),
-            0);
-    }
-
-    /// <summary>Whether the trailing pattern segments match the trailing path segments.</summary>
-    /// <param name="pattern">The pattern text to match against.</param>
-    /// <param name="nextPattern">The next pattern segment to match.</param>
-    /// <param name="path">The file path as the host reports it.</param>
-    /// <param name="nextPath">The next path segment to match.</param>
-    /// <returns>True when the glob-segments condition holds; otherwise false.</returns>
-    private static bool GlobSegments(string[] pattern, int nextPattern, string[] path, int nextPath)
-    {
-        while (nextPattern < pattern.Length && nextPath <= path.Length)
-        {
-            if (string.Equals(pattern[nextPattern], "**", StringComparison.Ordinal))
+            switch (Kind?.Trim())
             {
-                for (var skip = nextPath; skip <= path.Length; skip++)
+                case "gap":
                 {
-                    if (GlobSegments(pattern, nextPattern + 1, path, skip))
+                    if (!hasExpiry || today > expires)
                     {
-                        return true;
+                        return false;
                     }
+
+                    var anchor = Created is not null && IsoDate(Created, out var created) ? created : today;
+
+                    if (Created is not null && IsoDate(Created, out var stated) && today < stated)
+                    {
+                        return false;
+                    }
+
+                    var span = (expires.Date - anchor.Date).Days;
+
+                    return span >= 0 && span <= MaximumGapDays;
                 }
 
-                return false;
-            }
+                case "lasting":
+                    return ExpiresOn is null && Code is not null && !LastingBanCodes.Contains(Code);
 
-            if (nextPath == path.Length || !GlobSegment(pattern[nextPattern], path[nextPath]))
-            {
-                return false;
-            }
+                default:
+                    if (ExpiresOn is null)
+                    {
+                        return Code is not null && !LastingBanCodes.Contains(Code);
+                    }
 
-            nextPattern++;
-            nextPath++;
-        }
-
-        while (nextPattern < pattern.Length && string.Equals(pattern[nextPattern], "**", StringComparison.Ordinal))
-        {
-            nextPattern++;
-        }
-
-        return nextPattern == pattern.Length && nextPath == path.Length;
-    }
-
-    /// <summary>Whether the segment pattern matches the path segment: <c>*</c> spans, <c>?</c> takes one.</summary>
-    /// <param name="pattern">The pattern text to match against.</param>
-    /// <param name="text">The source text the edit applies to.</param>
-    /// <returns>True when the glob-segment condition holds; otherwise false.</returns>
-    private static bool GlobSegment(string pattern, string text)
-    {
-        var nextPattern = 0;
-        var nextText = 0;
-        var star = -1;
-        var mark = 0;
-
-        while (nextText < text.Length)
-        {
-            if (nextPattern < pattern.Length
-                && (pattern[nextPattern] == '?' || pattern[nextPattern] == text[nextText]))
-            {
-                nextPattern++;
-                nextText++;
-            }
-            else if (nextPattern < pattern.Length && pattern[nextPattern] == '*')
-            {
-                star = nextPattern;
-                mark = nextText;
-                nextPattern++;
-            }
-            else if (star >= 0)
-            {
-                mark++;
-                nextText = mark;
-                nextPattern = star + 1;
-            }
-            else
-            {
-                return false;
+                    return hasExpiry && today <= expires;
             }
         }
-
-        while (nextPattern < pattern.Length && pattern[nextPattern] == '*')
-        {
-            nextPattern++;
-        }
-
-        return nextPattern == pattern.Length;
     }
 }

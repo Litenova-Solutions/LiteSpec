@@ -1,0 +1,18 @@
+type: read-model
+id: read-model/tasks.todo-list-summary
+title: Todo List Summary
+summary: Marten summary projection counting open and completed items per todo list.
+keyedBy: aggregate/tasks.todo-list
+fields:
+- name: todoListId
+  type: id
+  identifies: aggregate/tasks.todo-list
+  meaning: The summarized todo list identifier.
+- name: totalItems
+  type: integer
+  meaning: Total count of todo items added to the list.
+- name: title
+  type: text
+  meaning: The todo list title.
+builtFrom:
+- domain-event/todo-item.todo-item-added

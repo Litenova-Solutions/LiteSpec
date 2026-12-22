@@ -1,0 +1,16 @@
+type: waiver
+id: waiver/starter-refusal-problem-catalog
+title: Starter Refusal Problem Catalog
+summary: The generated Health module entry delegates its refusal problem catalog to the generated wiring.
+kind: gap
+waives:
+- refusal-status-drift
+appliesTo:
+- module/health
+paths:
+- apps/api/src/Modules/__NAMESPACE__.Health/Generated/HealthModule.generated.cs
+reason: The generated module entry delegates refusal problems to the generated wiring, which maps health.check-in-unknown with status 404; the check reads only direct catalog calls inside the entry method.
+exitWhen: The generated module entry maps each refusal problem directly, or the check follows the wiring delegation.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- module/health

@@ -14,9 +14,12 @@ namespace LiteSpec.Standards;
 ///     failure in the house message shape as it evaluates: a schema's own assertions first, then
 ///     what its subschemas report. A condition (<c>if</c>) and a negation (<c>not</c>) judge a
 ///     branch, so nothing inside them reports; <c>oneOf</c> and <c>anyOf</c> report one message
-///     that names each rejected shape's first failure, and a composite that passes reports nothing
+///     that names the selected shape's errors, and a composite that passes reports nothing
 ///     from its rejected shapes; and a <c>false</c> schema names the unknown property under
 ///     <c>additionalProperties</c> and reports the value as not allowed anywhere else.
+///     The selected shape is the one the value's discriminating field names, else the one
+///     with the fewest errors, with every shape's first failure behind verbose. A schema
+///     listing a rejected field in <c>x-rejected-fields</c> names the field to use instead.
 /// </summary>
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal static class SchemaEvaluator
@@ -30,13 +33,23 @@ internal static class SchemaEvaluator
     /// <summary>Gets each pattern compiled once, with a timeout so a pathological pattern cannot hang a check.</summary>
     private static readonly ConcurrentDictionary<string, Regex> Patterns = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the resolved local references of one evaluation tree, by reference text, so a reference is split and walked once.</summary>
+    private static readonly ConditionalWeakTable<JsonNode, ConcurrentDictionary<string, ReferenceHit>> ReferenceCache = new();
+
+    /// <summary>Gets the keywords of one schema in evaluation order, built once per schema object.</summary>
+    private static readonly ConditionalWeakTable<JsonObject, List<KeyValuePair<string, JsonNode?>>> EvaluationOrderCache = new();
+
+    /// <summary>Gets the properties one schema covers, built once per schema object so <c>additionalProperties</c> reads it per field without rescanning.</summary>
+    private static readonly ConditionalWeakTable<JsonObject, DeclaredEntry> DeclaredCache = new();
+
     /// <summary>Validates a value against a schema whose <c>#/</c> references resolve against the root, adding one message per failure.</summary>
     /// <param name="value">The JSON value to validate.</param>
     /// <param name="schema">The schema to validate against, the root itself or a subschema of it.</param>
     /// <param name="root">The schema root that holds the <c>$defs</c> references resolve to.</param>
     /// <param name="location">The location that opens every message, such as a file path.</param>
     /// <param name="errors">The list each message is added to.</param>
-    internal static void Validate(JsonNode? value, JsonNode? schema, JsonNode root, string location, List<string> errors)
+    /// <param name="verbose">Whether union failures list every rejected shape instead of the selected one.</param>
+    internal static void Validate(JsonNode? value, JsonNode? schema, JsonNode root, string location, List<string> errors, bool verbose = false)
     {
         if (schema is not JsonObject)
         {
@@ -44,7 +57,7 @@ internal static class SchemaEvaluator
         }
 
         var effective = EffectiveTree(schema, root);
-        var context = new Context(effective, location);
+        var context = new Context(effective, location, verbose);
 
         Evaluate(effective, value, "", null, context, errors, 0);
     }
@@ -130,24 +143,19 @@ internal static class SchemaEvaluator
         }
 
         var prefix = context.Location + pointer;
-        var own = errors is null ? null : new List<string>();
-        var nested = errors is null ? null : new List<string>();
         var valid = true;
 
-        valid &= Assertions(keywords, value, prefix, context, own, depth);
+        // A failing assertion or subschema is the only path that adds a message, and it also
+        // makes this evaluation fail, so messages go straight to the caller's list: assertions
+        // first, then what applicators report, in the same order the separate lists produced.
+        valid &= Assertions(keywords, value, prefix, context, errors, depth);
 
         if (!valid && errors is null)
         {
             return false;
         }
 
-        valid &= Applicators(keywords, value, pointer, context, nested, depth);
-
-        if (errors is not null && !valid)
-        {
-            errors.AddRange(own!);
-            errors.AddRange(nested!);
-        }
+        valid &= Applicators(keywords, value, pointer, context, errors, depth);
 
         return valid;
     }
@@ -300,7 +308,15 @@ internal static class SchemaEvaluator
                     {
                         if (!Declared(keywords, name))
                         {
-                            valid &= Evaluate(argument, field, $"{pointer}/{Escape(name)}", "additionalProperties", context, errors, depth + 1);
+                            if (errors is not null && Forbids(argument) && RejectedHint(keywords, name) is { } hint)
+                            {
+                                errors.Add($"{context.Location}{pointer}/{Escape(name)}: unknown property '{name}'. {hint}");
+                                valid = false;
+                            }
+                            else
+                            {
+                                valid &= Evaluate(argument, field, $"{pointer}/{Escape(name)}", "additionalProperties", context, errors, depth + 1);
+                            }
 
                             if (!valid && errors is null)
                             {
@@ -381,24 +397,25 @@ internal static class SchemaEvaluator
     /// </summary>
     /// <param name="keywords">The schema object.</param>
     /// <returns>The keywords in evaluation order.</returns>
-    private static IEnumerable<KeyValuePair<string, JsonNode?>> InEvaluationOrder(JsonObject keywords)
-    {
-        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
-        var index = 0;
-
-        foreach (var (keyword, _) in keywords)
+    private static List<KeyValuePair<string, JsonNode?>> InEvaluationOrder(JsonObject keywords) =>
+        EvaluationOrderCache.GetValue(keywords, static obj =>
         {
-            positions[keyword] = index++;
-        }
+            var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+            var index = 0;
 
-        int Rank(string keyword) => keyword switch
-        {
-            "additionalProperties" or "items" => positions.Count + positions[keyword],
-            _ => positions[keyword],
-        };
+            foreach (var (keyword, _) in obj)
+            {
+                positions[keyword] = index++;
+            }
 
-        return keywords.OrderBy(pair => Rank(pair.Key));
-    }
+            int Rank(string keyword) => keyword switch
+            {
+                "additionalProperties" or "items" => positions.Count + positions[keyword],
+                _ => positions[keyword],
+            };
+
+            return obj.OrderBy(pair => Rank(pair.Key)).ToList();
+        });
 
     /// <summary>Whether <c>properties</c> or <c>patternProperties</c> covers a property, so <c>additionalProperties</c> skips it.</summary>
     /// <param name="keywords">The schema object.</param>
@@ -406,24 +423,49 @@ internal static class SchemaEvaluator
     /// <returns>True when another keyword covers the property.</returns>
     private static bool Declared(JsonObject keywords, string name)
     {
-        if (keywords["properties"] is JsonObject properties && properties.ContainsKey(name))
+        var entry = DeclaredCache.GetValue(keywords, static obj =>
         {
-            return true;
-        }
+            var declared = new DeclaredEntry();
 
-        if (keywords["patternProperties"] is JsonObject patterns)
-        {
-            foreach (var (pattern, _) in patterns)
+            if (obj["properties"] is JsonObject properties)
             {
-                if (PatternFor(pattern).IsMatch(name))
+                foreach (var (property, _) in properties)
                 {
-                    return true;
+                    declared.Names.Add(property);
                 }
             }
-        }
 
-        return false;
+            if (obj["patternProperties"] is JsonObject patterns)
+            {
+                foreach (var (pattern, _) in patterns)
+                {
+                    declared.Patterns.Add(PatternFor(pattern));
+                }
+            }
+
+            return declared;
+        });
+
+        return entry.Names.Contains(name) || entry.Patterns.Any(pattern => pattern.IsMatch(name));
     }
+
+    /// <summary>Whether an `additionalProperties` argument forbids every undeclared property.</summary>
+    /// <param name="argument">The `additionalProperties` value.</param>
+    /// <returns>True for the `false` schema.</returns>
+    private static bool Forbids(JsonNode? argument) =>
+        argument is JsonValue flag && flag.TryGetValue<bool>(out var allowed) && !allowed;
+
+    /// <summary>Reads the hint a schema lists for a rejected field, or null when it lists none.</summary>
+    /// <param name="keywords">The schema object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The hint text, or null.</returns>
+    private static string? RejectedHint(JsonObject keywords, string name) =>
+        keywords["x-rejected-fields"] is JsonObject rejected
+        && rejected.TryGetPropertyValue(name, out var hint)
+        && hint is JsonValue text
+        && text.TryGetValue<string>(out var message)
+            ? message
+            : null;
 
     /// <summary>The schema a <c>$ref</c> names, resolved against the evaluation tree.</summary>
     /// <param name="argument">The <c>$ref</c> value.</param>
@@ -441,7 +483,14 @@ internal static class SchemaEvaluator
             return context.Tree;
         }
 
-        return SchemaReferences.ResolveRef(context.Tree, target)
+        var hits = ReferenceCache.GetValue(
+            context.Tree,
+            static _ => new ConcurrentDictionary<string, ReferenceHit>(StringComparer.Ordinal));
+        var hit = hits.GetOrAdd(
+            target,
+            key => new ReferenceHit(SchemaReferences.ResolveRef(context.Tree, key)));
+
+        return hit.Node
             ?? throw new InvalidOperationException($"schema reference '{target}' resolves to nothing");
     }
 
@@ -487,8 +536,9 @@ internal static class SchemaEvaluator
     }
 
     /// <summary>
-    ///     Evaluates <c>oneOf</c>, adding one message that counts the matching shapes and, when none match, names each
-    ///     shape's first failure. The shapes are judged without messages first, so a value that passes builds none.
+    ///     Evaluates <c>oneOf</c>, adding one message that counts the matching shapes and, when none match, names the
+    ///     selected shape's errors, or each shape's first failure behind verbose. The shapes are judged without messages
+    ///     first, so a value that passes builds none.
     /// </summary>
     /// <param name="argument">The list of shapes.</param>
     /// <param name="value">The value.</param>
@@ -525,7 +575,10 @@ internal static class SchemaEvaluator
 
         if (matched == 0)
         {
-            var reasons = Reasons(Shapes(shapes, value, prefix, context, depth), context);
+            var outcomes = Shapes(shapes, value, prefix, context, depth);
+            var reasons = context.Verbose
+                ? Reasons(outcomes, context)
+                : SelectedReasons(shapes, value, outcomes, context);
 
             if (reasons.Count > 0)
             {
@@ -537,8 +590,9 @@ internal static class SchemaEvaluator
     }
 
     /// <summary>
-    ///     Evaluates <c>anyOf</c>, adding one message that names each shape's first failure when none matches. The
-    ///     shapes are judged without messages first, so a value that passes builds none.
+    ///     Evaluates <c>anyOf</c>, adding one message that names the selected shape's errors when none matches, or each
+    ///     shape's first failure behind verbose. The shapes are judged without messages first, so a value that passes
+    ///     builds none.
     /// </summary>
     /// <param name="argument">The list of shapes.</param>
     /// <param name="value">The value.</param>
@@ -564,7 +618,12 @@ internal static class SchemaEvaluator
             return false;
         }
 
-        return Fail(errors, prefix, $"value matches none of the {shapes.Count} allowed shapes ({string.Join("; ", Reasons(Shapes(shapes, value, prefix, context, depth), context))})");
+        var outcomes = Shapes(shapes, value, prefix, context, depth);
+        var reasons = context.Verbose
+            ? Reasons(outcomes, context)
+            : SelectedReasons(shapes, value, outcomes, context);
+
+        return Fail(errors, prefix, $"value matches none of the {shapes.Count} allowed shapes ({string.Join("; ", reasons)})");
     }
 
     /// <summary>Counts the shapes the value matches, evaluated without messages, stopping once the count reaches a bound.</summary>
@@ -630,6 +689,149 @@ internal static class SchemaEvaluator
         }
 
         return reasons;
+    }
+
+    /// <summary>
+    ///     The failures one union failure reports: the selected shape's errors
+    ///     under its shape number.
+    /// </summary>
+    /// <param name="shapes">The shapes.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="outcomes">Each shape's outcome and messages, in order.</param>
+    /// <param name="context">The evaluation context.</param>
+    /// <returns>The selected shape's errors as one reason, or none when no shape is selected.</returns>
+    private static List<string> SelectedReasons(JsonArray shapes, JsonNode? value, List<(bool Valid, List<string> Messages)> outcomes, Context context)
+    {
+        var selected = SelectShape(shapes, value, outcomes, context);
+
+        if (selected < 0 || outcomes[selected].Valid)
+        {
+            return [];
+        }
+
+        var stripped = outcomes[selected].Messages.Select(message => StripLocationPrefix(message, context.Location)).ToList();
+
+        return stripped.Count == 0 ? [] : [$"shape {selected + 1}: {string.Join("; ", stripped)}"];
+    }
+
+    /// <summary>
+    ///     Selects the one shape a union failure reports: the shape the value's
+    ///     `type` names when exactly one shape declares it, else the shape a value
+    ///     field names when exactly one shape declares it, else the rejected shape
+    ///     with the fewest errors, the first on a tie.
+    /// </summary>
+    /// <param name="shapes">The shapes.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="outcomes">Each shape's outcome and messages, in order.</param>
+    /// <param name="context">The evaluation context.</param>
+    /// <returns>The selected shape index, or -1 when every shape passes.</returns>
+    private static int SelectShape(JsonArray shapes, JsonNode? value, List<(bool Valid, List<string> Messages)> outcomes, Context context)
+    {
+        if (value is JsonObject fields
+            && fields.TryGetPropertyValue("type", out var type)
+            && type is JsonValue typeValue
+            && typeValue.TryGetValue<string>(out var name)
+            && OnlyShapeDeclaring(shapes, context, declared => DeclaresType(declared, name)) is { } typed)
+        {
+            return typed;
+        }
+
+        if (value is JsonObject members)
+        {
+            foreach (var (field, _) in members)
+            {
+                if (OnlyShapeDeclaring(shapes, context, declared => declared.ContainsKey(field)) is { } unique)
+                {
+                    return unique;
+                }
+            }
+        }
+
+        var selected = -1;
+
+        for (var index = 0; index < outcomes.Count; index++)
+        {
+            if (outcomes[index].Valid)
+            {
+                continue;
+            }
+
+            if (selected < 0 || outcomes[index].Messages.Count < outcomes[selected].Messages.Count)
+            {
+                selected = index;
+            }
+        }
+
+        return selected;
+    }
+
+    /// <summary>Finds the one shape declaring a property test, or null when zero or several do.</summary>
+    /// <param name="shapes">The shapes.</param>
+    /// <param name="context">The evaluation context.</param>
+    /// <param name="declares">Whether a shape's properties declare the test.</param>
+    /// <returns>The declaring shape index, or null.</returns>
+    private static int? OnlyShapeDeclaring(JsonArray shapes, Context context, Func<JsonObject, bool> declares)
+    {
+        int? found = null;
+
+        for (var index = 0; index < shapes.Count; index++)
+        {
+            if (ShapeProperties(shapes[index], context) is { } properties && declares(properties))
+            {
+                if (found.HasValue)
+                {
+                    return null;
+                }
+
+                found = index;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Reads the properties a shape declares, resolving one local reference.</summary>
+    /// <param name="shape">The shape.</param>
+    /// <param name="context">The evaluation context.</param>
+    /// <returns>The declared properties, or null when the shape declares none.</returns>
+    private static JsonObject? ShapeProperties(JsonNode? shape, Context context)
+    {
+        var node = shape;
+
+        if (node is JsonObject reference && reference.TryGetPropertyValue("$ref", out var target) && target is JsonValue)
+        {
+            node = Reference(target, context);
+        }
+
+        return node is JsonObject resolved
+            && resolved.TryGetPropertyValue("properties", out var properties)
+            && properties is JsonObject declared
+                ? declared
+                : null;
+    }
+
+    /// <summary>Whether a shape's `type` property declares a type name: a matching constant or enum entry.</summary>
+    /// <param name="properties">The shape's properties.</param>
+    /// <param name="name">The type name.</param>
+    /// <returns>True when the shape declares the name.</returns>
+    private static bool DeclaresType(JsonObject properties, string name)
+    {
+        if (properties.TryGetPropertyValue("type", out var type) && type is JsonObject declared)
+        {
+            if (declared.TryGetPropertyValue("const", out var constant)
+                && constant is JsonValue fixedValue
+                && fixedValue.TryGetValue<string>(out var fixedName))
+            {
+                return fixedName == name;
+            }
+
+            if (declared["enum"] is JsonArray choices)
+            {
+                return choices.OfType<JsonValue>().Any(choice => choice.TryGetValue<string>(out var entry) && entry == name);
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Evaluates <c>required</c>, adding one message per missing property.</summary>
@@ -920,10 +1122,11 @@ internal static class SchemaEvaluator
         return false;
     }
 
-    /// <summary>The tree references resolve against and the location every message opens with.</summary>
+    /// <summary>The tree references resolve against, the location every message opens with, and whether union failures list every rejected shape.</summary>
     /// <param name="Tree">The evaluation tree.</param>
     /// <param name="Location">The location prefix.</param>
-    private sealed record Context(JsonNode Tree, string Location);
+    /// <param name="Verbose">Whether union failures list every rejected shape instead of the selected one.</param>
+    private sealed record Context(JsonNode Tree, string Location, bool Verbose);
 
     /// <summary>One cached effective tree and the root it was built against.</summary>
     private sealed class EffectiveEntry
@@ -933,5 +1136,26 @@ internal static class SchemaEvaluator
 
         /// <summary>Gets or sets the effective tree.</summary>
         public JsonNode? Tree { get; set; }
+    }
+
+    /// <summary>One resolved local reference, or null when the reference resolves to nothing.</summary>
+    private sealed class ReferenceHit
+    {
+        /// <summary>Initializes a new instance of the <see cref="ReferenceHit" /> class.</summary>
+        /// <param name="node">The referenced schema, or null when it does not resolve.</param>
+        public ReferenceHit(JsonNode? node) => Node = node;
+
+        /// <summary>Gets the referenced schema, or null when the reference resolves to nothing.</summary>
+        public JsonNode? Node { get; }
+    }
+
+    /// <summary>The property names and patterns one schema covers, read once for every <c>additionalProperties</c> check.</summary>
+    private sealed class DeclaredEntry
+    {
+        /// <summary>Gets the property names <c>properties</c> declares.</summary>
+        public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the compiled <c>patternProperties</c> patterns.</summary>
+        public List<Regex> Patterns { get; } = [];
     }
 }

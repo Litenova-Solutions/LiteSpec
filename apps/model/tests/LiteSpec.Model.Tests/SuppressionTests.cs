@@ -4,13 +4,13 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Model.Tests;
 
-/// <summary>Proves an departure holds its covered findings on its subjects and paths while it is live.</summary>
+/// <summary>Proves an waiver holds its covered findings on its subjects and paths while it is live.</summary>
 public sealed class SuppressionTests
 {
-    /// <summary>An open departure moves its covered finding to known.</summary>
+    /// <summary>An open waiver moves its covered finding to known.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void OpenDepartureCoversItsFinding()
+    public void OpenWaiverCoversItsFinding()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -22,16 +22,16 @@ public sealed class SuppressionTests
         IReadOnlyList<IRecordFields> records =
         [
             new FakeRecord(
-                "departure",
-                "departure/list-loans-unimplemented",
+                "waiver",
+                "waiver/list-loans-unimplemented",
                 fields: new Dictionary<string, string>
                 {
                     ["expiresOn"] = "2035-06-01",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["use-case-unimplemented"],
-                    ["subject"] = ["use-case/lending.list-loans"],
+                    ["waives"] = ["use-case-unimplemented"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
                 }),
         ];
 
@@ -42,10 +42,10 @@ public sealed class SuppressionTests
         Assert.Single(partition.Covered);
     }
 
-    /// <summary>An expired departure keeps its finding reported.</summary>
+    /// <summary>An expired waiver keeps its finding reported.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void ExpiredDepartureKeepsItsFinding()
+    public void ExpiredWaiverKeepsItsFinding()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -57,16 +57,16 @@ public sealed class SuppressionTests
         IReadOnlyList<IRecordFields> records =
         [
             new FakeRecord(
-                "departure",
-                "departure/list-loans-unimplemented",
+                "waiver",
+                "waiver/list-loans-unimplemented",
                 fields: new Dictionary<string, string>
                 {
                     ["expiresOn"] = "2020-01-01",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["use-case-unimplemented"],
-                    ["subject"] = ["use-case/lending.list-loans"],
+                    ["waives"] = ["use-case-unimplemented"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
                 }),
         ];
 
@@ -77,10 +77,10 @@ public sealed class SuppressionTests
         Assert.Empty(partition.Covered);
     }
 
-    /// <summary>An departure holds only the codes it covers, not every finding on its subject.</summary>
+    /// <summary>An waiver holds only the codes it covers, not every finding on its subject.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void DepartureCoversOnlyItsCodes()
+    public void WaiverCoversOnlyItsCodes()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -92,16 +92,16 @@ public sealed class SuppressionTests
         IReadOnlyList<IRecordFields> records =
         [
             new FakeRecord(
-                "departure",
-                "departure/list-loans-unimplemented",
+                "waiver",
+                "waiver/list-loans-unimplemented",
                 fields: new Dictionary<string, string>
                 {
                     ["expiresOn"] = "2035-06-01",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["use-case-unimplemented"],
-                    ["subject"] = ["use-case/lending.list-loans"],
+                    ["waives"] = ["use-case-unimplemented"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
                 }),
         ];
 
@@ -112,10 +112,10 @@ public sealed class SuppressionTests
         Assert.Empty(partition.Covered);
     }
 
-    /// <summary>A paths glob holds a finding on a matching file, even with no subject.</summary>
+    /// <summary>An exact paths entry holds a subjectless finding, and a glob or folder path holds nothing.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void PathsGlobCoversASubjectlessFinding()
+    public void ExactPathCoversASubjectlessFinding()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -124,33 +124,82 @@ public sealed class SuppressionTests
             Path.Combine(root, "src", "Shop", "LegacyHandler.cs"),
             3,
             null);
-        IReadOnlyList<IRecordFields> records =
+        var today = new DateTime(2026, 10, 28);
+
+        IReadOnlyList<IRecordFields> exact =
         [
             new FakeRecord(
-                "departure",
-                "departure/legacy-shop",
+                "waiver",
+                "waiver/legacy-shop",
                 fields: new Dictionary<string, string>
                 {
-                    ["expiresOn"] = "2035-06-01",
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["behavior-unrecorded"],
+                    ["waives"] = ["behavior-unrecorded"],
+                    ["paths"] = ["src/Shop/LegacyHandler.cs"],
+                }),
+        ];
+
+        var exactPartition = Suppression.Partition(
+            [finding], exact, root, today, _ => null);
+
+        Assert.Empty(exactPartition.Findings);
+        Assert.Single(exactPartition.Covered);
+
+        IReadOnlyList<IRecordFields> glob =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/legacy-shop",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["behavior-unrecorded"],
                     ["paths"] = ["src/**"],
                 }),
         ];
 
-        var partition = Suppression.Partition(
-            [finding], records, root, new DateTime(2026, 10, 28), _ => null);
+        var globPartition = Suppression.Partition(
+            [finding], glob, root, today, _ => null);
 
-        Assert.Empty(partition.Findings);
-        Assert.Single(partition.Covered);
+        Assert.Single(globPartition.Findings);
+        Assert.Empty(globPartition.Covered);
+
+        IReadOnlyList<IRecordFields> folder =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/legacy-shop",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["behavior-unrecorded"],
+                    ["paths"] = ["src/Shop/"],
+                }),
+        ];
+
+        var folderPartition = Suppression.Partition(
+            [finding], folder, root, today, _ => null);
+
+        Assert.Single(folderPartition.Findings);
+        Assert.Empty(folderPartition.Covered);
     }
 
-    /// <summary>A paths glob keeps a finding on a file outside the glob reported.</summary>
+    /// <summary>An exact paths entry naming another file keeps the finding reported.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void PathsGlobMissesAnotherFolder()
+    public void ExactPathMissesAnotherFile()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -162,16 +211,17 @@ public sealed class SuppressionTests
         IReadOnlyList<IRecordFields> records =
         [
             new FakeRecord(
-                "departure",
-                "departure/legacy-docs",
+                "waiver",
+                "waiver/legacy-docs",
                 fields: new Dictionary<string, string>
                 {
-                    ["expiresOn"] = "2035-06-01",
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["behavior-unrecorded"],
-                    ["paths"] = ["docs/**"],
+                    ["waives"] = ["behavior-unrecorded"],
+                    ["paths"] = ["src/Shop/OtherHandler.cs"],
                 }),
         ];
 
@@ -182,10 +232,10 @@ public sealed class SuppressionTests
         Assert.Empty(partition.Covered);
     }
 
-    /// <summary>A departure holds the codes its provision governs.</summary>
+    /// <summary>A waiver holds only its one exact finding code, and a provision, page, or multi-code waiver holds nothing.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void DepartureCoversItsProvisionsCodes()
+    public void WaiverCoversOnlyItsOneExactCode()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -194,40 +244,112 @@ public sealed class SuppressionTests
             Path.Combine(root, "docs", "list-loans.md"),
             3,
             "use-case/lending.list-loans");
-        IReadOnlyList<IRecordFields> records =
+        var today = new DateTime(2026, 10, 28);
+
+        IReadOnlyList<IRecordFields> exact =
         [
             new FakeRecord(
-                "departure",
-                "departure/list-loans-departure",
+                "waiver",
+                "waiver/list-loans-waiver",
                 fields: new Dictionary<string, string>
                 {
-                    ["expiresOn"] = "2035-06-01",
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark"],
-                    ["subject"] = ["use-case/lending.list-loans"],
+                    ["waives"] = ["use-case-unimplemented"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
                 }),
         ];
 
-        var partition = Suppression.Partition(
+        var exactPartition = Suppression.Partition(
+            [finding], exact, root, today, _ => null);
+
+        Assert.Empty(exactPartition.Findings);
+        Assert.Single(exactPartition.Covered);
+
+        IReadOnlyList<IRecordFields> provision =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/list-loans-waiver",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
+                }),
+        ];
+
+        var provisionPartition = Suppression.Partition(
             [finding],
-            records,
+            provision,
             root,
-            new DateTime(2026, 10, 28),
+            today,
             _ => null,
-            provision => provision == "litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark"
+            item => item == "litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark"
                 ? ["use-case-unimplemented"]
                 : Array.Empty<string>());
 
-        Assert.Empty(partition.Findings);
-        Assert.Single(partition.Covered);
+        Assert.Single(provisionPartition.Findings);
+        Assert.Empty(provisionPartition.Covered);
+
+        IReadOnlyList<IRecordFields> page =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/list-loans-waiver",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["litespec/core/model"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
+                }),
+        ];
+
+        var pagePartition = Suppression.Partition(
+            [finding], page, root, today, _ => null);
+
+        Assert.Single(pagePartition.Findings);
+        Assert.Empty(pagePartition.Covered);
+
+        IReadOnlyList<IRecordFields> several =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/list-loans-waiver",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["use-case-unimplemented", "mark-missing"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
+                }),
+        ];
+
+        var severalPartition = Suppression.Partition(
+            [finding], several, root, today, _ => null);
+
+        Assert.Single(severalPartition.Findings);
+        Assert.Empty(severalPartition.Covered);
     }
 
-    /// <summary>A departure holds nothing when no provision lookup is given.</summary>
+    /// <summary>A waiver holds nothing when no provision lookup is given.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void DepartureCoversNothingWithoutALookup()
+    public void WaiverCoversNothingWithoutALookup()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -239,16 +361,16 @@ public sealed class SuppressionTests
         IReadOnlyList<IRecordFields> records =
         [
             new FakeRecord(
-                "departure",
-                "departure/list-loans-departure",
+                "waiver",
+                "waiver/list-loans-waiver",
                 fields: new Dictionary<string, string>
                 {
                     ["expiresOn"] = "2035-06-01",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark"],
-                    ["subject"] = ["use-case/lending.list-loans"],
+                    ["waives"] = ["litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
                 }),
         ];
 
@@ -259,31 +381,31 @@ public sealed class SuppressionTests
         Assert.Empty(partition.Covered);
     }
 
-    /// <summary>An expiry finding is never held, even on the departure's own subject.</summary>
+    /// <summary>An expiry finding is never held, even on the waiver's own subject.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
     public void ExpiryFindingIsNeverHeld()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
-            "departure-expired",
-            "Departure 'departure/list-loans-unimplemented' stands past its end 2020-01-01.",
-            Path.Combine(root, "docs", "governance", "departures", "list-loans-unimplemented.md"),
+            "waiver-expired",
+            "Waiver 'waiver/list-loans-unimplemented' stands past its end 2020-01-01.",
+            Path.Combine(root, "docs", "governance", "waivers", "list-loans-unimplemented.md"),
             3,
-            "departure/list-loans-unimplemented");
+            "waiver/list-loans-unimplemented");
         IReadOnlyList<IRecordFields> records =
         [
             new FakeRecord(
-                "departure",
-                "departure/list-loans-unimplemented",
+                "waiver",
+                "waiver/list-loans-unimplemented",
                 fields: new Dictionary<string, string>
                 {
                     ["expiresOn"] = "2035-06-01",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["departure-expired"],
-                    ["subject"] = ["departure/list-loans-unimplemented"],
+                    ["waives"] = ["waiver-expired"],
+                    ["appliesTo"] = ["waiver/list-loans-unimplemented"],
                 }),
         ];
 
@@ -294,7 +416,7 @@ public sealed class SuppressionTests
         Assert.Empty(partition.Covered);
     }
 
-    /// <summary>An departure naming a use case also holds findings about its scenarios.</summary>
+    /// <summary>An waiver naming a use case also holds findings about its scenarios.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
     public void UseCaseSubjectCoversItsScenario()
@@ -309,16 +431,16 @@ public sealed class SuppressionTests
         IReadOnlyList<IRecordFields> records =
         [
             new FakeRecord(
-                "departure",
-                "departure/list-loans-unproved",
+                "waiver",
+                "waiver/list-loans-unproved",
                 fields: new Dictionary<string, string>
                 {
                     ["expiresOn"] = "2035-06-01",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
-                    ["covers"] = ["proves-unreached"],
-                    ["subject"] = ["use-case/lending.list-loans"],
+                    ["waives"] = ["proves-unreached"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
                 }),
         ];
 

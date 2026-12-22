@@ -23,7 +23,7 @@ internal static class MarkEdits
     /// <param name="member">The member gaining the mark.</param>
     /// <param name="verb">The mark verb.</param>
     /// <param name="style">The project style to write.</param>
-    /// <param name="recordId">The record identifier.</param>
+    /// <param name="recordId">The record identifier as written, facet included.</param>
     /// <returns>The text with the mark line inserted.</returns>
     public static SourceText InsertMark(
         SourceText text, MemberDeclarationSyntax member, MarkVerb verb, MarkStyle style, string recordId)
@@ -39,14 +39,6 @@ internal static class MarkEdits
             new TextSpan(member.SpanStart, 0), mark + newline + indent));
     }
 
-    /// <summary>Replaces the span text, such as a mistyped record identifier, with the record id.</summary>
-    /// <param name="text">The document text.</param>
-    /// <param name="span">The span to replace.</param>
-    /// <param name="recordId">The record identifier.</param>
-    /// <returns>The text with the span replaced.</returns>
-    public static SourceText Replace(SourceText text, TextSpan span, string recordId) =>
-        text.WithChanges(new TextChange(span, recordId));
-
     /// <summary>
     ///     Converts the documentation-tag mark holding the span to an attribute:
     ///     the tag leaves its line and the attribute is inserted above the member.
@@ -55,7 +47,7 @@ internal static class MarkEdits
     /// <param name="member">The member carrying the mark.</param>
     /// <param name="span">The mark span.</param>
     /// <param name="verb">The mark verb.</param>
-    /// <param name="recordId">The record identifier.</param>
+    /// <param name="recordId">The record identifier as written, facet included.</param>
     /// <returns>The text with the mark converted.</returns>
     public static SourceText ConvertToAttribute(
         SourceText text, MemberDeclarationSyntax member, TextSpan span, MarkVerb verb, string recordId)
@@ -74,7 +66,7 @@ internal static class MarkEdits
     /// <param name="member">The member carrying the mark.</param>
     /// <param name="span">The mark span.</param>
     /// <param name="verb">The mark verb.</param>
-    /// <param name="recordId">The record identifier.</param>
+    /// <param name="recordId">The record identifier as written, facet included.</param>
     /// <returns>The text with the mark converted.</returns>
     public static SourceText ConvertToXml(
         SourceText text,
@@ -114,6 +106,19 @@ internal static class MarkEdits
 
         return withoutAttribute.WithChanges(new TextChange(new TextSpan(position, 0), insertion));
     }
+
+    /// <summary>
+    ///     Replaces the mark text holding the span with the corrected identifier: the bare
+    ///     record identifier with its facet appended, or without one when the mark must carry
+    ///     none. The span covers only the identifier text in either style, so one edit serves
+    ///     a documentation tag and an attribute alike.
+    /// </summary>
+    /// <param name="text">The document text.</param>
+    /// <param name="span">The span of the mark identifier text.</param>
+    /// <param name="correctedRawId">The identifier as written after the fix, facet included.</param>
+    /// <returns>The text with the mark identifier replaced.</returns>
+    public static SourceText ReplaceMarkSpan(SourceText text, TextSpan span, string correctedRawId) =>
+        text.WithChanges(new TextChange(span, correctedRawId));
 
     /// <summary>Adds the partial modifier before the type keyword.</summary>
     /// <param name="text">The document text.</param>

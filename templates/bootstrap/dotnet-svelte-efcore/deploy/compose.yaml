@@ -1,0 +1,47 @@
+# __PROJECT__ production stack: the API on embedded SQLite and the web app.
+#
+# From the repository root, with Docker running:
+#
+#   docker compose -f deploy/compose.yaml up --build
+#
+# Web: http://localhost:3000. API: http://localhost:5005 (OpenAPI at
+# /openapi/v1.json, health at /health/ready). Either host port can move
+# through deploy/.env (see deploy/.env.example); the API default matches
+# the records verify block and the local AppHost run. The API keeps its
+# SQLite database file on the __SCOPE__-data volume, so recorded check-ins
+# survive a restart.
+
+name: __SCOPE__
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+      target: api
+    ports:
+      - "${API_PORT:-5005}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings____SCOPE__: Data Source=/data/__SCOPE__.db
+    volumes:
+      - __SCOPE__-data:/data
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    environment:
+      ORIGIN: http://localhost:${WEB_PORT:-3000}
+      PORT: 3000
+      __NAMESPACE___BACKEND_URL: http://api:8080
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  __SCOPE__-data:

@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "modules": [
+    "reminders",
+    "tasks"
+  ],
+  "useCases": [
+    {
+      "id": "use-case/reminders.schedule-reminder",
+      "module": "reminders",
+      "messageType": "ScheduleReminderCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/reminders.send-due-reminders",
+      "module": "reminders",
+      "messageType": "SendDueRemindersCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/reminders.sync-reminder-inbox",
+      "module": "reminders",
+      "messageType": "SyncReminderInboxCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/tasks.add-todo-item",
+      "module": "tasks",
+      "messageType": "AddTodoItemCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/tasks.complete-todo-item",
+      "module": "tasks",
+      "messageType": "CompleteTodoItemCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/tasks.create-todo-list",
+      "module": "tasks",
+      "messageType": "CreateTodoListCommand",
+      "auditReasonSource": "runtime",
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/tasks.list-todo-items",
+      "module": "tasks",
+      "messageType": "ListTodoItemsQuery",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/tasks.read-public-todo-summary",
+      "module": "tasks",
+      "messageType": "ReadPublicTodoSummaryQuery",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    }
+  ],
+  "events": [
+    {
+      "id": "domain-event/todo-item.todo-item-added",
+      "visibility": "domain",
+      "clrType": "TodoItemAddedDomainEvent"
+    },
+    {
+      "id": "integration-event/todo-item-added",
+      "visibility": "integration",
+      "clrType": "TodoItemAddedIntegrationEvent"
+    }
+  ],
+  "reactions": [
+    {
+      "id": "reaction/reminders.schedule-reminder-on-todo-item-added",
+      "triggerEventId": "integration-event/todo-item-added",
+      "expectedVisibility": "integration"
+    }
+  ]
+}

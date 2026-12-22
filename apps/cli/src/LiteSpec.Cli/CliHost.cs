@@ -3,7 +3,7 @@ namespace LiteSpec.Cli;
 /// <summary>
 ///     The process facts one command reads: where it writes, the folder it runs in, and its
 ///     environment. A command run by the executable reads the process itself. A command run
-///     through <see cref="Run"/> reads the values its <see cref="CliRun"/> gives, so the test
+///     through <see cref="Run(CliRun, string[])"/> reads the values its <see cref="CliRun"/> gives, so the test
 ///     suite runs many commands at once in one process, each with its own output.
 /// </summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>
@@ -33,14 +33,21 @@ static class CliHost
     /// <param name="run">The output writers, working folder and variables of this command.</param>
     /// <param name="args">The command line, as the executable receives it.</param>
     /// <returns>The command's exit code.</returns>
-    public static int Run(CliRun run, string[] args)
+    public static int Run(CliRun run, string[] args) =>
+        Run(run, () => CliEntry.Run(args));
+
+    /// <summary>Runs one command delegate with the run's output, folder and environment.</summary>
+    /// <param name="run">The output writers, working folder and variables of this command.</param>
+    /// <param name="body">The command body to run under the captured context.</param>
+    /// <returns>The command's exit code.</returns>
+    public static int Run(CliRun run, Func<int> body)
     {
         var previous = Current.Value;
         Current.Value = run;
 
         try
         {
-            return CliEntry.Run(args);
+            return body();
         }
         finally
         {

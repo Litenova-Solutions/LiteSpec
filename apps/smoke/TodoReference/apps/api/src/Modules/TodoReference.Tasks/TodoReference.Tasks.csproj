@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../TodoReference.Kernel/TodoReference.Kernel.csproj" />
+    <ProjectReference Include="../../TodoReference.Platform/TodoReference.Platform.csproj" />
+  </ItemGroup>
+</Project>

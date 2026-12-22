@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../TodoReference.Kernel/TodoReference.Kernel.csproj" />
+    <ProjectReference Include="../../TodoReference.Platform/TodoReference.Platform.csproj" />
+    <ProjectReference Include="../../Modules/TodoReference.Tasks/TodoReference.Tasks.csproj" />
+    <ProjectReference Include="../../Modules/TodoReference.Reminders/TodoReference.Reminders.csproj" />
+  </ItemGroup>
+</Project>

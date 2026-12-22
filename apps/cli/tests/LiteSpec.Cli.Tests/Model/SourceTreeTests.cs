@@ -43,7 +43,7 @@ public sealed class SourceTreeTests
     public void FilesLeavesOutBuildAndToolFolders()
     {
         using var temp = TestCli.Temp("source-tree");
-        foreach (var skipped in new[] { "bin", "obj", "TestResults", "node_modules", ".git", ".svelte-kit", "build", "dist", "coverage" })
+        foreach (var skipped in new[] { "bin", "obj", "TestResults", "node_modules", ".git", ".svelte-kit", "build", "dist", "coverage", ".agents" })
         {
             Write(Path.Combine(temp.Path, skipped, "left-out.txt"));
         }

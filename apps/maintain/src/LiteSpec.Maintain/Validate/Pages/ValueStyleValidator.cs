@@ -3,12 +3,11 @@ using System.Text.RegularExpressions;
 using LiteSpec.Maintain.Validate.Repository;
 using LiteSpec.Standards;
 using static LiteSpec.Maintain.Validate.Repository.ManifestValidator;
-using static LiteSpec.Maintain.Validate.RepositoryWalk;
 
 namespace LiteSpec.Maintain.Validate.Pages;
 
 /// <summary>
-///     The value-style pass: the mechanical half of the value-style table over LiteSpec's own templates and examples.
+///     The value-style pass: the mechanical half of the value-style table over LiteSpec's own templates.
 /// </summary>
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed partial class ValueStyleValidator
@@ -33,7 +32,7 @@ internal sealed partial class ValueStyleValidator
     // event, permission, and field meanings follow the text-kind table
     // instead.
     // (litespec/core/language#write-each-value-in-the-value-style)
-    /// <summary>Checks the value style of the shipped templates and examples.</summary>
+    /// <summary>Checks the value style of the shipped templates.</summary>
     internal void CheckValueStyle()
     {
         var root = Context.Root;
@@ -45,13 +44,6 @@ internal sealed partial class ValueStyleValidator
             files.AddRange(Directory.GetFileSystemEntries(templates)
                 .Where(file => file.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(file => file, StringComparer.Ordinal));
-        }
-
-        var examples = Path.Combine(root, "examples");
-        if (Directory.Exists(examples))
-        {
-            files.AddRange(Walk(examples, file => file.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)
-                && FileText.Slash(file).Contains("/docs/", StringComparison.Ordinal)));
         }
 
         foreach (var file in files)
@@ -209,7 +201,7 @@ internal sealed partial class ValueStyleValidator
         if (field == "title")
         {
             // A title opens with a capital letter and carries no final period.
-            // Small words inside keep their own case, as the shipped example
+            // Small words inside keep their own case, as the shipped template
             // titles do.
             if (char.IsLower(text[0]))
             {

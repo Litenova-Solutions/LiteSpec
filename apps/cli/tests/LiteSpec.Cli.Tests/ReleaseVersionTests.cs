@@ -69,8 +69,14 @@ public sealed class ReleaseVersionTests
     /// <summary>The Changelog Opens With The Manifest Release.</summary>
     /// <proves>litespec/core/maintaining#publish-a-litespec-release-from-a-tag</proves>
     [Fact]
-    public void TheChangelogOpensWithTheManifestRelease() =>
-        Assert.Equal($"## v{Manifest()}", Read("CHANGELOG.md").Split('\n').Select(line => line.TrimEnd('\r')).First(line => line.StartsWith("## ", StringComparison.Ordinal)));
+    public void TheChangelogOpensWithTheManifestRelease()
+    {
+        var heading = Read("CHANGELOG.md").Split('\n').Select(line => line.TrimEnd('\r')).First(line => line.StartsWith("## ", StringComparison.Ordinal));
+        var release = Manifest();
+        Assert.True(
+            heading == $"## v{release}" || heading.StartsWith($"## [{release}]", StringComparison.Ordinal),
+            $"Expected changelog heading to open with '## v{release}' or '## [{release}]', got '{heading}'.");
+    }
 
     /// <summary>The Consumer Template Reviews The Manifest Release.</summary>
     /// <proves>litespec/core/maintaining#publish-a-litespec-release-from-a-tag</proves>
@@ -96,7 +102,8 @@ public sealed class ReleaseVersionTests
 
             try
             {
-                var root = JsonDocument.Parse(File.ReadAllText(file)).RootElement;
+                using var document = JsonDocument.Parse(File.ReadAllText(file));
+                var root = document.RootElement;
                 id = root.ValueKind == JsonValueKind.Object
                     && root.TryGetProperty("$id", out var value)
                     && value.ValueKind == JsonValueKind.String
@@ -125,7 +132,7 @@ public sealed class ReleaseVersionTests
     {
         var manifest = Manifest();
         var mismatches = new List<string>();
-        var files = FilesUnder("templates", "*.json").Concat(FilesUnder("examples", "*.json"));
+        var files = FilesUnder("templates", "*.json");
 
         foreach (var file in files)
         {

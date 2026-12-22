@@ -15,7 +15,7 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     tag becomes an attribute, and an attribute becomes a documentation tag
 ///     inside the existing trivia block. Fix All converts every mark in scope.
 /// </summary>
-/// <follows>litespec/backend/dotnet/stack#write-each-mark-in-the-declared-style</follows>
+/// <follows>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ConvertMarkStyleCodeFixProvider))]
 [Shared]
 public sealed class ConvertMarkStyleCodeFixProvider : CodeFixProvider
@@ -36,12 +36,12 @@ public sealed class ConvertMarkStyleCodeFixProvider : CodeFixProvider
 
         if (fix is null
             || MarkAt(fix, diagnostic.Location.SourceSpan) is not Mark mark
-            || mark.Style == fix.Store.Settings.Marks)
+            || mark.Style == fix.Records.Settings.Marks)
         {
             return;
         }
 
-        var declared = fix.Store.Settings.Marks;
+        var declared = fix.Records.Settings.Marks;
         var title = declared == MarkStyle.Xml ? "Convert mark to documentation tag" : "Convert mark to attribute";
 
         context.RegisterCodeFix(
@@ -88,8 +88,8 @@ public sealed class ConvertMarkStyleCodeFixProvider : CodeFixProvider
         }
 
         var changed = declared == MarkStyle.Xml
-            ? MarkEdits.ConvertToXml(text, root, member, span, mark.Verb, mark.RecordId)
-            : MarkEdits.ConvertToAttribute(text, member, span, mark.Verb, mark.RecordId);
+            ? MarkEdits.ConvertToXml(text, root, member, span, mark.Verb, mark.RawId)
+            : MarkEdits.ConvertToAttribute(text, member, span, mark.Verb, mark.RawId);
 
         return document.WithText(changed).Project.Solution;
     }

@@ -13,11 +13,11 @@ using static LiteSpec.Analyzers.Generation.Sources.RoleWriter;
 namespace LiteSpec.Analyzers.Generation.Sources;
 
 /// <summary>Writes the generator's sources from the records, the marked types and the host: it decides which sources a project gets and hands each to its writer. Every value is written only where no member of that name is declared in source, and only where its record is known.</summary>
-/// <follows>litespec/backend/dotnet/stack#generate-runtime-values-from-the-records</follows>
+/// <follows>litespec/packs/dotnet/stack#generate-runtime-values-from-the-records</follows>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal static class GeneratedSourceWriter
 {
-    /// <summary>Writes every source the inputs call for, or nothing without a usable project file, with no records and no marks, or in an opted-out project.</summary>
+    /// <summary>Writes every source the inputs call for, or nothing without a usable project file, with no records and no marks, or in the Kernel.</summary>
     /// <param name="context">The source production context.</param>
     /// <param name="records">The record facts.</param>
     /// <param name="types">The marked types.</param>
@@ -28,9 +28,9 @@ internal static class GeneratedSourceWriter
         ImmutableArray<MarkedType> types,
         HostModel host)
     {
-        // The shared kernel reads layer None with no application project and no host,
-        // so it leaves through the same gate as an opted-out project and generates nothing.
-        if (host.Layer == ArchitectureLayer.None && !host.ApplicationProject)
+        // A compilation that is neither a module project nor a host (the Kernel, the
+        // Platform) generates nothing.
+        if (!host.ModuleProject && !host.ModuleHost)
         {
             return;
         }
@@ -45,6 +45,8 @@ internal static class GeneratedSourceWriter
             && records.Permissions.IsEmpty
             && records.Roles.IsEmpty
             && records.Grants.IsEmpty
+            && records.Operations.IsEmpty
+            && records.DomainEventTranslations.IsEmpty
             && types.IsEmpty)
         {
             return;
@@ -77,7 +79,7 @@ internal static class GeneratedSourceWriter
             if (type.Kind == CodeKind.DomainEvent
                 && type.IsPartial
                 && !type.HasClassification
-                && FirstWithPrefix(type.MarkIds, "event/") is string eventId
+                && type.FirstBareWithPrefix("domain-event/") is string eventId
                 && events.Contains(eventId))
             {
                 context.AddSource(HintName("LiteSpecEvent", type), EventText(type, eventId));
@@ -85,32 +87,33 @@ internal static class GeneratedSourceWriter
             else if (type.Kind == CodeKind.RuleException
                 && type.IsPartial
                 && !type.HasCode
-                && FirstWithPrefix(type.MarkIds, "rule/") is string ruleId
+                && !type.BaseHasNonVirtualCode
+                && type.FirstBareWithPrefix("rule/") is string ruleId
                 && codes.TryGetValue(ruleId, out var code))
             {
                 context.AddSource(HintName("LiteSpecException", type), ExceptionText(type, code));
             }
         }
 
-        // A host beside the modules project sees the registry, the permissions and the
+        // A host beside a module project sees the registry, the permissions and the
         // roles through that project, so it generates none of its own.
         if (!host.ModuleHost)
         {
-            EmitRegistry(context, ordered, grants, host.Layer == ArchitectureLayer.WebApi || host.ApplicationProject);
+            EmitRegistry(context, ordered, grants, records.DomainEventTranslations);
         }
-        else if (host.Layer == ArchitectureLayer.WebApi)
+        else if (host.Layer is ArchitectureLayer.WebApi or ArchitectureLayer.Worker or ArchitectureLayer.Mcp)
         {
-            // The host still maps the operations of the endpoints it holds, which the modules
-            // project cannot see.
-            context.AddSource("LiteSpecHostOperations.g.cs", HostOperationsText(OperationUseCasesOf(ordered)));
+            // The host maps every declared operation's use case, permissions, refusals,
+            // invalidations, and domain-event translations at compile time.
+            context.AddSource(
+                "LiteSpecHostOperations.g.cs",
+                HostOperationsText(
+                    OperationUseCasesOf(ordered),
+                    records.Operations,
+                    records.DomainEventTranslations));
         }
 
-        if (!host.ModuleHost
-            && (host.Layer == ArchitectureLayer.Domain
-                || host.Layer == ArchitectureLayer.Application
-                || host.Layer == ArchitectureLayer.Infrastructure
-                || host.Layer == ArchitectureLayer.WebApi
-                || host.ApplicationProject))
+        if (!host.ModuleHost)
         {
             EmitPermissions(context, records);
             EmitRoles(context, records);
@@ -136,23 +139,6 @@ internal static class GeneratedSourceWriter
         ordered.Sort(static (left, right) => string.Compare(left.FullName, right.FullName, StringComparison.Ordinal));
 
         return ordered;
-    }
-
-    /// <summary>Returns the with prefix.</summary>
-    /// <param name="ids">The identifiers collected so far, without duplicates.</param>
-    /// <param name="prefix">The text written before each generated entry.</param>
-    /// <returns>The with prefix as text, or null when none applies.</returns>
-    internal static string? FirstWithPrefix(ImmutableArray<string> ids, string prefix)
-    {
-        foreach (var id in ids)
-        {
-            if (id.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                return id;
-            }
-        }
-
-        return null;
     }
 
     /// <summary>Returns the name.</summary>

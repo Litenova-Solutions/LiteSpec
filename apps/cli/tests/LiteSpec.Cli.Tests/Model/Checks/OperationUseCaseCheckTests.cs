@@ -7,7 +7,7 @@ namespace LiteSpec.Cli.Tests.Model.Checks;
 public sealed class OperationUseCaseCheckTests
 {
     /// <summary>An operation carrying its endpoint's use case reports nothing.</summary>
-    /// <proves>litespec/backend/api#name-the-use-case-on-every-published-operation</proves>
+    /// <proves>litespec/core/backend-api#name-the-use-case-on-every-published-operation</proves>
     [Fact]
     public void OperationWithTheRightExtensionPasses()
     {
@@ -15,14 +15,14 @@ public sealed class OperationUseCaseCheckTests
         Write(temp.Path, ContractFile, RightContract);
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(0, check.Status);
         Assert.DoesNotContain("operation-use-case-drift", check.Output, StringComparison.Ordinal);
     }
 
     /// <summary>An operation without the extension reports its endpoint's use case.</summary>
-    /// <proves>litespec/backend/api#name-the-use-case-on-every-published-operation</proves>
+    /// <proves>litespec/core/backend-api#name-the-use-case-on-every-published-operation</proves>
     [Fact]
     public void OperationWithoutAnExtensionReports()
     {
@@ -30,7 +30,7 @@ public sealed class OperationUseCaseCheckTests
         Write(temp.Path, ContractFile, MissingContract);
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var mismatch = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[operation-use-case-drift]", StringComparison.Ordinal)
             && candidate.Contains("BorrowCopy", StringComparison.Ordinal));
@@ -42,7 +42,7 @@ public sealed class OperationUseCaseCheckTests
     }
 
     /// <summary>An operation naming another use case reports the mismatch.</summary>
-    /// <proves>litespec/backend/api#name-the-use-case-on-every-published-operation</proves>
+    /// <proves>litespec/core/backend-api#name-the-use-case-on-every-published-operation</proves>
     [Fact]
     public void OperationNamingAnotherUseCaseReports()
     {
@@ -50,10 +50,11 @@ public sealed class OperationUseCaseCheckTests
         Write(temp.Path, ContractFile, WrongContract);
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var mismatch = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[operation-use-case-drift]", StringComparison.Ordinal)
-            && candidate.Contains("BorrowCopy", StringComparison.Ordinal));
+            && candidate.Contains("BorrowCopy", StringComparison.Ordinal)
+            && candidate.Contains("names 'use-case/lending.list-loans'", StringComparison.Ordinal));
 
         Assert.Equal(1, check.Status);
         Assert.Contains("[S]", mismatch, StringComparison.Ordinal);
@@ -62,27 +63,27 @@ public sealed class OperationUseCaseCheckTests
     }
 
     /// <summary>Without a contract path the check reports nothing.</summary>
-    /// <proves>litespec/backend/api#name-the-use-case-on-every-published-operation</proves>
+    /// <proves>litespec/core/backend-api#name-the-use-case-on-every-published-operation</proves>
     [Fact]
     public void WithoutAContractPathReportsNothing()
     {
         using var temp = ModelFixture.Prepare("small");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(0, check.Status);
         Assert.DoesNotContain("operation-use-case-drift", check.Output, StringComparison.Ordinal);
     }
 
     /// <summary>A contract path pointing at a missing file reports the path.</summary>
-    /// <proves>litespec/backend/api#name-the-use-case-on-every-published-operation</proves>
+    /// <proves>litespec/core/backend-api#name-the-use-case-on-every-published-operation</proves>
     [Fact]
     public void MissingContractFileReportsOneFinding()
     {
         using var temp = ModelFixture.Prepare("small");
         SetContract(temp.Path, "apps/api/openapi/missing.json");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var mismatches = check.Output.Split('\n')
             .Where(candidate => candidate.Contains("[operation-use-case-drift]", StringComparison.Ordinal))
             .ToList();
@@ -119,6 +120,48 @@ public sealed class OperationUseCaseCheckTests
                 "operationId": "BorrowCopy",
                 "x-litespec-use-case": "use-case/lending.borrow-copy"
               }
+            },
+            "/api/lending/copies": {
+              "post": {
+                "operationId": "RegisterCopy",
+                "x-litespec-use-case": "use-case/lending.register-copy"
+              }
+            },
+            "/api/lending/copies/{copyId}/retire": {
+              "post": {
+                "operationId": "RetireCopy",
+                "x-litespec-use-case": "use-case/lending.retire-copy"
+              }
+            },
+            "/api/lending/holds": {
+              "post": {
+                "operationId": "PlaceHold",
+                "x-litespec-use-case": "use-case/lending.place-hold"
+              }
+            },
+            "/api/lending/holds/{holdId}/cancel": {
+              "post": {
+                "operationId": "CancelHold",
+                "x-litespec-use-case": "use-case/lending.cancel-hold"
+              }
+            },
+            "/api/lending/loans": {
+              "get": {
+                "operationId": "ListLoans",
+                "x-litespec-use-case": "use-case/lending.list-loans"
+              }
+            },
+            "/api/lending/loans/{loanId}/extend": {
+              "post": {
+                "operationId": "ExtendLoan",
+                "x-litespec-use-case": "use-case/lending.extend-loan"
+              }
+            },
+            "/api/lending/loans/{loanId}/return": {
+              "post": {
+                "operationId": "ReturnCopy",
+                "x-litespec-use-case": "use-case/lending.return-copy"
+              }
             }
           }
         }
@@ -131,6 +174,48 @@ public sealed class OperationUseCaseCheckTests
             "/api/lending/borrow-copy": {
               "post": {
                 "operationId": "BorrowCopy"
+              }
+            },
+            "/api/lending/copies": {
+              "post": {
+                "operationId": "RegisterCopy",
+                "x-litespec-use-case": "use-case/lending.register-copy"
+              }
+            },
+            "/api/lending/copies/{copyId}/retire": {
+              "post": {
+                "operationId": "RetireCopy",
+                "x-litespec-use-case": "use-case/lending.retire-copy"
+              }
+            },
+            "/api/lending/holds": {
+              "post": {
+                "operationId": "PlaceHold",
+                "x-litespec-use-case": "use-case/lending.place-hold"
+              }
+            },
+            "/api/lending/holds/{holdId}/cancel": {
+              "post": {
+                "operationId": "CancelHold",
+                "x-litespec-use-case": "use-case/lending.cancel-hold"
+              }
+            },
+            "/api/lending/loans": {
+              "get": {
+                "operationId": "ListLoans",
+                "x-litespec-use-case": "use-case/lending.list-loans"
+              }
+            },
+            "/api/lending/loans/{loanId}/extend": {
+              "post": {
+                "operationId": "ExtendLoan",
+                "x-litespec-use-case": "use-case/lending.extend-loan"
+              }
+            },
+            "/api/lending/loans/{loanId}/return": {
+              "post": {
+                "operationId": "ReturnCopy",
+                "x-litespec-use-case": "use-case/lending.return-copy"
               }
             }
           }
@@ -145,6 +230,48 @@ public sealed class OperationUseCaseCheckTests
               "post": {
                 "operationId": "BorrowCopy",
                 "x-litespec-use-case": "use-case/lending.list-loans"
+              }
+            },
+            "/api/lending/copies": {
+              "post": {
+                "operationId": "RegisterCopy",
+                "x-litespec-use-case": "use-case/lending.register-copy"
+              }
+            },
+            "/api/lending/copies/{copyId}/retire": {
+              "post": {
+                "operationId": "RetireCopy",
+                "x-litespec-use-case": "use-case/lending.retire-copy"
+              }
+            },
+            "/api/lending/holds": {
+              "post": {
+                "operationId": "PlaceHold",
+                "x-litespec-use-case": "use-case/lending.place-hold"
+              }
+            },
+            "/api/lending/holds/{holdId}/cancel": {
+              "post": {
+                "operationId": "CancelHold",
+                "x-litespec-use-case": "use-case/lending.cancel-hold"
+              }
+            },
+            "/api/lending/loans": {
+              "get": {
+                "operationId": "ListLoans",
+                "x-litespec-use-case": "use-case/lending.list-loans"
+              }
+            },
+            "/api/lending/loans/{loanId}/extend": {
+              "post": {
+                "operationId": "ExtendLoan",
+                "x-litespec-use-case": "use-case/lending.extend-loan"
+              }
+            },
+            "/api/lending/loans/{loanId}/return": {
+              "post": {
+                "operationId": "ReturnCopy",
+                "x-litespec-use-case": "use-case/lending.return-copy"
               }
             }
           }

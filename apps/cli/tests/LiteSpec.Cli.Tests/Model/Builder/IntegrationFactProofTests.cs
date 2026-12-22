@@ -60,7 +60,7 @@ public sealed class IntegrationFactProofTests
         Assert.False(ProvesLink(document.RootElement, "rule/loan.has-one-borrower").GetProperty("confirmed").GetBoolean());
     }
 
-    /// <summary>A fact pinning the message type with typeof confirms its scenario claim.</summary>
+    /// <summary>A fact merely pinning the message type with typeof without dispatching it does not confirm its scenario claim.</summary>
     /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
     [Fact]
     public void ScenarioFactPinningTheMessageTypeConfirms()
@@ -71,7 +71,7 @@ public sealed class IntegrationFactProofTests
 
         using var document = Build(temp.Path);
 
-        Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-available-copy-succeeds").GetProperty("confirmed").GetBoolean());
+        Assert.False(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-available-copy-succeeds").GetProperty("confirmed").GetBoolean());
     }
 
     /// <summary>A nested value sharing an aggregate's name does not read as constructing it.</summary>
@@ -82,6 +82,20 @@ public sealed class IntegrationFactProofTests
         using var temp = ModelFixture.Prepare("small");
         TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/success-scenario.yaml", SuccessScenarioJson);
         Write(temp.Path, "apps/api/tests/Library.Integration.Tests/Strength/NestedValueFactTests.cs", NestedFile);
+
+        using var document = Build(temp.Path);
+
+        Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-available-copy-succeeds").GetProperty("confirmed").GetBoolean());
+    }
+
+    /// <summary>A scenario dispatching a command built by a local factory helper and modified with a with-expression confirms.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void ScenarioFactSendingViaFactoryHelperAndWithExpressionConfirms()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/success-scenario.yaml", SuccessScenarioJson);
+        Write(temp.Path, "apps/api/tests/Library.Integration.Tests/Strength/FactoryHelperFactTests.cs", FactoryHelperFile);
 
         using var document = Build(temp.Path);
 
@@ -140,7 +154,7 @@ public sealed class IntegrationFactProofTests
                 await using var scope = api.Services.CreateAsyncScope();
                 var commands = scope.ServiceProvider.GetRequiredService<ICommandMediator>();
                 var outcome = await commands.SendAsync(new BorrowCopyCommand { CopyId = "copy-1" });
-                Assert.NotNull(outcome);
+                Assert.Equal("lending.copy-not-available", outcome.Code);
             }
         }
         """;
@@ -227,6 +241,24 @@ public sealed class IntegrationFactProofTests
                 var outcome = await gateway.SendAsync(command);
                 Assert.NotNull(outcome);
             }
+        }
+        """;
+
+    const string FactoryHelperFile = """
+        namespace Library.Integration.Tests.Strength;
+
+        public sealed class FactoryHelperFactTests
+        {
+            /// <proves>scenario/borrow-copy.borrowing-an-available-copy-succeeds</proves>
+            [Fact]
+            public async Task BorrowingViaFactoryHelper()
+            {
+                var outcome = await gateway.TrySendAsync(BuildBorrowCommand("copy-1") with { CopyId = "copy-2" });
+                Assert.NotNull(outcome);
+            }
+
+            private static BorrowCopyCommand BuildBorrowCommand(string copyId) =>
+                new() { CopyId = copyId };
         }
         """;
 }

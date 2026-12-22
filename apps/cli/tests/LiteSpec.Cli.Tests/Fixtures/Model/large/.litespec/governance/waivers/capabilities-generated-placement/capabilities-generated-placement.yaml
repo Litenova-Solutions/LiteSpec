@@ -1,0 +1,15 @@
+type: waiver
+id: waiver/capabilities-generated-placement
+title: Capabilities generated file placement
+kind: gap
+waives:
+- code-placement-drift
+appliesTo:
+- entry-point/library-app
+paths:
+- apps/catalog/src/lib/app/capabilities.generated.ts
+reason: Sync renders capabilities.generated.ts directly into the shared app folder when the workspace api-client split is on, but the placement allowed set for that folder lists the hand-written name capabilities.ts instead of the rendered name.
+exitWhen: The placement allowed set includes capabilities.generated.ts, and the waiver is removed.
+expiresOn: 2027-01-10
+closedBy:
+- entry-point/library-app

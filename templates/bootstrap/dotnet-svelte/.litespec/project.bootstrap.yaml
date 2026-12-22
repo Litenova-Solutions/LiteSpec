@@ -1,0 +1,43 @@
+schemaVersion: 2
+stackConfig:
+  dotnet:
+    modules: apps/api/src/Modules/*
+    kernel: apps/api/src/__NAMESPACE__.Kernel
+    platform: apps/api/src/__NAMESPACE__.Platform
+    webapi:
+    - apps/api/src/Hosts/__NAMESPACE__.WebApi
+    persistence:
+      provider: postgresql
+      orm: marten
+frontends:
+- name: web
+  path: apps/web
+  platform: svelte
+  entryPoint: entry-point/__SCOPE__-app
+  routeSuite: apps/web/tests/routes/route-health.spec.ts
+  client:
+    contract: packages/api/openapi/openapi.json
+    generated: packages/api/src/generated
+  ui:
+    profile: application-balanced
+    globalCss: apps/web/src/app.css
+verify:
+  baseUrl: http://localhost:5005
+  signIn:
+  - method: GET
+    path: /auth/development/{person}
+  valuesFrom: node scripts/verify-values.mjs
+  production:
+    compose: deploy/compose.yaml
+    envFile: deploy/.env.example
+    baseUrl: http://localhost:5005
+    health: /health/ready
+    migrate: docker compose -f deploy/compose.yaml run --rm api --migrate
+workspace:
+  entries:
+  - path: local-packages
+    reason: The local package source folder the starter keeps outside the application tree.
+    kind: folder
+  - path: scripts
+    reason: The verification helper scripts the starter runs from the repository root.
+    kind: folder

@@ -1,0 +1,11 @@
+type: rule
+id: rule/copy.retired-off-loan
+title: Retired off loan
+kind: precondition
+statement: A copy retires only while it is not on loan.
+governs:
+- use-case/lending.retire-copy
+refusal: refusal/lending.copy-on-loan
+basedOn: []
+fulfills:
+- requirement/borrowing.copy-shelf-home

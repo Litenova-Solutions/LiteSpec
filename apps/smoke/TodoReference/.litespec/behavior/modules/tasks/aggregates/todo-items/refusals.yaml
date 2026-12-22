@@ -1,0 +1,8 @@
+type: refusal-set
+summary: The refusals the todo-item aggregate raises.
+refusals:
+- id: refusal/tasks.todo-item-not-found
+  title: Todo Item Not Found
+  meaning: Todo item was not found.
+  category: not-found
+  status: 404

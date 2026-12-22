@@ -49,10 +49,10 @@ public sealed class SkillFilesTests
             files[0].Text);
     }
 
-    /// <summary>Render removes the placeholder line for a global copy, which names no release.</summary>
+    /// <summary>Render with no release removes the placeholder line, so the entry names no release.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "render removes the placeholder line for a global copy, which names no release")]
-    public void RenderRemovesThePlaceholderLineAtGlobalScope()
+    [Fact(DisplayName = "render with no release removes the placeholder line")]
+    public void RenderWithNoReleaseRemovesThePlaceholderLine()
     {
         using var home = TestCli.Temp("skill-global");
         SkillFixture.FixtureTemplates(Path.Combine(home.Path, "templates"));
@@ -103,34 +103,14 @@ public sealed class SkillFilesTests
         Assert.Equal("The LiteSpec release holds no __LITESPEC_RELEASE_METADATA__ line in templates/skill/litespec/SKILL.md.", exception.Message);
     }
 
-    /// <summary>Each agent maps to its skill folder at project scope.</summary>
-    /// <param name="agent">The agent name.</param>
-    /// <param name="expected">The expected forward-slash folder under the consumer root.</param>
+    /// <summary>The project folder is the one skill folder under the consumer root.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Theory(DisplayName = "each agent maps to its skill folder at project scope")]
-    [InlineData("claude", ".claude/skills/litespec")]
-    [InlineData("opencode", ".opencode/skills/litespec")]
-    [InlineData("agents", ".agents/skills/litespec")]
-    public void ProjectFolderMapsEachAgent(string agent, string expected)
+    [Fact(DisplayName = "the project folder is the skill folder under the consumer root")]
+    public void ProjectFolderIsTheAgentsSkillFolder()
     {
         using var consumer = TestCli.Temp("skill-project");
 
-        Assert.Equal(SkillFixture.Join(consumer.Path, expected), SkillFiles.ProjectFolder(consumer.Path, agent));
-    }
-
-    /// <summary>Each agent maps to its skill folder at global scope.</summary>
-    /// <param name="agent">The agent name.</param>
-    /// <param name="expected">The expected forward-slash folder under the home folder.</param>
-    /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Theory(DisplayName = "each agent maps to its skill folder at global scope")]
-    [InlineData("claude", ".claude/skills/litespec")]
-    [InlineData("opencode", ".config/opencode/skills/litespec")]
-    [InlineData("agents", ".agents/skills/litespec")]
-    public void GlobalFolderMapsEachAgent(string agent, string expected)
-    {
-        using var userHome = TestCli.Temp("skill-home");
-
-        Assert.Equal(SkillFixture.Join(userHome.Path, expected), SkillFiles.GlobalFolder(userHome.Path, agent));
+        Assert.Equal(SkillFixture.Join(consumer.Path, ".agents/skills/litespec"), SkillFiles.ProjectFolder(consumer.Path));
     }
 
     /// <summary>A rendered copy carries the marker.</summary>
@@ -141,15 +121,15 @@ public sealed class SkillFilesTests
         using var home = TestCli.Temp("skill-marker");
         using var consumer = TestCli.Temp("skill-marked");
         SkillFixture.FixtureTemplates(Path.Combine(home.Path, "templates"));
-        var project = SkillFiles.Render(Path.Combine(home.Path, "templates"), "9.9.9");
-        var global = SkillFiles.Render(Path.Combine(home.Path, "templates"), release: null);
+        var stamped = SkillFiles.Render(Path.Combine(home.Path, "templates"), "9.9.9");
+        var unstamped = SkillFiles.Render(Path.Combine(home.Path, "templates"), release: null);
         var skill = Path.Combine(consumer.Path, "skill");
         Directory.CreateDirectory(skill);
 
-        File.WriteAllText(Path.Combine(skill, "SKILL.md"), project[0].Text);
+        File.WriteAllText(Path.Combine(skill, "SKILL.md"), stamped[0].Text);
         Assert.True(SkillFiles.CarriesMarker(skill));
 
-        File.WriteAllText(Path.Combine(skill, "SKILL.md"), global[0].Text);
+        File.WriteAllText(Path.Combine(skill, "SKILL.md"), unstamped[0].Text);
         Assert.True(SkillFiles.CarriesMarker(skill));
     }
 
@@ -198,32 +178,4 @@ public sealed class SkillFilesTests
         Assert.False(SkillFiles.CarriesMarker(skill));
     }
 
-    /// <summary>The home folder falls back to the user profile when the override is unset.</summary>
-    /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "the home folder falls back to the user profile when the override is unset")]
-    public void HomeFolderFallsBackToTheUserProfile()
-    {
-        if (Environment.GetEnvironmentVariable(SkillFiles.HomeVariable) is { Length: > 0 })
-        {
-            return;
-        }
-
-        Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), SkillFiles.HomeFolder());
-    }
-
-    /// <summary>Only the three agent names select an agent.</summary>
-    /// <param name="name">The candidate agent name.</param>
-    /// <param name="expected">Whether the name selects an agent.</param>
-    /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Theory(DisplayName = "only the three agent names select an agent")]
-    [InlineData("claude", true)]
-    [InlineData("opencode", true)]
-    [InlineData("agents", true)]
-    [InlineData("codex", false)]
-    [InlineData("Claude", false)]
-    [InlineData("", false)]
-    public void OnlyAgentNamesSelectAnAgent(string name, bool expected)
-    {
-        Assert.Equal(expected, SkillFiles.IsAgent(name));
-    }
 }

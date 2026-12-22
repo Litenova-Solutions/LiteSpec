@@ -1,0 +1,93 @@
+type: use-case
+id: use-case/tasks.add-todo-item
+title: Add Todo Item
+summary: Adds a prioritized todo item with optional tags and emits the TodoItemAdded integration event.
+kind: command
+access:
+  grant: signed-in
+  tenant: none
+  tenantReason: TodoReference is a single-tenant smoke application.
+via:
+- entry-point/todo-web
+raises:
+- domain-event/todo-item.todo-item-added
+http:
+  method: POST
+  route: /api/tasks/todo-lists/{todoListId}/items
+  created: /api/tasks/todo-items/{todoItemId}
+inputs:
+- name: todoListId
+  meaning: The target todo list identifier.
+  type: id
+  identifies: aggregate/tasks.todo-list
+  required: true
+  validationStatus: 422
+  origin: caller
+  classification: internal
+- name: todoItemId
+  meaning: The new todo item identifier.
+  type: id
+  identifies: aggregate/tasks.todo-item
+  required: true
+  origin: derived
+  classification: internal
+- name: title
+  meaning: The todo item title.
+  type: text
+  required: true
+  minLength: 1
+  maxLength: 200
+  origin: caller
+  classification: internal
+- name: priority
+  meaning: Numeric priority from 1 to 5.
+  type: integer
+  required: true
+  min: 1
+  max: 5
+  origin: caller
+  classification: internal
+- name: tags
+  meaning: Optional list of tags for grouping items.
+  type: list
+  items:
+    type: text
+  required: false
+  optional: true
+  origin: caller
+  classification: internal
+outputs:
+- name: todoItemId
+  meaning: The created todo item identifier.
+  type: id
+  identifies: aggregate/tasks.todo-item
+- name: state
+  meaning: The Open state code.
+  type: text
+writes:
+- aggregate/tasks.todo-item
+idempotency:
+  mode: key
+  key: "{todoListId}:{title}"
+  scope: global
+  replay: returns-first-result
+audit:
+  level: required
+  category: data-mutation
+  target:
+    from: outputs
+    field: todoItemId
+  targetKind: aggregate/tasks.todo-item
+results:
+- id: result/add-todo-item.added
+  title: Added
+  outcome: success
+  meaning: The todo item was added and TodoItemAdded was emitted.
+scenarios:
+- id: scenario/add-todo-item.adding-an-item-succeeds
+  title: Adding a Todo Item Succeeds
+  given: A todo list exists.
+  when: Alex adds a priority 3 item without tags.
+  then: The item is stored in Open state and TodoItemAdded is published.
+  result: result/add-todo-item.added
+  exercises: []

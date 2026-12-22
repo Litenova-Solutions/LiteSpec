@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -9,8 +10,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1012: an aggregate identity is a readonly record struct wrapping one Guid with no implicit conversion.</summary>
-/// <follows>litespec/backend/dotnet/domain#use-strongly-typed-version-7-identifiers</follows>
+/// <summary>LS1012: an aggregate identity is a readonly record struct wrapping one Guid, implementing ITypedId and IParsable, with a private constructor, a Guid.Empty guard, and no implicit conversion.</summary>
+/// <follows>litespec/packs/dotnet/domain#use-strongly-typed-version-7-identifiers</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
 {
@@ -31,18 +32,41 @@ public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var guid = context.Compilation.GetTypeByMetadataName("System.Guid");
+        var parsable = context.Compilation.GetTypeByMetadataName("System.IParsable`1");
+        IFieldSymbol? empty = null;
+
+        foreach (var member in guid?.GetMembers("Empty") ?? [])
+        {
+            if (member is IFieldSymbol field)
+            {
+                empty = field;
+                break;
+            }
+        }
+
         var reported = new ConcurrentDictionary<ISymbol, byte>(SymbolEqualityComparer.Default);
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        context.RegisterSymbolAction(symbol => Analyze(symbol, scope, guid, reported), SymbolKind.NamedType);
+        var compilation = context.Compilation;
+        context.RegisterSymbolAction(
+            symbol => Analyze(symbol, scope, guid, parsable, empty, compilation, reported), SymbolKind.NamedType);
     }
 
-    /// <summary>Analyzes the void.</summary>
+    /// <summary>Analyzes one named type declared in Domain.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="guid">The guid supplied for the check, or null when the compilation does not provide it.</param>
-    /// <param name="reported">The reported this operation works with.</param>
+    /// <param name="parsable">The IParsable contract definition, or null when the compilation does not provide it.</param>
+    /// <param name="empty">The Guid.Empty field, or null when the compilation does not provide it.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve each guard.</param>
+    /// <param name="reported">The identity types already reported, so one type draws one finding.</param>
     private static void Analyze(
-        SymbolAnalysisContext context, FileScope scope, INamedTypeSymbol? guid, ConcurrentDictionary<ISymbol, byte> reported)
+        SymbolAnalysisContext context,
+        FileScope scope,
+        INamedTypeSymbol? guid,
+        INamedTypeSymbol? parsable,
+        IFieldSymbol? empty,
+        Compilation compilation,
+        ConcurrentDictionary<ISymbol, byte> reported)
     {
         if (!scope.AppliesTo(context.Symbol))
         {
@@ -56,21 +80,30 @@ public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
         }
 
         if (type.TypeKind == TypeKind.Struct && type.Name.EndsWith("Id", StringComparison.Ordinal)
-            && !IsWellFormedIdentifier(type, guid))
+            && !IsWellFormedIdentifier(type, guid, parsable, empty, compilation))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1012, type.Locations[0], type.Name));
         }
 
-        AnalyzeTypeArgument(context, type, guid, reported);
+        AnalyzeTypeArgument(context, type, guid, parsable, empty, compilation, reported);
     }
 
-    /// <summary>Analyzes the type argument.</summary>
+    /// <summary>Analyzes the identity type argument of an aggregate root or entity base.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="type">The type under inspection.</param>
     /// <param name="guid">The guid supplied for the check, or null when the compilation does not provide it.</param>
-    /// <param name="reported">The reported this operation works with.</param>
+    /// <param name="parsable">The IParsable contract definition, or null when the compilation does not provide it.</param>
+    /// <param name="empty">The Guid.Empty field, or null when the compilation does not provide it.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve each guard.</param>
+    /// <param name="reported">The identity types already reported, so one type draws one finding.</param>
     private static void AnalyzeTypeArgument(
-        SymbolAnalysisContext context, INamedTypeSymbol type, INamedTypeSymbol? guid, ConcurrentDictionary<ISymbol, byte> reported)
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        INamedTypeSymbol? guid,
+        INamedTypeSymbol? parsable,
+        IFieldSymbol? empty,
+        Compilation compilation,
+        ConcurrentDictionary<ISymbol, byte> reported)
     {
         if (type.TypeKind != TypeKind.Class)
         {
@@ -101,18 +134,22 @@ public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
         if (identity is INamedTypeSymbol identityType
             && identityType.DeclaringSyntaxReferences.Length != 0
             && (identityType.TypeKind != TypeKind.Struct || !identityType.Name.EndsWith("Id", StringComparison.Ordinal))
-            && !IsWellFormedIdentifier(identityType, guid)
+            && !IsWellFormedIdentifier(identityType, guid, parsable, empty, compilation)
             && reported.TryAdd(identityType, 0))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1012, identityType.Locations[0], identityType.Name));
         }
     }
 
-    /// <summary>Returns true when the type is well formed identifier; otherwise false.</summary>
+    /// <summary>Returns true when the type is a well-formed typed identifier; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="guid">The guid supplied for the check, or null when the compilation does not provide it.</param>
-    /// <returns>True when the type is well formed identifier; otherwise false.</returns>
-    private static bool IsWellFormedIdentifier(INamedTypeSymbol type, INamedTypeSymbol? guid)
+    /// <param name="parsable">The IParsable contract definition, or null when the compilation does not provide it.</param>
+    /// <param name="empty">The Guid.Empty field, or null when the compilation does not provide it.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve each guard.</param>
+    /// <returns>True when the type is a readonly record struct over one Guid implementing ITypedId and IParsable of itself, with only a private constructor, a Guid.Empty guard, and no implicit conversion; otherwise false.</returns>
+    private static bool IsWellFormedIdentifier(
+        INamedTypeSymbol type, INamedTypeSymbol? guid, INamedTypeSymbol? parsable, IFieldSymbol? empty, Compilation compilation)
     {
         if (!type.IsRecord || type.TypeKind != TypeKind.Struct || !type.IsReadOnly)
         {
@@ -146,7 +183,141 @@ public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
             }
         }
 
-        return true;
+        return ImplementsTypedId(type)
+            && ImplementsParsable(type, parsable)
+            && HasOnlyPrivateConstructors(type)
+            && HasEmptyGuidGuard(type, empty, compilation);
+    }
+
+    /// <summary>Returns true when the type implements the shared typed identifier contract; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when an implemented interface is named ITypedId; otherwise false.</returns>
+    private static bool ImplementsTypedId(INamedTypeSymbol type)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name.Equals("ITypedId", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type implements IParsable of itself; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="parsable">The IParsable contract definition, or null when the compilation does not provide it.</param>
+    /// <returns>True when an implemented interface is IParsable with the type itself as its type argument; otherwise false.</returns>
+    private static bool ImplementsParsable(INamedTypeSymbol type, INamedTypeSymbol? parsable)
+    {
+        if (parsable is null)
+        {
+            return false;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, parsable)
+                && contract.TypeArguments.Length == 1
+                && SymbolEqualityComparer.Default.Equals(contract.TypeArguments[0], type))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type declares an explicit constructor and every explicit instance constructor is private; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when at least one explicit instance constructor exists and all of them are private; otherwise false.</returns>
+    private static bool HasOnlyPrivateConstructors(INamedTypeSymbol type)
+    {
+        var found = false;
+
+        foreach (var member in type.GetMembers())
+        {
+            if (member is not IMethodSymbol constructor
+                || constructor.MethodKind != MethodKind.Constructor
+                || constructor.IsStatic
+                || constructor.IsImplicitlyDeclared)
+            {
+                continue;
+            }
+
+            found = true;
+
+            if (constructor.DeclaredAccessibility != Accessibility.Private)
+            {
+                return false;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Returns true when a constructor or static factory of the type reads Guid.Empty; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="empty">The Guid.Empty field, or null when the compilation does not provide it.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve each read.</param>
+    /// <returns>True when a constructor body or a static method body resolves a read of the Guid.Empty field; otherwise false.</returns>
+    private static bool HasEmptyGuidGuard(INamedTypeSymbol type, IFieldSymbol? empty, Compilation compilation)
+    {
+        if (empty is null)
+        {
+            return false;
+        }
+
+        foreach (var member in type.GetMembers())
+        {
+            if (member is not IMethodSymbol method || method.IsImplicitlyDeclared)
+            {
+                continue;
+            }
+
+            var isConstructor = method.MethodKind == MethodKind.Constructor && !method.IsStatic;
+            var isStaticFactory = method.IsStatic && method.MethodKind == MethodKind.Ordinary;
+
+            if (!isConstructor && !isStaticFactory)
+            {
+                continue;
+            }
+
+            foreach (var reference in method.DeclaringSyntaxReferences)
+            {
+                var syntax = reference.GetSyntax();
+#pragma warning disable RS1030 // The guard check reads only the identifier's own constructors and factories.
+                var model = compilation.GetSemanticModel(reference.SyntaxTree);
+#pragma warning restore RS1030
+
+                if (ReferencesEmptyGuid(syntax, model, empty))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the node resolves a read of the Guid.Empty field; otherwise false.</summary>
+    /// <param name="node">The syntax node under inspection.</param>
+    /// <param name="model">The semantic model that resolves symbols for the tree.</param>
+    /// <param name="empty">The Guid.Empty field.</param>
+    /// <returns>True when a name in the node resolves to the Guid.Empty field; otherwise false.</returns>
+    private static bool ReferencesEmptyGuid(SyntaxNode node, SemanticModel model, IFieldSymbol empty)
+    {
+        foreach (var descendant in node.DescendantNodes().OfType<ExpressionSyntax>())
+        {
+            if (descendant is MemberAccessExpressionSyntax or IdentifierNameSyntax
+                && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(descendant).Symbol, empty))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns the type location.</summary>

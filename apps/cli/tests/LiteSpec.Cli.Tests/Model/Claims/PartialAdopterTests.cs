@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Tests.Consumer;
@@ -17,9 +18,9 @@ public sealed class PartialAdopterTests
     [InlineData("own-code-and-proof")]
     public void PartialAdopterCheckHasNoBlockingFindings(string claim)
     {
-        using var fixture = Prepare(claim);
+        using var fixture = Prepare(claim, forCheck: true);
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
 
         Assert.True(result.Status == 0, result.Output);
         Assert.Equal(0, BlockingCount(result.Stdout));
@@ -37,9 +38,9 @@ public sealed class PartialAdopterTests
     [Fact]
     public void OwnCodeAndProofPartialAdopterReadsBothHostsAndJUnitProof()
     {
-        using var fixture = Prepare("own-code-and-proof");
+        using var fixture = Prepare("own-code-and-proof", forCheck: true);
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
 
         Assert.True(result.Status == 0, result.Output);
 
@@ -80,17 +81,39 @@ public sealed class PartialAdopterTests
         Assert.Equal("product/library", manifest["project"]!.AsObject()["id"]!.GetValue<string>());
     }
 
-    /// <summary>Copies the partial-adopter fixture to a fresh temp folder and claims the layers in its project file.</summary>
+    /// <summary>Copies the partial-adopter fixture to a fresh temp folder and claims the layers in its project file. Under the own-code-and-proof claim each lending use case also declares its HTTP contract, which a project claiming the Implementation layer must hold.</summary>
     /// <param name="claim">The claim name, as <see cref="ConsumerFixture.Claim" /> reads it.</param>
     /// <returns>The temp folder holding the prepared fixture; the caller deletes it.</returns>
-    static TempFolder Prepare(string claim)
+    static TempFolder Prepare(string claim) => Prepare(claim, forCheck: false);
+
+    /// <summary>Copies the partial-adopter fixture and claims the layers in its project file; a check run claims them in the records-only form the project schema admits for a claim holding no Implementation layer.</summary>
+    /// <param name="claim">The claim name, as <see cref="ConsumerFixture.Claim" /> reads it.</param>
+    /// <param name="forCheck">Whether the prepared folder feeds a check run rather than the book.</param>
+    /// <returns>The temp folder holding the prepared fixture; the caller deletes it.</returns>
+    static TempFolder Prepare(string claim, bool forCheck)
     {
         var temp = TestCli.Temp("partial-adopter");
 
         try
         {
             CopyContents(TestCli.Fixture("partial-adopter"), temp.Path);
-            SetClaim(temp.Path, ConsumerFixture.Claim(claim));
+
+            if (forCheck)
+            {
+                SetClaimWithoutCode(temp.Path, ConsumerFixture.Claim(claim));
+            }
+            else
+            {
+                SetClaim(temp.Path, ConsumerFixture.Claim(claim));
+            }
+
+            RefreshWaiverExpiry(temp.Path);
+
+            if (claim == "own-code-and-proof")
+            {
+                AddHttpContracts(temp.Path);
+            }
+
             return temp;
         }
         catch
@@ -118,15 +141,81 @@ public sealed class PartialAdopterTests
         }
     }
 
-    /// <summary>Writes the claimed layers into the fixture project file.</summary>
+    /// <summary>Writes the claimed layers into the fixture project file at the current schema version.</summary>
     /// <param name="root">The fixture consumer root folder.</param>
     /// <param name="layers">The layers object the project claims.</param>
     static void SetClaim(string root, JsonObject layers)
     {
         var file = Path.Combine(root, ".litespec/project.yaml");
         var project = RecordText.Read(file)!.AsObject();
+        project["schemaVersion"] = 2;
         project["layers"] = layers;
         File.WriteAllText(file, project.ToJsonString());
+    }
+
+    /// <summary>
+    ///     Writes the claimed layers as a records-only project: the project schema admits a missing
+    ///     Implementation or Proof only there, so both practices drop out of the layers object.
+    /// </summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    /// <param name="layers">The layers object the project claims.</param>
+    static void SetClaimWithoutCode(string root, JsonObject layers)
+    {
+        layers.Remove("implementation");
+        layers.Remove("proof");
+        var file = Path.Combine(root, ".litespec/project.yaml");
+        var project = RecordText.Read(file)!.AsObject();
+        project["schemaVersion"] = 2;
+        project["shape"] = "records-only";
+        project["layers"] = layers;
+        File.WriteAllText(file, project.ToJsonString());
+    }
+
+    /// <summary>Rewrites the copied list-queries waiver to expire ten days from today, inside the span a gap waiver may claim.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void RefreshWaiverExpiry(string root)
+    {
+        var file = Path.Combine(root, ".litespec", "governance", "waivers", "list-queries-omitted", "list-queries-omitted.yaml");
+
+        if (!File.Exists(file))
+        {
+            return;
+        }
+
+        var expires = DateOnly.FromDateTime(DateTime.Today).AddDays(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var lines = File.ReadAllText(file).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+
+        for (var index = 0; index < lines.Length; index++)
+        {
+            if (lines[index].StartsWith("expiresOn:", StringComparison.Ordinal))
+            {
+                lines[index] = $"expiresOn: {expires}";
+            }
+        }
+
+        File.WriteAllText(file, string.Join("\n", lines));
+    }
+
+    /// <summary>Declares the HTTP contract of each lending use case in its copied record file.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void AddHttpContracts(string root)
+    {
+        SetHttp(root, "borrow-copy", "/api/lending/borrow-copy");
+        SetHttp(root, "return-copy", "/api/lending/loans/{loanId}/return");
+    }
+
+    /// <summary>Inserts one use case HTTP contract, a POST to the named route, before its inputs list in the copied record file, keeping the file in canonical format.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    /// <param name="useCase">The use case folder and file name.</param>
+    /// <param name="route">The route the use case declares.</param>
+    static void SetHttp(string root, string useCase, string route)
+    {
+        var file = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", useCase, $"{useCase}.yaml");
+        var text = File.ReadAllText(file);
+        var anchor = "\ninputs:\n";
+        var index = text.IndexOf(anchor, StringComparison.Ordinal);
+        Assert.True(index >= 0, $"The record file {file} holds no inputs list to place the HTTP contract before.");
+        File.WriteAllText(file, text[..index] + $"\nhttp:\n  method: POST\n  route: {route}" + text[index..]);
     }
 
     /// <summary>Counts the blocking findings in one check run in JSON form.</summary>

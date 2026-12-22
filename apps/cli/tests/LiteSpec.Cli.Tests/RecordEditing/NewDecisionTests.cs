@@ -3,19 +3,19 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.RecordEditing;
 
-/// <summary>Tests for <c>litespec new decision</c> and its number allocation.</summary>
+/// <summary>Tests for <c>litespec record new decision</c> and its number allocation.</summary>
 public sealed class NewDecisionTests
 {
-    /// <summary>New decision numbers the first decision 1 in an empty consumer.</summary>
+    /// <summary>Record new decision numbers the first decision 1 in an empty consumer.</summary>
     /// <proves>litespec/core/model#scaffold-pages-and-reserve-identifiers</proves>
-    [Fact(DisplayName = "new decision numbers the first decision 1 in an empty consumer")]
+    [Fact(DisplayName = "record new decision numbers the first decision 1 in an empty consumer")]
     public void NewDecisionNumbersTheFirstDecisionOne()
     {
         using var consumer = TestCli.Temp("new-decision");
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
         var result = TestCli.Run(
-            "new", "decision", "receipt-threshold", "--root", consumer.Path);
+            "record", "new", "decision", "receipt-threshold", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -29,16 +29,16 @@ public sealed class NewDecisionTests
             $"Expected the explanation file beside '{page}'.");
     }
 
-    /// <summary>New decision writes a product decision with no kind.</summary>
+    /// <summary>Record new decision writes a product decision with no kind.</summary>
     /// <proves>litespec/core/model#scaffold-pages-and-reserve-identifiers</proves>
-    [Fact(DisplayName = "new decision writes a product decision with no kind")]
+    [Fact(DisplayName = "record new decision writes a product decision with no kind")]
     public void NewDecisionWritesAProductDecisionWithNoKind()
     {
         using var consumer = TestCli.Temp("new-decision");
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
         var result = TestCli.Run(
-            "new", "decision", "receipt-threshold", "--root", consumer.Path);
+            "record", "new", "decision", "receipt-threshold", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain(
@@ -48,15 +48,15 @@ public sealed class NewDecisionTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>New decision takes the next free number after the decisions in use.</summary>
+    /// <summary>Record new decision takes the next free number after the decisions in use.</summary>
     /// <proves>litespec/core/model#scaffold-pages-and-reserve-identifiers</proves>
-    [Fact(DisplayName = "new decision takes the next free number after the decisions in use")]
+    [Fact(DisplayName = "record new decision takes the next free number after the decisions in use")]
     public void NewDecisionTakesTheNextFreeNumber()
     {
         using var fixture = ModelFixture.Prepare("small");
 
         var result = TestCli.Run(
-            "new", "decision", "hold-notices", "--root", fixture.Path);
+            "record", "new", "decision", "hold-notices", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -67,9 +67,9 @@ public sealed class NewDecisionTests
         Assert.Contains("decision/0002-hold-notices", File.ReadAllText(page));
     }
 
-    /// <summary>New decision allocates from one sequence across product and technical decisions.</summary>
+    /// <summary>Record new decision allocates from one sequence across product and technical decisions.</summary>
     /// <proves>litespec/core/model#scaffold-pages-and-reserve-identifiers</proves>
-    [Fact(DisplayName = "new decision allocates from one sequence across product and technical decisions")]
+    [Fact(DisplayName = "record new decision allocates from one sequence across product and technical decisions")]
     public void NewDecisionAllocatesAcrossBothDecisionHomes()
     {
         using var fixture = ModelFixture.Prepare("small");
@@ -82,7 +82,7 @@ public sealed class NewDecisionTests
             """);
 
         var result = TestCli.Run(
-            "new", "decision", "hold-notices", "--root", fixture.Path);
+            "record", "new", "decision", "hold-notices", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains(
@@ -91,15 +91,15 @@ public sealed class NewDecisionTests
                 fixture.Path, ".litespec", "intent", "decisions", "0003-hold-notices", "0003-hold-notices.yaml")));
     }
 
-    /// <summary>New decision refuses a name that already carries a number.</summary>
+    /// <summary>Record new decision refuses a name that already carries a number.</summary>
     /// <proves>litespec/core/model#scaffold-pages-and-reserve-identifiers</proves>
-    [Fact(DisplayName = "new decision refuses a name that already carries a number")]
+    [Fact(DisplayName = "record new decision refuses a name that already carries a number")]
     public void NewDecisionRefusesANameWithANumber()
     {
         using var fixture = ModelFixture.Prepare("small");
 
         var result = TestCli.Run(
-            "new", "decision", "0005-hold-notices", "--root", fixture.Path);
+            "record", "new", "decision", "0005-hold-notices", "--root", fixture.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("takes a name without a number", result.Output);
@@ -114,10 +114,10 @@ public sealed class NewDecisionTests
         { "a-b-c-d-e-f" },
     };
 
-    /// <summary>New decision refuses an invalid name and writes nothing.</summary>
+    /// <summary>Record new decision refuses an invalid name and writes nothing.</summary>
     /// <param name="name">One rejected decision name from the theory data.</param>
     /// <proves>litespec/core/model#scaffold-pages-and-reserve-identifiers</proves>
-    [Theory(DisplayName = "new decision refuses an invalid name and writes nothing")]
+    [Theory(DisplayName = "record new decision refuses an invalid name and writes nothing")]
     [MemberData(nameof(RejectedNames))]
     public void NewDecisionRefusesAnInvalidName(string name)
     {
@@ -128,7 +128,7 @@ public sealed class NewDecisionTests
             : [];
 
         var result = TestCli.Run(
-            "new", "decision", name, "--root", fixture.Path);
+            "record", "new", "decision", name, "--root", fixture.Path);
 
         Assert.Equal(2, result.Status);
         var after = Directory.Exists(decisions)
@@ -137,32 +137,32 @@ public sealed class NewDecisionTests
         Assert.Equal(before, after);
     }
 
-    /// <summary>New help documents the decision form.</summary>
+    /// <summary>Record new help documents the decision form.</summary>
     /// <proves>litespec/core/model#scaffold-pages-and-reserve-identifiers</proves>
-    [Fact(DisplayName = "new help documents the decision form")]
+    [Fact(DisplayName = "record new help documents the decision form")]
     public void HelpDocumentsDecisionForm()
     {
-        var result = TestCli.Run("new", "--help");
+        var result = TestCli.Run("record", "new", "--help");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("new decision <name>", result.Stdout);
     }
 
-    /// <summary>New decision prints the provisions matching the name's words before it writes.</summary>
+    /// <summary>Record new decision prints the provisions matching the name's words before it writes.</summary>
     /// <proves>litespec/core/agent#search-the-provisions-before-recording-a-decision</proves>
-    [Fact(DisplayName = "new decision prints the provisions matching the name's words before it writes")]
+    [Fact(DisplayName = "record new decision prints the provisions matching the name's words before it writes")]
     public void NewDecisionPrintsMatchingProvisionsBeforeWriting()
     {
         using var consumer = TestCli.Temp("new-decision");
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
         var result = TestCli.Run(
-            "new", "decision", "render-receipts", "--root", consumer.Path);
+            "record", "new", "decision", "render-receipts", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Provisions matching 'render-receipts':", result.Stdout, StringComparison.Ordinal);
         Assert.Contains(
-            "- litespec/frontend/components#render-data-states: A data component MUST render loading, empty, error, forbidden, and ready.",
+            "- litespec/packs/svelte/rendering#show-route-failure-on-the-error-surface:",
             result.Stdout,
             StringComparison.Ordinal);
         Assert.True(
@@ -173,51 +173,51 @@ public sealed class NewDecisionTests
             consumer.Path, ".litespec", "intent", "decisions", "0001-render-receipts", "0001-render-receipts.yaml")));
     }
 
-    /// <summary>New decision prints nothing when no provision statement matches the name.</summary>
+    /// <summary>Record new decision prints nothing when no provision statement matches the name.</summary>
     /// <proves>litespec/core/agent#search-the-provisions-before-recording-a-decision</proves>
-    [Fact(DisplayName = "new decision prints nothing when no provision statement matches the name")]
+    [Fact(DisplayName = "record new decision prints nothing when no provision statement matches the name")]
     public void NewDecisionPrintsNothingWhenNoProvisionMatches()
     {
         using var consumer = TestCli.Temp("new-decision");
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
         var result = TestCli.Run(
-            "new", "decision", "wombat-ledger-quarry", "--root", consumer.Path);
+            "record", "new", "decision", "wombat-quokka-quarry", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("Provisions matching", result.Stdout, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(
-            consumer.Path, ".litespec", "intent", "decisions", "0001-wombat-ledger-quarry", "0001-wombat-ledger-quarry.yaml")));
+            consumer.Path, ".litespec", "intent", "decisions", "0001-wombat-quokka-quarry", "0001-wombat-quokka-quarry.yaml")));
     }
 
-    /// <summary>New decision matches a plural name word against the singular in a statement.</summary>
+    /// <summary>Record new decision matches a plural name word against the singular in a statement.</summary>
     /// <proves>litespec/core/agent#search-the-provisions-before-recording-a-decision</proves>
-    [Fact(DisplayName = "new decision matches a plural name word against the singular in a statement")]
+    [Fact(DisplayName = "record new decision matches a plural name word against the singular in a statement")]
     public void NewDecisionMatchesPluralNameWordsAgainstSingularStatements()
     {
         using var consumer = TestCli.Temp("new-decision");
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
         var result = TestCli.Run(
-            "new", "decision", "wombat-commands", "--root", consumer.Path);
+            "record", "new", "decision", "wombat-commands", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains(
-            "- litespec/ext/jobs#show-a-preview-before-bulk-money-actions:",
+            "- litespec/core/audit#audit-only-selected-commands:",
             result.Stdout,
             StringComparison.Ordinal);
     }
 
-    /// <summary>New decision skips name words shorter than three letters when matching provisions.</summary>
+    /// <summary>Record new decision skips name words shorter than three letters when matching provisions.</summary>
     /// <proves>litespec/core/agent#search-the-provisions-before-recording-a-decision</proves>
-    [Fact(DisplayName = "new decision skips name words shorter than three letters when matching provisions")]
+    [Fact(DisplayName = "record new decision skips name words shorter than three letters when matching provisions")]
     public void NewDecisionSkipsShortNameWordsWhenMatching()
     {
         using var consumer = TestCli.Temp("new-decision");
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
         var result = TestCli.Run(
-            "new", "decision", "up-it", "--root", consumer.Path);
+            "record", "new", "decision", "up-it", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("Provisions matching", result.Stdout, StringComparison.Ordinal);

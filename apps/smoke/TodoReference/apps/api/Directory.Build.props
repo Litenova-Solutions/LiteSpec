@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <CentralPackageVersionOverrideEnabled>true</CentralPackageVersionOverrideEnabled>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- TodoReference enforces a 25 hand-written file hard cap (TodoSmokeBudgetTests); keep LS3003 (one type per file) suppressed here while all architecture, audit, naming, and LS5018 parity analyzers stay errors. -->
+    <NoWarn>$(NoWarn);CS1591;LS3003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="!$(MSBuildProjectDirectory.Contains('tests'))">
+    <Analyzer Include="$(MSBuildThisFileDirectory)../../../../analyzers/src/LiteSpec.Analyzers/bin/$(Configuration)/netstandard2.0/LiteSpec.Analyzers.dll" />
+    <Analyzer Include="$(MSBuildThisFileDirectory)../../../../analyzers/src/LiteSpec.Analyzers/bin/$(Configuration)/netstandard2.0/LiteSpec.Model.dll" />
+    <Analyzer Include="$(MSBuildThisFileDirectory)../../../../analyzers/src/LiteSpec.Analyzers/bin/$(Configuration)/netstandard2.0/LiteSpec.Model.Roslyn.dll" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json"
+                     Condition="Exists('$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json')" />
+  </ItemGroup>
+</Project>

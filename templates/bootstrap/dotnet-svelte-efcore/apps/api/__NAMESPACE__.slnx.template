@@ -1,0 +1,10 @@
+<Solution>
+  <Project Path="src/__NAMESPACE__.Kernel/__NAMESPACE__.Kernel.csproj" />
+  <Project Path="src/__NAMESPACE__.Platform/__NAMESPACE__.Platform.csproj" />
+  <Project Path="src/Modules/__NAMESPACE__.Health/__NAMESPACE__.Health.csproj" />
+  <Project Path="src/Hosts/__NAMESPACE__.WebApi/__NAMESPACE__.WebApi.csproj" />
+  <Project Path="tests/__NAMESPACE__.Health.UnitTests/__NAMESPACE__.Health.UnitTests.csproj" />
+  <Project Path="tests/__NAMESPACE__.IntegrationTests/__NAMESPACE__.IntegrationTests.csproj" />
+  <Project Path="tests/__NAMESPACE__.AcceptanceTests/__NAMESPACE__.AcceptanceTests.csproj" />
+  <Project Path="tests/__NAMESPACE__.ArchitectureTests/__NAMESPACE__.ArchitectureTests.csproj" />
+</Solution>

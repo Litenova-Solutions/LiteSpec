@@ -23,7 +23,7 @@ public sealed class CheckByClaimTests
         using var fixture = ModelFixture.Prepare("large", "record-invalid");
         SetClaim(fixture.Path, ConsumerFixture.Claim(claim));
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("record-invalid", result.Stdout, StringComparison.Ordinal);
@@ -35,17 +35,19 @@ public sealed class CheckByClaimTests
     public void ImplementationFindingIsSilentWithoutCode()
     {
         using var records = ModelFixture.Prepare("large", "use-case-unimplemented");
-        SetClaim(records.Path, ConsumerFixture.Claim("intent-and-behavior"));
+        RemoveListLoansEndpoint(records.Path);
+        SetClaimWithoutCode(records.Path, ConsumerFixture.Claim("intent-and-behavior"));
 
-        var atRecords = TestCli.Run(["model", "check", "--root", records.Path, "--format", "json"]);
+        var atRecords = TestCli.Run(["check", "--root", records.Path, "--format", "json"]);
 
         Assert.Equal(0, atRecords.Status);
         Assert.DoesNotContain("use-case-unimplemented", atRecords.Stdout, StringComparison.Ordinal);
 
         using var owned = ModelFixture.Prepare("large", "use-case-unimplemented");
+        RemoveListLoansEndpoint(owned.Path);
         SetClaim(owned.Path, ConsumerFixture.Claim("own-code-and-proof"));
 
-        var atOwned = TestCli.Run(["model", "check", "--root", owned.Path, "--format", "json"]);
+        var atOwned = TestCli.Run(["check", "--root", owned.Path, "--format", "json"]);
 
         Assert.Equal(1, atOwned.Status);
         Assert.Contains("use-case-unimplemented", atOwned.Stdout, StringComparison.Ordinal);
@@ -57,9 +59,10 @@ public sealed class CheckByClaimTests
     public void ProofWithoutImplementationReportsNoCodeFinding()
     {
         using var fixture = ModelFixture.Prepare("large", "use-case-unimplemented");
-        SetClaim(fixture.Path, ConsumerFixture.Claim("proof-without-code"));
+        RemoveListLoansEndpoint(fixture.Path);
+        SetClaimWithoutCode(fixture.Path, ConsumerFixture.Claim("proof-without-code"));
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("use-case-unimplemented", result.Stdout, StringComparison.Ordinal);
@@ -71,9 +74,10 @@ public sealed class CheckByClaimTests
     public void ImplementationWithoutProofReportsNoProofFinding()
     {
         using var fixture = ModelFixture.Prepare("large", "use-case-unimplemented");
+        RemoveListLoansEndpoint(fixture.Path);
         SetClaim(fixture.Path, ConsumerFixture.Claim("own-code-without-proof"));
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("use-case-unimplemented", result.Stdout, StringComparison.Ordinal);
@@ -94,9 +98,9 @@ public sealed class CheckByClaimTests
     {
         using var owned = ModelFixture.Prepare("large");
         AddStrayFolder(owned.Path);
-        SetClaim(owned.Path, ConsumerFixture.Claim("own-code-and-proof"));
+        SetClaimWithoutCode(owned.Path, ConsumerFixture.Claim("own-code-and-proof"));
 
-        var atOwned = TestCli.Run(["model", "check", "--root", owned.Path, "--format", "json"]);
+        var atOwned = TestCli.Run(["check", "--root", owned.Path, "--format", "json"]);
 
         Assert.Equal(0, atOwned.Status);
         Assert.DoesNotContain("code-placement-drift", atOwned.Stdout, StringComparison.Ordinal);
@@ -105,7 +109,7 @@ public sealed class CheckByClaimTests
         AddStrayFolder(litespec.Path);
         SetClaim(litespec.Path, ConsumerFixture.Claim("litespec-code-own-proof"));
 
-        var atLiteSpec = TestCli.Run(["model", "check", "--root", litespec.Path, "--format", "json"]);
+        var atLiteSpec = TestCli.Run(["check", "--root", litespec.Path, "--format", "json"]);
 
         Assert.Equal(1, atLiteSpec.Status);
         Assert.Contains("code-placement-drift", atLiteSpec.Stdout, StringComparison.Ordinal);
@@ -119,14 +123,14 @@ public sealed class CheckByClaimTests
         using var intentOnly = ModelFixture.Prepare("large", "intent-unreached");
         SetClaim(intentOnly.Path, ConsumerFixture.Claim("intent-only"));
 
-        var atIntentOnly = TestCli.Run(["model", "check", "--root", intentOnly.Path, "--format", "json"]);
+        var atIntentOnly = TestCli.Run(["check", "--root", intentOnly.Path, "--format", "json"]);
 
         Assert.DoesNotContain("intent-unreached", atIntentOnly.Stdout, StringComparison.Ordinal);
 
         using var behavior = ModelFixture.Prepare("large", "intent-unreached");
         SetClaim(behavior.Path, ConsumerFixture.Claim("intent-and-behavior"));
 
-        var atBehavior = TestCli.Run(["model", "check", "--root", behavior.Path, "--format", "json"]);
+        var atBehavior = TestCli.Run(["check", "--root", behavior.Path, "--format", "json"]);
 
         Assert.Contains("intent-unreached", atBehavior.Stdout, StringComparison.Ordinal);
     }
@@ -137,9 +141,9 @@ public sealed class CheckByClaimTests
     public void IntentAndBehaviorCheckPassesWithoutCode()
     {
         using var fixture = ModelFixture.Prepare("small");
-        SetClaim(fixture.Path, ConsumerFixture.Claim("intent-and-behavior"));
+        SetClaimWithoutCode(fixture.Path, ConsumerFixture.Claim("intent-and-behavior"));
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
 
         Assert.True(result.Status == 0, result.Output);
         using var document = JsonDocument.Parse(result.Stdout);
@@ -153,22 +157,49 @@ public sealed class CheckByClaimTests
         }
     }
 
-    /// <summary>Adds one folder naming no declared module under the backend root, so only a layout finding follows.</summary>
+    /// <summary>Deletes the generated List Loans endpoint, so the overlay's handler deletion leaves the use case with no code behind it: a generated endpoint counts as code on its own.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void RemoveListLoansEndpoint(string root)
+    {
+        File.Delete(Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansEndpoint.generated.cs"));
+    }
+
+    /// <summary>Adds one folder naming no module folder under the module project, so only a layout finding follows.</summary>
     /// <param name="root">The fixture consumer root folder.</param>
     static void AddStrayFolder(string root)
     {
-        var folder = Path.Combine(root, "apps", "api", "src", "Library.Application", "Archive");
+        var folder = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Archive");
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "readme.txt"), "This folder names no declared module, so the placement check reports it.\n");
+        File.WriteAllText(Path.Combine(folder, "readme.txt"), "This folder names no module folder, so the placement check reports it.\n");
     }
 
-    /// <summary>Writes the claimed layers into the fixture project file.</summary>
+    /// <summary>Writes the claimed layers into the fixture project file at the current schema version.</summary>
     /// <param name="root">The fixture consumer root folder.</param>
     /// <param name="layers">The layers object the project claims.</param>
     static void SetClaim(string root, JsonObject layers)
     {
         var file = Path.Combine(root, ".litespec/project.yaml");
         var project = RecordText.Read(file)!.AsObject();
+        project["schemaVersion"] = 2;
+        project["layers"] = layers;
+        File.WriteAllText(file, project.ToJsonString());
+    }
+
+    /// <summary>
+    ///     Writes a claim that holds no Implementation layer as a records-only project: the project
+    ///     schema admits a missing Implementation and Proof only there, so the layers object drops
+    ///     both practices and every Implementation or Proof finding is gated out by the claim.
+    /// </summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    /// <param name="layers">The layers object the project claims.</param>
+    static void SetClaimWithoutCode(string root, JsonObject layers)
+    {
+        layers.Remove("implementation");
+        layers.Remove("proof");
+        var file = Path.Combine(root, ".litespec/project.yaml");
+        var project = RecordText.Read(file)!.AsObject();
+        project["schemaVersion"] = 2;
+        project["shape"] = "records-only";
         project["layers"] = layers;
         File.WriteAllText(file, project.ToJsonString());
     }

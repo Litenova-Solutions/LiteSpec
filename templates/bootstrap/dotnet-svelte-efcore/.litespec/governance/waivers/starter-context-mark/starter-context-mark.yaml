@@ -1,0 +1,11 @@
+type: waiver
+id: waiver/starter-context-mark
+title: Starter Context Mark
+summary: The generated read context types carry the read use case context mark.
+kind: lasting
+waives:
+- mark-unknown
+appliesTo:
+- use-case/health.read-check-in
+reason: The generated read-check-in context and loader types mark the read use case context they load for the handler.
+consequences: The context types stay generated from the read record; the finding returns if the context generation changes.

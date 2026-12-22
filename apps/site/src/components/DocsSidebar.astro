@@ -9,7 +9,7 @@
 // breadcrumb and browser tab use; a folder's overview page comes first inside
 // it. The tree is built as a string because Astro components cannot recurse;
 // icons come from the shared icon paths.
-import { areaLabel, folderLabel, folderOverview, groups, type Group } from "../lib/areas";
+import { areaLabel, folderLabel, folderOverview, groups, registryCatalogUrl, registryLabel, type Group } from "../lib/areas";
 import Icon from "./Icon.astro";
 import { escape } from "../lib/html";
 import { paths } from "../lib/icons";
@@ -52,11 +52,9 @@ const folderTree = (dir: string, name?: string): string => {
   return `<details${isOpen}><summary>${escape(label)}${tag}${iconSvg("chevron", "icon chev")}</summary><div class="kids">${folderLinks(dir)}</div></details>`;
 };
 
-/** One group's tree: the Learn group shows its pages, then the worked example as a folder. */
+/** One group's tree: a group of one area lists that area's pages; a group of several areas
+    holds each area as a collapsible node, like any folder below it. */
 const groupTree = (group: Group): string => {
-  if (group.key === "learn") return folderLinks("docs/learn") + folderTree("docs/example");
-  // A group of one area lists that area's pages; a group of several areas
-  // holds each area as a collapsible node, like any folder below it.
   if (group.areas.length === 1) return folderLinks(`docs/${group.areas[0]}`);
   return group.areas.map((area) => folderTree(`docs/${area}`, areaLabel(area))).join("");
 };
@@ -71,7 +69,8 @@ const sidebar = groups
       `<div class="tree">${groupTree(group)}</div></details>`
     );
   })
-  .join("");
+  .join("") +
+  `<div class="group"><a class="group-h" href="${escape(registryCatalogUrl())}">${iconSvg("book", "icon")}${escape(registryLabel)}</a></div>`;
 ---
 
 <dialog class="side-dialog" id="docs-drawer" aria-label="Browse docs" closedby="any">

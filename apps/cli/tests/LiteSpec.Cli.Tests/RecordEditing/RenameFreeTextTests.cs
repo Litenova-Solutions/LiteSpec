@@ -18,7 +18,7 @@ public sealed class RenameFreeTextTests
         var explanation = Path.ChangeExtension(useCase, ".md");
         File.AppendAllText(explanation, "\nBorrowing needs permission/borrow-copy.\n");
 
-        var result = TestCli.Run("rename", "permission/borrow-copy", "permission/lend-copy", "--root", fixture.Path);
+        var result = TestCli.Run("record", "rename", "permission/borrow-copy", "permission/lend-copy", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
         var rewritten = File.ReadAllText(useCase);
@@ -41,7 +41,7 @@ public sealed class RenameFreeTextTests
         var explanation = Path.ChangeExtension(useCase, ".md");
         File.AppendAllText(explanation, "\nThe permission/borrow-copy-audit trail stays.\n");
 
-        var result = TestCli.Run("rename", "permission/borrow-copy", "permission/lend-copy", "--root", fixture.Path);
+        var result = TestCli.Run("record", "rename", "permission/borrow-copy", "permission/lend-copy", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
         var rewritten = File.ReadAllText(useCase);

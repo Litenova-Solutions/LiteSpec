@@ -1,5 +1,5 @@
 $schema: 'https://json-schema.org/draft/2020-12/schema'
-$id: 'https://litespec.dev/6.0.0/schemas/litespec-project.schema.yaml'
+$id: 'https://litespec.dev/7.0.0/schemas/litespec-project.schema.yaml'
 title: LiteSpec Consumer Project
 type: object
 additionalProperties: false
@@ -7,24 +7,35 @@ required:
 - schemaVersion
 - project
 - size
-- layers
 - reviewedLiteSpecVersion
 - paths
 - selectedExtensions
 allOf:
 - if:
     properties:
-      layers:
-        anyOf:
-        - required:
-          - implementation
-        - required:
-          - proof
+      shape:
+        const: records-only
     required:
-    - layers
+    - shape
   then:
+    properties:
+      layers:
+        not:
+          anyOf:
+          - required:
+            - implementation
+          - required:
+            - proof
+  else:
     required:
     - stacks
+    properties:
+      layers:
+        required:
+        - intent
+        - behavior
+        - implementation
+        - proof
 - if:
     properties:
       shape:
@@ -34,27 +45,10 @@ allOf:
   then:
     required:
     - frontends
-- $comment: A controlled web frontend composes the shared package, so declaring one makes the package required. A workspace whose frontends are all outside the contract declares no package.
-  if:
-    required:
-    - frontends
-    properties:
-      frontends:
-        contains:
-          required:
-          - platform
-          properties:
-            platform:
-              enum:
-              - react
-              - svelte
-  then:
-    required:
-    - ui
 properties:
   schemaVersion:
     $comment: 'Each release pins one exact shape. A consumer adopting a later release absorbs every difference at that moment, so no minor-compatible range exists between two releases. See litespec/core/authoring#publish-each-release-as-a-complete-contract and litespec/core/authoring#exclude-cross-release-compatibility-work.'
-    const: 1
+    const: 2
   project:
     type: object
     additionalProperties: false
@@ -65,117 +59,123 @@ properties:
         type: string
         minLength: 1
   size:
-    description: The size of this project. Small requires the core record types with Architecture and Integration test projects; large adds problems, features, journeys and scenarios with the Acceptance project.
+    description: The size of this project. Small requires the core record types with explicit-plane Unit, Integration, and Architecture tests; large adds problems, features, flows, and scenarios with Acceptance tests.
     type: string
     enum:
     - small
     - large
   layers:
-    description: The record layers this project claims, each with the practice it follows. intent and behavior take litespec. implementation and proof take litespec, the LiteSpec practice for the layer, or own, which keeps the project's own practice and checks only that code and tests mark the records they serve. A layer left out is not claimed, and no check reads it.
+    description: The record layers this project claims, when the project states them. Factory projects (server and client-only) claim all four layers (intent, behavior, implementation, proof) as litespec. Only shape records-only omits implementation and proof. When layers is omitted, every layer is claimed as litespec.
     type: object
     additionalProperties: false
     required:
     - intent
+    - behavior
     properties:
       intent:
         const: litespec
       behavior:
         const: litespec
       implementation:
-        enum:
-        - litespec
-        - own
+        const: litespec
       proof:
-        enum:
-        - litespec
-        - own
-    dependentRequired:
-      implementation:
-      - behavior
-      proof:
-      - behavior
-  explanations:
-    description: The record layers whose every record page carries an explanation file. Each entry is intent or behavior, the layers that hold record pages. A page on a listed layer without its explanation file, or with a required H2 section missing, is an explanation-missing finding. A layer left out keeps its explanation file optional, except the article types, which always require one.
-    type: object
-    additionalProperties: false
-    required:
-    - layers
-    properties:
-      layers:
-        type: array
-        minItems: 1
-        uniqueItems: true
-        items:
-          type: string
-          enum:
-          - intent
-          - behavior
+        const: litespec
   shape:
-    description: 'The shape of this project: server for a project with a backend, client-only for a project with frontends and no backend. Defaults to server.'
+    description: 'The shape of this project: server for a project with a backend, client-only for a project with frontends and no backend, or records-only for a specification repository with no apps/ source directory. Defaults to server.'
     type: string
     enum:
     - server
     - client-only
+    - records-only
     default: server
   stacks:
-    description: 'The stacks this project builds with: dotnet for the backend, and one per frontend from its platform (react, svelte, blazor, or android). Required when the project claims implementation or proof; otherwise a stack is informational.'
+    description: 'The stacks this project builds with: dotnet for the backend, and svelte for controlled frontends.'
     type: array
     uniqueItems: true
     items:
       type: string
       enum:
       - dotnet
-      - react
       - svelte
-      - blazor
-      - android
   stackConfig:
-    description: Per-stack configuration, keyed by stack id. Each stack documents its own keys beside this schema.
+    description: Per-stack configuration, keyed by stack id.
     type: object
     properties:
       dotnet:
-        description: Paths the model builder reads for the .NET backend. Each supports one segment wildcard expanding to the first matching folder.
+        description: Closed .NET backend configuration. Persistence is strictly postgresql+marten or sqlite+efcore, and marks are locked to XML documentation comments.
         type: object
         additionalProperties: false
         properties:
           modules:
-            description: 'The modules project the model builder reads: every module with its aggregates, use cases, reactions and jobs. Defaults to apps/api/src/*.Modules. Under layer-projects it is the Application project and defaults to apps/api/src/*.Application.'
+            description: 'The module projects the model builder reads: one project per module under apps/api/src/Modules/*.'
             $ref: '#/$defs/projectPath'
-          sharedKernel:
-            description: 'The shared kernel project the model builder reads: what every module builds on and that names no module, where reasonless names are allowed. Defaults to apps/api/src/*.SharedKernel.'
+          kernel:
+            description: 'The Kernel project the model builder reads: apps/api/src/{Product}.Kernel.'
             $ref: '#/$defs/projectPath'
-          domain:
-            description: 'The Domain project the model builder reads, under layer-projects only. Defaults to apps/api/src/*.Domain with that extension and to none without it.'
-            $ref: '#/$defs/projectPath'
-          infrastructure:
-            description: 'The Infrastructure project the model builder reads, under layer-projects only. Defaults to apps/api/src/*.Infrastructure with that extension and to none without it.'
+          platform:
+            description: 'The Platform project the model builder reads: apps/api/src/{Product}.Platform.'
             $ref: '#/$defs/projectPath'
           webapi:
-            description: The web API host projects, one path each.
+            description: The web API host projects under apps/api/src/Hosts/.
             type: array
             minItems: 1
             uniqueItems: true
             items:
               $ref: '#/$defs/projectPath'
           worker:
-            description: The worker host projects, one path each.
+            description: The background worker host projects under apps/api/src/Hosts/.
             type: array
             minItems: 1
             uniqueItems: true
             items:
               $ref: '#/$defs/projectPath'
-          templateStore:
-            description: 'The one C# file holding the notification template store: its top-level dictionary keys are the template keys, and its texts write parameters as {{PascalCaseName}}. Defaults to none, which leaves the template checks silent.'
+          solution:
+            description: 'The declared solution file at the repository root that the closed workspace walk admits.'
             $ref: '#/$defs/projectPath'
+          persistence:
+            description: 'The closed .NET persistence binding: postgresql with marten, or sqlite with efcore. Defaults to postgresql with marten.'
+            type: object
+            additionalProperties: false
+            required:
+            - provider
+            - orm
+            properties:
+              provider:
+                type: string
+                enum:
+                - postgresql
+                - sqlite
+              orm:
+                type: string
+                enum:
+                - marten
+                - efcore
+            oneOf:
+            - properties:
+                provider:
+                  const: postgresql
+                orm:
+                  const: marten
+            - properties:
+                provider:
+                  const: sqlite
+                orm:
+                  const: efcore
     propertyNames:
       enum:
       - dotnet
-      - react
       - svelte
-      - blazor
-      - android
     additionalProperties:
       type: object
+  feReader:
+    description: Optional frontend reader execution settings.
+    type: object
+    additionalProperties: false
+    properties:
+      typeCheck:
+        description: Enables cached ts.createProgram semantic resolution when tsconfig.json is present.
+        type: boolean
+        default: true
   frontends:
     type: array
     items:
@@ -192,20 +192,36 @@ properties:
         path:
           $ref: '#/$defs/projectPath'
         platform:
-          description: The frontend stack. Required on every entry, so a frontend outside the controlled UI contract declares that position instead of omitting the field.
+          description: The frontend stack.
           type: string
           enum:
-          - react
           - svelte
-          - blazor
-          - android
+        client:
+          description: The generated API client this frontend calls. Both paths are relative to the consumer root.
+          type: object
+          additionalProperties: false
+          required:
+          - contract
+          - generated
+          properties:
+            contract:
+              description: The contract document the client is generated from, such as the published OpenAPI JSON document.
+              $ref: '#/$defs/projectPath'
+            generated:
+              description: The generated client folder holding contract.sha256.
+              $ref: '#/$defs/projectPath'
         entryPoint:
-          description: The browser or device entry point this frontend serves. Screens it drafts and use cases it reaches are read through this entry point.
+          description: The browser entry point this frontend serves.
           type: string
           pattern: '^entry-point/[a-z0-9][a-z0-9-]*$'
-        refusalDictionary:
-          description: 'The refusal dictionary for this frontend: the file or folder holding one sentence per refusal code, which refusal-sentence-missing reads.'
-          $ref: '#/$defs/projectPath'
+        audience:
+          description: 'The authentication and transport audience profile of this frontend: session, capability-token, device-key, or static.'
+          type: string
+          enum:
+          - session
+          - capability-token
+          - device-key
+          - static
         routeSuite:
           description: 'The route suite for this frontend: the file or folder the route-suite check reads.'
           $ref: '#/$defs/projectPath'
@@ -223,100 +239,181 @@ properties:
           - platform
           properties:
             platform:
-              enum:
-              - react
-              - svelte
+              const: svelte
       - if:
           properties:
             platform:
-              enum:
-              - react
-              - svelte
+              const: svelte
           required:
           - platform
         then:
           required:
           - ui
   ui:
-    description: The shared UI package the controlled frontends draw from.
+    description: Optional shared UI package and screen composition settings for controlled frontends.
     type: object
     additionalProperties: false
-    required:
-    - package
     properties:
       package:
-        description: 'The workspace''s one shared UI package: the registry configuration, the copied primitive source, the token stylesheet, the source lock, and the design contract. A workspace with no controlled web frontend omits it.'
+        description: 'The workspace''s one shared UI package.'
         $ref: '#/$defs/uiPackage'
+      limits:
+        description: 'The screen composition limit the checks read: offers is the most use cases a screen offers (default 4).'
+        type: object
+        additionalProperties: false
+        properties:
+          offers:
+            type: integer
+            minimum: 1
+      breadcrumbs:
+        description: How screens show the path back to the start of their entry point.
+        type: object
+        additionalProperties: false
+        properties:
+          mode:
+            enum:
+            - rooted-at-home
+            - section-only
+            - back-link
+            - off
+            default: rooted-at-home
+          includeActiveTab:
+            type: boolean
+            default: true
+      actions:
+        description: The destructive vocabulary the checks read.
+        type: object
+        additionalProperties: false
+        properties:
+          destructiveVerbs:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+          destructiveSelector:
+            type: string
+            minLength: 1
+      copy:
+        description: Capitalization rules for interface labels across every screen, with per-locale overrides and preserved acronyms and proper nouns.
+        type: object
+        additionalProperties: false
+        properties:
+          casing:
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+            default: sentence-case
+          buttons:
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+          headings:
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+          tabs:
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+          breadcrumbs:
+            type: string
+            enum:
+            - title-case
+            - sentence-case
+            - none
+          acronyms:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+          properNouns:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              minLength: 1
+          locales:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties: false
+              properties:
+                casing:
+                  type: string
+                  enum:
+                  - title-case
+                  - sentence-case
+                  - none
   proof:
     description: How the model builder confirms proof claims for this project.
     type: object
     additionalProperties: false
     properties:
       jobTriggerSteps:
-        description: Steps classes whose when steps run a job, such as one that moves a simulated clock.
         type: array
         uniqueItems: true
         items:
           type: string
           pattern: '^[A-Z][A-Za-z0-9]*$'
       outcomeOnlySteps:
-        description: Steps classes whose then steps state only that a request succeeded or was refused.
         type: array
         uniqueItems: true
         items:
           type: string
           pattern: '^[A-Z][A-Za-z0-9]*$'
-  marks:
-    description: 'The mark style every code element and test uses to name its record: xml for documentation tags, attribute for generated attributes. Defaults to xml.'
-    enum:
-    - xml
-    - attribute
-    default: xml
   dependencies:
-    description: 'The dependency gate: the licenses every shipped package may carry without an admitting decision.'
+    description: 'The dependency gate: the SPDX licenses every shipped package may carry without an admitting decision.'
     type: object
     additionalProperties: false
     properties:
       licenses:
-        description: SPDX license identifiers the project accepts, such as MIT and Apache-2.0.
         type: array
         uniqueItems: true
         items:
           type: string
           minLength: 1
   screenshots:
-    description: 'The screenshot galleries the model builder reads for screen captures: one or more repository-relative gallery folders and the file-name pattern with {route}, {theme} and {width} placeholders. Defaults to no galleries and the pattern {route}--{theme}--{width}.png.'
+    description: The screenshot galleries the model builder reads for screen captures.
     type: object
     additionalProperties: false
     properties:
       galleries:
-        description: The gallery folders holding screenshot captures, one per frontend that photographs its routes.
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       pattern:
-        description: 'The capture file-name pattern, with {route} for the route slug, {theme} for the theme and {width} for the width in pixels.'
         type: string
         minLength: 1
         default: '{route}--{theme}--{width}.png'
   refusals:
-    description: The refusal codes the derived generic results carry, with the HTTP status and client vocabulary each declared code answers in.
+    description: The refusal codes the derived generic results carry, with HTTP statuses, aliases, and composed templates.
     type: object
     additionalProperties: false
     properties:
       forbidden:
-        description: The code the derived forbidden result carries. Defaults to authorization.forbidden.
         type: string
         minLength: 1
         default: authorization.forbidden
       invalidInput:
-        description: The code the derived invalid-input result carries. Defaults to request.validation-failed.
         type: string
         minLength: 1
         default: request.validation-failed
+      notFound:
+        type: string
+        minLength: 1
+        default: request.not-found
       statuses:
-        description: The HTTP status each declared refusal code answers with, by refusal code. A test asserting the status confirms the refusal.
         type: object
         propertyNames:
           minLength: 1
@@ -325,7 +422,6 @@ properties:
           minimum: 100
           maximum: 599
       aliases:
-        description: The client refusal vocabulary translated to declared codes, by client code. A test asserting the client code confirms the declared refusal.
         type: object
         propertyNames:
           minLength: 1
@@ -333,16 +429,19 @@ properties:
           type: string
           minLength: 1
       composed:
-        description: 'Refusal codes the project builds at run time from a key, each a template with one {key} placeholder after a prefix and a dot, such as uniqueness.{key}-taken for a lost uniqueness key. A code matching a template is raised where its key is a literal in the code.'
         type: array
         uniqueItems: true
         items:
           type: string
           pattern: '^[a-z][a-z0-9-]*\.[a-z0-9-]*\{key\}[a-z0-9-]*$'
-  reviewedLiteSpecVersion:
-    description: The LiteSpec release whose complete contract this project last reviewed. A release candidate names its prerelease suffix, such as 6.0.0-rc.1.
+  problemTypeBase:
+    description: The URI prefix of every RFC 9457 problem type.
     type: string
-    pattern: '^\d+\.\d+\.\d+(-rc\.\d+)?$'
+    pattern: '^https?://.+/$'
+  reviewedLiteSpecVersion:
+    description: The LiteSpec release whose complete contract this project last reviewed.
+    type: string
+    pattern: '^\d+\.\d+\.\d+(-(rc|dev)\.\d+)?$'
   paths:
     type: object
     additionalProperties: false
@@ -350,55 +449,164 @@ properties:
     - behaviorDocs
     properties:
       docs:
-        description: Root of the specification tree. Every Markdown file under it carries a metadata block.
         $ref: '#/$defs/projectPath'
       glossary:
-        description: The project glossary, validated against schemas/glossary.schema.yaml. Defaults to .litespec/glossary.yaml.
         default: .litespec/glossary.yaml
         $ref: '#/$defs/projectPath'
       behaviorDocs:
         $ref: '#/$defs/projectPath'
       testRoots:
-        description: Directories holding automated test source. A scenario is proved from one of these, as a test whose steps call the use case and assert the result.
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       testResults:
-        description: Where the latest test run results live, so passing and failing proof is read from them. Defaults to the test result files under the test roots.
         $ref: '#/$defs/projectPath'
       alerts:
-        description: 'The alert rule files or folders: YAML in the shape Prometheus rule files and Grafana alert provisioning share, groups[].rules[] with labels.'
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       operations:
-        description: 'The deployment, proxy, host and CI workflow files or folders that carry follows marks in their # comments.'
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       checkResults:
-        description: Where drill and harness check results live as JSON files. Defaults to .litespec/proof/checks.
         $ref: '#/$defs/projectPath'
       sbom:
-        description: 'The bill of materials files or folders: SPDX or CycloneDX JSON the CI generates.'
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       contract:
-        description: The committed OpenAPI document, so the model check compares each operation's x-litespec-use-case with its endpoint's mark.
         $ref: '#/$defs/projectPath'
       apiClient:
-        description: The generated API client the frontends import, so route calls resolve to the use cases they reach.
         $ref: '#/$defs/projectPath'
-      uiPatterns:
-        description: The workspace UI pattern catalog, validated against schemas/ui-pattern-catalog.schema.yaml, when it is not at .litespec/implementation/patterns/catalog.yaml.
-        $ref: '#/$defs/projectPath'
+  tenancy:
+    description: How the product keeps customers apart when one deployment serves many.
+    type: object
+    additionalProperties: false
+    required:
+    - criterion
+    - tenant
+    properties:
+      criterion:
+        type: string
+        minLength: 1
+      tenant:
+        type: string
+        pattern: '^term/[a-z0-9][a-z0-9.-]*$'
+  verify:
+    description: How the verify command reaches the running product.
+    type: object
+    additionalProperties: false
+    properties:
+      baseUrl:
+        type: string
+        pattern: '^https?://'
+      uiBaseUrl:
+        type: string
+        pattern: '^https?://'
+      filmstrip:
+        type: string
+        minLength: 1
+      tests:
+        type: string
+        minLength: 1
+      withheld:
+        type: string
+        minLength: 1
+      ui:
+        type: object
+        additionalProperties: false
+        properties:
+          states:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              enum:
+              - anonymous
+              - authenticated
+              - no-workspace
+          storageState:
+            type: string
+            minLength: 1
+          widths:
+            type: array
+            items:
+              type: integer
+          schemes:
+            type: array
+            uniqueItems: true
+            items:
+              type: string
+              enum:
+              - light
+              - dark
+          routes:
+            type: string
+            minLength: 1
+      signIn:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/$defs/verifyRequest'
+      values:
+        type: object
+        additionalProperties:
+          type: [string, number, boolean]
+      headers:
+        type: object
+        additionalProperties:
+          type: string
+      valuesFrom:
+        type: string
+        minLength: 1
+      cleanup:
+        type: string
+        minLength: 1
+      persistence:
+        type: object
+        additionalProperties: false
+        required:
+        - command
+        properties:
+          command:
+            type: string
+            minLength: 1
+      production:
+        type: object
+        additionalProperties: false
+        required:
+        - compose
+        - envFile
+        - baseUrl
+        - health
+        properties:
+          compose:
+            type: string
+            minLength: 1
+          envFile:
+            type: string
+            minLength: 1
+          baseUrl:
+            type: string
+            pattern: '^https?://'
+          migrate:
+            type: string
+            minLength: 1
+          health:
+            type: string
+            pattern: '^/'
+          paths:
+            type: array
+            items:
+              type: string
+              pattern: '^/'
   selectedExtensions:
-    description: Extensions active for this project. Each entry records the criterion that was met.
+    description: Extensions active for this project from the four shipped extensions (delivery, ai-mcp, realtime, public-surfaces).
     type: array
     uniqueItems: true
     items:
@@ -410,42 +618,117 @@ properties:
       properties:
         id:
           type: string
-          pattern: '^[a-z][a-z0-9-]*$'
+          enum:
+          - delivery
+          - ai-mcp
+          - realtime
+          - public-surfaces
         criterion:
           type: string
           minLength: 1
-        releaseStage:
-          description: 'The release stage the stage extension declares: pre-production until a deployment holds customer data, production after the promotion decision.'
-          enum:
-          - pre-production
-          - production
-        decision:
-          description: The identifier of the audit adoption decision the audit extension names.
-          type: string
-          pattern: '^decision/'
-      allOf:
-      - if:
+  structure:
+    description: Additive project-specific folder extensions outside src/Modules/ and src/Hosts/ with explicit non-wildcard file suffixes.
+    type: object
+    additionalProperties: false
+    properties:
+      extensions:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
           required:
-          - releaseStage
-        then:
+          - path
+          - reason
+          - files
           properties:
-            id:
-              const: stage
-      - if:
+            path:
+              description: Relative folder pattern outside src/Modules/ and src/Hosts/.
+              allOf:
+              - $ref: '#/$defs/projectPath'
+              - not:
+                  pattern: '^(?:apps/api/)?src/(?:Modules|Hosts)(?:/|$)'
+            reason:
+              type: string
+              minLength: 1
+            files:
+              description: Explicit non-wildcard role suffix globs such as *Upgrade.cs (never * or *.cs).
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                type: string
+                pattern: '^\*[A-Z][A-Za-z0-9]*\.[a-z0-9]+$'
+            subfolders:
+              type: string
+              enum:
+              - none
+              - concept
+              default: none
+  workspace:
+    description: 'Explicit workspace entries the closed workspace walk admits outside the built-in root set and the declared roots.'
+    type: object
+    additionalProperties: false
+    properties:
+      entries:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
           required:
-          - decision
-        then:
+          - path
+          - reason
+          - kind
           properties:
-            id:
-              const: audit
-      - if:
-          properties:
-            id:
-              const: stage
-        then:
-          required:
-          - releaseStage
+            path:
+              description: 'The repository-relative file, folder, or project path with no wildcards.'
+              type: string
+              minLength: 1
+              pattern: '^(?![A-Za-z]:)(?!/)(?!.*\.\.)[^\\*?]+$'
+            reason:
+              type: string
+              minLength: 1
+            kind:
+              type: string
+              enum:
+              - file
+              - folder
+              - project
+            files:
+              description: Explicit non-wildcard role suffix globs such as *Upgrade.cs (never * or *.cs).
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                type: string
+                pattern: '^\*[A-Z][A-Za-z0-9]*\.[a-z0-9]+$'
+            subfolders:
+              type: string
+              enum:
+              - none
+              - concept
+              default: none
 $defs:
+  verifyRequest:
+    type: object
+    additionalProperties: false
+    required:
+    - method
+    - path
+    properties:
+      method:
+        enum:
+        - GET
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+      path:
+        type: string
+        pattern: '^/'
+      body: {}
+  nonEmptyString:
+    type: string
+    minLength: 1
   projectPath:
     type: string
     minLength: 1
@@ -456,11 +739,6 @@ $defs:
     required:
     - name
     - path
-    - componentsJson
-    - primitives
-    - tokens
-    - sourceLock
-    - designContract
     - publicExports
     properties:
       name:
@@ -468,19 +746,7 @@ $defs:
         minLength: 1
       path:
         $ref: '#/$defs/projectPath'
-      componentsJson:
-        $ref: '#/$defs/projectPath'
-      primitives:
-        description: The directory holding the registry source the pinned CLI copied in.
-        $ref: '#/$defs/projectPath'
-      tokens:
-        $ref: '#/$defs/projectPath'
-      sourceLock:
-        $ref: '#/$defs/projectPath'
-      designContract:
-        $ref: '#/$defs/projectPath'
       publicExports:
-        description: The entry points applications may import. A primitive the composites are built from is not one of them.
         type: array
         minItems: 1
         uniqueItems: true
@@ -494,12 +760,10 @@ $defs:
     - profile
     properties:
       profile:
-        description: The density profile this frontend composes the shared package at.
         type: string
         enum:
         - public-light
         - application-balanced
         - admin-dense
       globalCss:
-        description: The one stylesheet this frontend declares, which imports the shared package's tokens.
         $ref: '#/$defs/projectPath'

@@ -7,7 +7,7 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves the check qualifies S findings by reader, that reader-missing blocks under CI, and that the release gate blocks unverified use cases.</summary>
+/// <summary>Proves the check qualifies S findings by reader, that reader-missing blocks under CI, and that an unverified use case blocks.</summary>
 public sealed class DecideTests
 {
     /// <summary>Reader-unavailable blocks when CI is set, even though its reader is unqualified.</summary>
@@ -18,7 +18,7 @@ public sealed class DecideTests
         using var fixture = ModelFixture.Prepare("small");
         AddWebFrontend(fixture.Path);
 
-        string[] args = ["model", "check", "--root", fixture.Path, "--format", "json"];
+        string[] args = ["check", "--root", fixture.Path, "--format", "json"];
         var json = TestCli.Run(args, environment: new Dictionary<string, string>
         {
             ["CI"] = "true",
@@ -38,7 +38,7 @@ public sealed class DecideTests
         // The large fixture carries a controlled svelte frontend, whose screens the Node reader reads.
         using var fixture = ModelFixture.Prepare("large");
 
-        string[] args = ["model", "check", "--root", fixture.Path, "--format", "json"];
+        string[] args = ["check", "--root", fixture.Path, "--format", "json"];
         var json = TestCli.Run(args, environment: new Dictionary<string, string>
         {
             ["CI"] = "",
@@ -46,51 +46,69 @@ public sealed class DecideTests
         });
         var (outcome, _) = OutcomeOf(json.Stdout, "reader-missing");
 
-        Assert.True(json.Status == 0, json.Output);
+        Assert.True(json.Status == 3, json.Output);
         Assert.Equal("reported", outcome);
     }
 
-    /// <summary>At release an unverified use case blocks instead of reporting.</summary>
+    /// <summary>An unverified use case blocks in a plain check and at release.</summary>
     /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
     [Fact]
-    public void ReleaseBlocksAnUnverifiedUseCase()
+    public void UnverifiedUseCaseBlocks()
     {
         using var fixture = ModelFixture.Prepare("small");
         WriteScenario(fixture.Path);
+        WriteEmptyTestResults(fixture.Path);
 
-        var loose = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
-        var (looseOutcome, _) = OutcomeOf(loose.Stdout, "use-case-unverified");
+        var plain = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
+        var (plainOutcome, _) = OutcomeOf(plain.Stdout, "use-case-unverified");
 
-        Assert.True(loose.Status == 0, loose.Output);
-        Assert.Equal("reported", looseOutcome);
+        Assert.Equal(1, plain.Status);
+        Assert.Equal("blocking", plainOutcome);
 
-        var strict = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json", "--release");
+        var strict = TestCli.Run("check", "--root", fixture.Path, "--format", "json", "--release");
         var (strictOutcome, _) = OutcomeOf(strict.Stdout, "use-case-unverified");
 
         Assert.Equal(1, strict.Status);
         Assert.Equal("blocking", strictOutcome);
     }
 
-    /// <summary>Each JSON finding carries the severity name of its level: error for G, warning for S and note for A.</summary>
+    /// <summary>Missing test results block when no test run was read at all.</summary>
+    /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
+    [Fact]
+    public void MissingTestResultsBlocks()
+    {
+        using var fixture = ModelFixture.Prepare("small");
+        WriteScenario(fixture.Path);
+
+        var plain = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
+        var (plainOutcome, _) = OutcomeOf(plain.Stdout, "test-results-missing");
+
+        Assert.Equal(1, plain.Status);
+        Assert.Equal("blocking", plainOutcome);
+    }
+
+    /// <summary>Each JSON finding carries its level and its decided outcome.</summary>
     /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
     [Fact]
     public void JsonFindingsCarryLevelAndOutcome()
     {
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal("blocking", OutcomeOf(result.Stdout, "paging-undeclared").Outcome);
         Assert.Equal("G", LevelOf(result.Stdout, "paging-undeclared"));
 
-        using var advisoryFixture = ModelFixture.Prepare("small");
-        WriteScenario(advisoryFixture.Path);
-        var advisory = TestCli.Run("model", "check", "--root", advisoryFixture.Path, "--format", "json");
+        using var proofFixture = ModelFixture.Prepare("small");
+        WriteScenario(proofFixture.Path);
+        WriteEmptyTestResults(proofFixture.Path);
+        var proof = TestCli.Run("check", "--root", proofFixture.Path, "--format", "json");
 
-        Assert.Equal("reported", OutcomeOf(advisory.Stdout, "use-case-unverified").Outcome);
-        Assert.Equal("A", LevelOf(advisory.Stdout, "use-case-unverified"));
+        Assert.Equal("blocking", OutcomeOf(proof.Stdout, "use-case-unverified").Outcome);
+        Assert.Equal("S", LevelOf(proof.Stdout, "use-case-unverified"));
 
         using var readerFixture = ModelFixture.Prepare("small", "use-case-unimplemented");
-        var reader = TestCli.Run("model", "check", "--root", readerFixture.Path, "--format", "json");
+        RemoveListLoansEndpoint(readerFixture.Path);
+        var reader = TestCli.Run("check", "--root", readerFixture.Path, "--format", "json");
 
         Assert.Equal("blocking", OutcomeOf(reader.Stdout, "use-case-unimplemented").Outcome);
         Assert.Equal("S", LevelOf(reader.Stdout, "use-case-unimplemented"));
@@ -99,7 +117,7 @@ public sealed class DecideTests
     /// <summary>Reads one finding's level from the check JSON.</summary>
     /// <param name="stdout">The check command JSON output.</param>
     /// <param name="code">The finding code to read.</param>
-    /// <returns>The finding level: G, S or A.</returns>
+    /// <returns>The finding level: G, S or R.</returns>
     static string? LevelOf(string stdout, string code)
     {
         using var document = JsonDocument.Parse(stdout);
@@ -115,15 +133,41 @@ public sealed class DecideTests
         throw new InvalidOperationException($"No finding carries '{code}'.");
     }
 
+    /// <summary>Deletes the generated List Loans endpoint, so the overlay's handler deletion leaves the use case with no code behind it: a generated endpoint counts as code on its own.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void RemoveListLoansEndpoint(string root)
+    {
+        File.Delete(Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansEndpoint.generated.cs"));
+    }
+
+    /// <summary>Writes a test-results file holding no tests, so a run exists and no use case is verified by it.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void WriteEmptyTestResults(string root)
+    {
+        var folder = Path.Combine(root, "TestResults");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "results.trx"),
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            + "<TestRun name=\"decide-fixture\" xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\">\n"
+            + "  <Results>\n"
+            + "  </Results>\n"
+            + "  <ResultSummary outcome=\"Completed\">\n"
+            + "    <Counters total=\"0\" executed=\"0\" passed=\"0\" failed=\"0\" />\n"
+            + "  </ResultSummary>\n"
+            + "</TestRun>\n");
+    }
+
     /// <summary>Appends a scenario entry to borrow-copy with no proving test.</summary>
     /// <param name="root">The fixture consumer root folder.</param>
     static void WriteScenario(string root)
     {
         var page = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
         var record = JsonNode.Parse(YamlText.Parse(File.ReadAllText(page)).ToJson())!.AsObject();
-        record["records"]!.AsArray().Add(JsonNode.Parse("""
+        var scenarios = record["scenarios"] as JsonArray ?? new JsonArray();
+        record["scenarios"] = scenarios;
+        scenarios.Add(JsonNode.Parse("""
             {
-              "type": "scenario",
               "id": "scenario/borrow-copy.borrowing-an-available-copy-succeeds",
               "title": "Borrowing an available copy succeeds",
               "given": "A copy sits available on its shelf.",

@@ -435,12 +435,43 @@ static class RenameCommand
             // A route mark and a module mark are frontend constants, and a
             // browser test names its proof in a proves(...) call or a raw
             // annotation: a screen or scenario rename rewrites all three.
+            // The implements mark holds one identifier or an array of them,
+            // on one line or across lines, so both forms are rewritten.
             text = ReplacePattern(text, $"\\bimplements\\s*:\\s*(?<quote>[\"']){escaped}\\k<quote>", oldId, newId, ref count);
+            text = ReplaceImplementsArrayMarks(text, oldId, newId, ref count);
             text = ReplacePattern(text, $"\\bproves\\s*\\(\\s*(?<quote>[\"']){escaped}\\k<quote>", oldId, newId, ref count);
             text = ReplacePattern(text, $"\\bdescription\\s*:\\s*(?<quote>[\"']){escaped}\\k<quote>", oldId, newId, ref count);
         }
 
         return text;
+    }
+
+    /// <summary>Rewrites the identifier inside each quoted element of an array <c>implements</c> mark, counting the rewrites.</summary>
+    /// <param name="text">The code file text to rewrite.</param>
+    /// <param name="oldId">The identifier to replace inside array marks.</param>
+    /// <param name="newId">The identifier that replaces the old one inside array marks.</param>
+    /// <param name="count">The running rewrite count, increased by the number of array elements rewritten.</param>
+    /// <returns>The text with the identifier rewritten inside array marks only.</returns>
+    static string ReplaceImplementsArrayMarks(string text, string oldId, string newId, ref int count)
+    {
+        var escaped = System.Text.RegularExpressions.Regex.Escape(oldId);
+        var quoted = new System.Text.RegularExpressions.Regex($"(?<quote>[\"']){escaped}\\k<quote>");
+        var array = new System.Text.RegularExpressions.Regex(@"\bimplements\s*:\s*\[[^\]]*\]");
+
+        var total = 0;
+        var rewritten = array.Replace(text, match =>
+        {
+            var found = 0;
+            var segment = quoted.Replace(match.Value, quotedMatch =>
+            {
+                found++;
+                return quotedMatch.Value.Replace(oldId, newId, StringComparison.Ordinal);
+            });
+            total += found;
+            return segment;
+        });
+        count += total;
+        return rewritten;
     }
 
     /// <summary>Rewrites the identifier inside each match of the pattern, counting the rewrites.</summary>
@@ -536,7 +567,7 @@ static class RenameCommand
                 ? Path.Combine(config.BehaviorDocs, "modules", newHome!, "aggregates")
                 : Path.GetDirectoryName(oldFolder)!;
 
-            return MoveFolder(oldFolder, Path.Combine(aggregates, newName), oldFile, renameFile: false);
+            return MoveFolder(oldFolder, Path.Combine(aggregates, Naming.PluralKebab(newName)), oldFile, renameFile: false);
         }
 
         string? container;
@@ -707,19 +738,20 @@ static class RenameCommand
 
     /// <summary>
     ///     The record types that take their identifier home from each parent type, from the identifier table: a result
-    ///     and a scenario take the use-case name, an event takes the aggregate name, a rule takes its module,
-    ///     aggregate or product name, a module-homed record takes the module name, a requirement takes the feature
-    ///     name, and a screen takes the entry-point name.
+    ///     and a scenario take the use-case name, a step takes the flow name, an event takes the aggregate name,
+    ///     a rule takes its module, aggregate or product name, a module-homed record takes the module name,
+    ///     a requirement takes the feature name, and a screen takes the entry-point name.
     /// </summary>
     static readonly Dictionary<string, HashSet<string>> ChildrenByParent =
         new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
         {
             [RecordTypes.UseCase] = new HashSet<string>(StringComparer.Ordinal) { RecordTypes.Result, RecordTypes.Scenario },
-            [RecordTypes.Aggregate] = new HashSet<string>(StringComparer.Ordinal) { RecordTypes.Event, RecordTypes.Rule },
+            [RecordTypes.Flow] = new HashSet<string>(StringComparer.Ordinal) { RecordTypes.Step },
+            [RecordTypes.Aggregate] = new HashSet<string>(StringComparer.Ordinal) { RecordTypes.DomainEvent, RecordTypes.Rule },
             [RecordTypes.Module] = new HashSet<string>(StringComparer.Ordinal)
             {
                 RecordTypes.UseCase, RecordTypes.Aggregate, RecordTypes.Reaction, RecordTypes.Job,
-                RecordTypes.Notification, RecordTypes.Setting, RecordTypes.Rule,
+                RecordTypes.Notification, RecordTypes.Setting, RecordTypes.Rule, RecordTypes.ReadModel,
             },
             [RecordTypes.Feature] = new HashSet<string>(StringComparer.Ordinal) { RecordTypes.Requirement },
             [RecordTypes.EntryPoint] = new HashSet<string>(StringComparer.Ordinal) { RecordTypes.Screen },

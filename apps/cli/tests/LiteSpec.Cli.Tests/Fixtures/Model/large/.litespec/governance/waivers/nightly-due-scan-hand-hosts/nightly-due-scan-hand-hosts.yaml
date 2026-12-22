@@ -1,0 +1,17 @@
+type: waiver
+id: waiver/nightly-due-scan-hand-hosts
+title: Nightly due scan hand-written hosts
+kind: gap
+waives:
+- sync-suppressed
+appliesTo:
+- job/lending.nightly-due-scan
+- reaction/lending.send-due-notice-on-loan-borrowed
+paths:
+- apps/api/src/Modules/Library.Lending/Application/Jobs/NightlyDueScan/NightlyDueScanJob.cs
+- apps/api/src/Modules/Library.Lending/Application/Reactions/OnLoanBorrowed/SendDueNoticeOnLoanBorrowedEventHandler.cs
+reason: The hand-written job host and reaction event handler carry the notification sends effects for the due notice, which the generated job skeleton does not render and for which sync renders no reaction handler file.
+exitWhen: Sync renders the sends effect into the generated job and reaction handler files, and the hand-written hosts are removed.
+expiresOn: 2027-01-10
+closedBy:
+- job/lending.nightly-due-scan

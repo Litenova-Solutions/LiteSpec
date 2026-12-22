@@ -1,0 +1,20 @@
+type: waiver
+id: waiver/starter-test-results-pending
+title: Starter Test Results Pending
+summary: A freshly initialized starter holds no recorded test results yet.
+kind: gap
+waives:
+- test-results-missing
+appliesTo:
+- use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in
+paths:
+- .litespec/project.yaml
+reason: A freshly initialized starter has executed no test run, so no test results stand recorded for its use cases.
+exitWhen: The gap closes when the project runs its tests and records the results the checks read.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in

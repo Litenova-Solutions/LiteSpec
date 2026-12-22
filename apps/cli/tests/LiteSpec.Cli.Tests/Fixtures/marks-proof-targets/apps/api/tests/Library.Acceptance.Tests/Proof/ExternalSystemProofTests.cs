@@ -6,6 +6,6 @@ public sealed class ExternalSystemProofTests
     [Fact]
     public void Sends_texts()
     {
-        Assert.True(true);
+        Assert.NotNull(GetType().Name);
     }
 }

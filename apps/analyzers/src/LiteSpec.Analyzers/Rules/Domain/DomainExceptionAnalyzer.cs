@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -8,14 +9,37 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed DomainException subclasses.</summary>
-/// <follows>litespec/backend/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
+/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed top-level DomainException subclasses carrying a Code property in a flat Domain/{Aggregate}/Exceptions/ folder. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
+/// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
+/// <follows>litespec/core/rulebooks#check-shape-at-compile-time-and-dates-at-startup</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainExceptionAnalyzer : LayerAnalyzer
 {
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.LS1005, Descriptors.LS1006);
+
+    /// <summary>Folder names that never name an aggregate.</summary>
+    private static readonly HashSet<string> NotAggregateFolders = new(StringComparer.Ordinal)
+    {
+        "Domain",
+        "Application",
+        "Infrastructure",
+        "WebApi",
+        "Contracts",
+        "Composition",
+        "Notifications",
+        "ExternalSystems",
+        "ReadModels",
+        "Events",
+        "Exceptions",
+        "Persistence",
+        "Modules",
+        "Rulebooks",
+        "Services",
+        "Entities",
+        "Values",
+    };
 
     /// <summary>Returns true when this analyzer applies to the layer; otherwise false.</summary>
     /// <param name="layer">The architecture layer the file belongs to.</param>
@@ -65,10 +89,93 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!type.IsSealed || !type.Name.EndsWith("Exception", StringComparison.Ordinal))
+        var isKernel = IsKernelAssembly(context.Compilation.AssemblyName);
+        if (!type.IsSealed || !HasCodeProperty(type) || !IsDeclaredInFlatExceptionsFolder(type, isKernel))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1006, type.Locations[0], type.Name));
         }
+    }
+
+    /// <summary>Returns true when the assembly holds shared Kernel contracts rather than a module.</summary>
+    /// <param name="assemblyName">The compilation assembly name, or null when unnamed.</param>
+    /// <returns>True for a Kernel assembly; otherwise false.</returns>
+    private static bool IsKernelAssembly(string? assemblyName) =>
+        assemblyName is not null
+        && (assemblyName.EndsWith(".Kernel", StringComparison.Ordinal)
+            || string.Equals(assemblyName, "Kernel", StringComparison.Ordinal));
+
+    /// <summary>Returns true when the type is top-level and every source part sits directly in a flat Domain/{Aggregate}/Exceptions/ folder (or Domain/Exceptions/ in a Kernel project); otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="isKernel">Whether the compilation belongs to a shared Kernel assembly.</param>
+    /// <returns>True when no part is nested or outside the flat Exceptions folder.</returns>
+    private static bool IsDeclaredInFlatExceptionsFolder(INamedTypeSymbol type, bool isKernel)
+    {
+        if (type.ContainingType is not null)
+        {
+            return false;
+        }
+
+        var sawSourceFile = false;
+        foreach (var location in type.Locations)
+        {
+            if (!location.IsInSource || location.SourceTree is null)
+            {
+                continue;
+            }
+
+            sawSourceFile = true;
+            if (!IsFlatExceptionsFile(location.SourceTree.FilePath, isKernel))
+            {
+                return false;
+            }
+        }
+
+        return sawSourceFile;
+    }
+
+    /// <summary>Returns true when the path ends Domain/{Aggregate}/Exceptions/{File}.cs (or Domain/Exceptions/{File}.cs in a Kernel project) with no folder between Exceptions and the file; otherwise false.</summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <param name="isKernel">Whether the compilation belongs to a shared Kernel assembly.</param>
+    /// <returns>True for a file directly in a flat Exceptions folder.</returns>
+    private static bool IsFlatExceptionsFile(string? filePath, bool isKernel)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        var segments = new List<string>();
+        foreach (var segment in filePath!.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Length > 0)
+            {
+                segments.Add(segment);
+            }
+        }
+
+        if (isKernel
+            && segments.Count >= 3
+            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.Ordinal)
+            && segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal)
+            && segments[segments.Count - 3].Equals("Domain", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (segments.Count < 4)
+        {
+            return false;
+        }
+
+        if (!segments[segments.Count - 1].EndsWith(".cs", StringComparison.Ordinal)
+            || !segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal)
+            || !segments[segments.Count - 4].Equals("Domain", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var aggregate = segments[segments.Count - 3];
+        return aggregate.Length > 0 && !NotAggregateFolders.Contains(aggregate);
     }
 
     /// <summary>Analyzes the throw.</summary>
@@ -85,6 +192,13 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         INamedTypeSymbol? unreachableExceptionType)
     {
         if (!scope.AppliesTo(context.Operation.Syntax?.SyntaxTree))
+        {
+            return;
+        }
+
+        // A set that fails validation is a startup configuration failure, not a business
+        // violation, so LS1005 does not apply inside a rulebook model.
+        if (Rulebooks.IsModelFile(context.Operation.Syntax?.SyntaxTree.FilePath))
         {
             return;
         }
@@ -168,6 +282,73 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1005, thrown.Syntax.GetLocation(), thrownType.Name));
+    }
+
+    /// <summary>Returns true when the type declares a string Code property below its DomainException base; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when a Code property sits on the type or an intermediate base below DomainException.</returns>
+    private static bool HasCodeProperty(INamedTypeSymbol type)
+    {
+        INamedTypeSymbol? domainExceptionBase = null;
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.Name == "DomainException")
+            {
+                domainExceptionBase = current;
+                break;
+            }
+        }
+
+        // A compilation whose DomainException base declares no Code, or declares a concrete
+        // non-virtual Code initialized through the base constructor, needs no subclass redeclaration.
+        if (domainExceptionBase is null || !DeclaresOverridableCode(domainExceptionBase))
+        {
+            return true;
+        }
+
+        for (var current = type; current is not null && !SymbolEqualityComparer.Default.Equals(current, domainExceptionBase); current = current.BaseType)
+        {
+            if (DeclaresCode(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the base type declares an abstract or virtual string Code property that subclasses must override; otherwise false.</summary>
+    /// <param name="type">The DomainException base type under inspection.</param>
+    /// <returns>True when Code is abstract or virtual; otherwise false.</returns>
+    private static bool DeclaresOverridableCode(INamedTypeSymbol type)
+    {
+        foreach (var member in type.GetMembers("Code"))
+        {
+            if (member is IPropertySymbol property
+                && property.Type.SpecialType == SpecialType.System_String
+                && (property.IsAbstract || property.IsVirtual))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type itself declares a string Code property; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type declares Code; otherwise false.</returns>
+    private static bool DeclaresCode(INamedTypeSymbol type)
+    {
+        foreach (var member in type.GetMembers("Code"))
+        {
+            if (member is IPropertySymbol property && property.Type.SpecialType == SpecialType.System_String)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the start has domain exception ancestor; otherwise false.</summary>

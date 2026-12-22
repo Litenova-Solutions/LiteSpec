@@ -1,0 +1,20 @@
+type: screen
+id: screen/todo-web.todo-list
+title: Todo List
+summary: Main todo list screen exercising generated TypeScript screen contracts and scenario harness.
+route: /todos
+states:
+- name: loading
+  meaning: Fetching todo items.
+- name: empty
+  meaning: No todo items exist yet.
+- name: ready
+  meaning: Showing todo items.
+- name: error
+  meaning: Request failed.
+uses:
+- use-case/tasks.create-todo-list
+- use-case/tasks.add-todo-item
+- use-case/tasks.complete-todo-item
+- use-case/tasks.list-todo-items
+- use-case/tasks.read-public-todo-summary

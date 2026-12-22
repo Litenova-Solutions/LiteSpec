@@ -1,0 +1,9 @@
+type: rule
+id: rule/reminder-schedule.not-found
+title: Reminder Schedule Not Found
+kind: precondition
+statement: A reminder schedule is loaded only when a reminder schedule carries its identifier.
+governs:
+- aggregate/reminders.reminder-schedule
+refusal: refusal/reminders.reminder-schedule-not-found
+basedOn: []

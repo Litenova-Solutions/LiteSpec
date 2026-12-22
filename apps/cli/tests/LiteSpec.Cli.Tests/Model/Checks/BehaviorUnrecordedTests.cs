@@ -1,3 +1,4 @@
+using System.Globalization;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Screens;
@@ -142,17 +143,17 @@ public sealed class BehaviorUnrecordedTests
         Assert.Contains("mark-missing", codes);
     }
 
-    /// <summary>Event With A Record Passes.</summary>
+    /// <summary>Domain Event With A Record Passes.</summary>
     /// <proves>litespec/core/layers#implement-only-declared-behavior</proves>
     [Fact]
-    public void EventWithARecordPasses()
+    public void DomainEventWithARecordPasses()
     {
         using var temp = TestCli.Temp("checks");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            TestModel.Record("event", "event/ghost.raised", Path.Combine(temp.Path, "ghost.yaml"), """{"meaning": "A ghost was raised.", "carries": []}"""));
+            TestModel.Record("domain-event", "domain-event/ghost.raised", Path.Combine(temp.Path, "ghost.yaml"), """{"meaning": "A ghost was raised.", "fields": []}"""));
         model.Code.Events.Add(new CodeDomainEvent(
-            "GhostRaisedEvent", Path.Combine(temp.Path, "GhostRaisedEvent.cs"), 3, "event/ghost.raised"));
+            "GhostRaisedEvent", Path.Combine(temp.Path, "GhostRaisedEvent.cs"), 3, "domain-event/ghost.raised"));
 
         Assert.DoesNotContain("behavior-unrecorded", TestModel.Codes(model));
     }
@@ -182,7 +183,7 @@ public sealed class BehaviorUnrecordedTests
                 "rule",
                 "rule/loan.due-date-required",
                 Path.Combine(temp.Path, "loan.md"),
-                """{"kind": "invariant", "statement": "A loan has a due date.", "refusal": "lending.due-date-required"}"""));
+                """{"kind": "invariant", "statement": "A loan has a due date.", "refusal": "refusal/lending.due-date-required"}"""));
         model.Code.Literals.Add(new CodeLiteral(
             "lending.due-date-required", Path.Combine(temp.Path, "Loan.cs"), 8, "Loan"));
 
@@ -201,7 +202,7 @@ public sealed class BehaviorUnrecordedTests
                 "result",
                 "result/ghost.refused",
                 Path.Combine(temp.Path, "ghost.md"),
-                """{"outcome": "refusal", "code": "lending.ghost-refusal", "meaning": "The ghost refused."}"""));
+                """{"outcome": "refusal", "refusal": "refusal/lending.ghost-refusal", "meaning": "The ghost refused."}"""));
         model.Code.Literals.Add(new CodeLiteral(
             "lending.ghost-refusal", Path.Combine(temp.Path, "GhostHandler.cs"), 8, "GhostHandler"));
 
@@ -284,15 +285,20 @@ public sealed class BehaviorUnrecordedTests
 
         Assert.DoesNotContain("behavior-unrecorded", TestModel.Codes(model));
     }
-    /// <summary>Departure Holds The Findings On The Paths It Names.</summary>
+
+    /// <summary>An expiry date fourteen days from today, inside the thirty-day gap span.</summary>
+    /// <returns>The live expiry date in year-month-day form.</returns>
+    private static string LiveExpiry() => DateTime.UtcNow.Date.AddDays(14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Waiver Holds The Findings On The Paths It Names.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void DepartureHoldsTheFindingsOnThePathsItNames()
+    public void WaiverHoldsTheFindingsOnThePathsItNames()
     {
         using var temp = TestCli.Temp("checks");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            TestModel.Record("departure", "departure/ghost-route", Path.Combine(temp.Path, "ghost-route.yaml"), """{"covers": ["mark-missing"], "paths": ["src/GhostReaction.cs"], "reason": "Infrastructure.", "exit": "The gap closes.", "expiresOn": "2999-01-01"}"""));
+            TestModel.Record("waiver", "waiver/ghost-route", Path.Combine(temp.Path, "ghost-route.yaml"), $$"""{"kind": "gap", "waives": ["mark-missing"], "paths": ["src/GhostReaction.cs"], "reason": "Infrastructure.", "closedBy": ["waiver/ghost-route"], "exitWhen": "The gap closes.", "expiresOn": "{{LiveExpiry()}}"}"""));
         model.Code.Elements.Add(new MarkedElement(
             CodeKind.EventHandler, "GhostReaction", null,
             Path.Combine(temp.Path, "src", "GhostReaction.cs"), 3, [], InTests: false));
@@ -303,15 +309,15 @@ public sealed class BehaviorUnrecordedTests
         Assert.Contains(known, finding => finding.Code == "mark-missing");
     }
 
-    /// <summary>Departure Past Its Expires On Holds Nothing.</summary>
+    /// <summary>Waiver Past Its Expires On Holds Nothing.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void DeparturePastItsExpiresOnHoldsNothing()
+    public void WaiverPastItsExpiresOnHoldsNothing()
     {
         using var temp = TestCli.Temp("checks");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            TestModel.Record("departure", "departure/ghost-route", Path.Combine(temp.Path, "ghost-route.yaml"), """{"covers": ["mark-missing"], "paths": ["src/GhostReaction.cs"], "reason": "Infrastructure.", "exit": "The gap closes.", "expiresOn": "2000-01-01"}"""));
+            TestModel.Record("waiver", "waiver/ghost-route", Path.Combine(temp.Path, "ghost-route.yaml"), """{"kind": "gap", "waives": ["mark-missing"], "paths": ["src/GhostReaction.cs"], "reason": "Infrastructure.", "closedBy": ["waiver/ghost-route"], "exitWhen": "The gap closes.", "expiresOn": "2000-01-01"}"""));
         model.Code.Elements.Add(new MarkedElement(
             CodeKind.EventHandler, "GhostReaction", null,
             Path.Combine(temp.Path, "src", "GhostReaction.cs"), 3, [], InTests: false));

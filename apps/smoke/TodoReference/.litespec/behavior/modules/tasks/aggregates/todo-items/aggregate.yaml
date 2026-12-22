@@ -1,0 +1,38 @@
+type: aggregate
+id: aggregate/tasks.todo-item
+title: Todo Item
+summary: A prioritized task belonging to a todo list with an explicit completion transition.
+states:
+- name: Open
+  meaning: The todo item is awaiting completion.
+- name: Completed
+  meaning: The todo item is completed and carries its completion timestamp.
+transitions:
+- from: "-"
+  to: Open
+  movedBy: use-case/tasks.add-todo-item
+- from: Open
+  to: Completed
+  movedBy: use-case/tasks.complete-todo-item
+data:
+- name: todoListId
+  meaning: The parent todo list identifier.
+  classification: internal
+- name: title
+  meaning: The task title.
+  classification: internal
+- name: priority
+  meaning: The numeric priority from 1 to 5.
+  classification: internal
+- name: tags
+  meaning: Optional tags attached to the task.
+  classification: internal
+- name: assignedMemberId
+  meaning: Optional assigned member identifier.
+  classification: internal
+- name: completedAt
+  meaning: The UTC timestamp persisted when the item enters Completed state.
+  classification: internal
+- name: state
+  meaning: The lifecycle state of the todo item.
+  classification: internal

@@ -11,12 +11,12 @@ namespace LiteSpec.Analyzers.Generation;
 /// <summary>
 /// The record facts the generator reads from the project file and the record files: the declared
 /// mark style, the event identifiers, each rule's refusal code, each permission with its scope,
-/// group and risks, each role with its scope and allowed permissions, and each use case's
+/// group and risks, each role with its scope and granted permissions, and each use case's
 /// access grant.
 /// </summary>
-/// <follows>litespec/backend/dotnet/stack#generate-runtime-values-from-the-records</follows>
-/// <follows>litespec/backend/dotnet/stack#generate-the-registry-permissions-and-roles-from-the-records</follows>
-/// <follows>litespec/core/access#scope-every-role</follows>
+/// <follows>litespec/packs/dotnet/stack#generate-runtime-values-from-the-records</follows>
+/// <follows>litespec/packs/dotnet/stack#generate-the-registry-permissions-and-roles-from-the-records</follows>
+/// <follows>litespec/core/access#scope-every-role-to-its-one-reach</follows>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal sealed class RecordModel : IEquatable<RecordModel>
 {
@@ -28,7 +28,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         ImmutableArray<RuleCode>.Empty,
         ImmutableArray<PermissionFacts>.Empty,
         ImmutableArray<RoleFacts>.Empty,
-        ImmutableArray<UseCaseGrant>.Empty);
+        ImmutableArray<UseCaseGrant>.Empty,
+        ImmutableArray<UseCaseOperationFacts>.Empty,
+        ImmutableArray<DomainEventTranslationFacts>.Empty);
 
     /// <summary>Initializes a new instance of the <see cref="RecordModel"/> class.Creates a record model.</summary>
     /// <param name="valid">Whether a project file was found and parsed.</param>
@@ -36,8 +38,10 @@ internal sealed class RecordModel : IEquatable<RecordModel>
     /// <param name="eventIds">The event identifiers, sorted.</param>
     /// <param name="ruleCodes">Each rule with a refusal code, sorted by rule.</param>
     /// <param name="permissions">Each permission with its scope, group and risks, sorted by id.</param>
-    /// <param name="roles">Each role with its scope and allowed permissions, sorted by id.</param>
+    /// <param name="roles">Each role with its scope and granted permissions, sorted by id.</param>
     /// <param name="grants">Each use case with an access grant, sorted by use case.</param>
+    /// <param name="operations">Each use-case operation with its kind, permissions, refusals, and invalidations, sorted by operation name.</param>
+    /// <param name="domainEventTranslations">Each domain event with its translated module and integration events, sorted by domain event id.</param>
     public RecordModel(
         bool valid,
         MarkStyle style,
@@ -45,7 +49,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         ImmutableArray<RuleCode> ruleCodes,
         ImmutableArray<PermissionFacts> permissions,
         ImmutableArray<RoleFacts> roles,
-        ImmutableArray<UseCaseGrant> grants)
+        ImmutableArray<UseCaseGrant> grants,
+        ImmutableArray<UseCaseOperationFacts> operations,
+        ImmutableArray<DomainEventTranslationFacts> domainEventTranslations)
     {
         Valid = valid;
         Style = style;
@@ -54,6 +60,8 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         Permissions = permissions;
         Roles = roles;
         Grants = grants;
+        Operations = operations;
+        DomainEventTranslations = domainEventTranslations;
     }
 
     /// <summary>Gets a value indicating whether whether a project file was found and parsed.</summary>
@@ -71,11 +79,17 @@ internal sealed class RecordModel : IEquatable<RecordModel>
     /// <summary>Gets each permission with its scope, group and risks, sorted by id.</summary>
     public ImmutableArray<PermissionFacts> Permissions { get; }
 
-    /// <summary>Gets each role with its scope and allowed permissions, sorted by id.</summary>
+    /// <summary>Gets each role with its scope and granted permissions, sorted by id.</summary>
     public ImmutableArray<RoleFacts> Roles { get; }
 
     /// <summary>Gets each use case with an access grant, sorted by use case.</summary>
     public ImmutableArray<UseCaseGrant> Grants { get; }
+
+    /// <summary>Gets each use-case operation with its kind, permissions, refusals, and invalidations, sorted by operation name.</summary>
+    public ImmutableArray<UseCaseOperationFacts> Operations { get; }
+
+    /// <summary>Gets each domain event with its translated module and integration events, sorted by domain event id.</summary>
+    public ImmutableArray<DomainEventTranslationFacts> DomainEventTranslations { get; }
 
     /// <summary>
     /// Reads the model from the additional files: the project file beside the consumer root, and
@@ -110,6 +124,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         var roots = paths.DocsRoots;
         var records = new List<IRecordFields>();
         var grants = new Dictionary<string, string>(StringComparer.Ordinal);
+        var refusalCatalog = new Dictionary<string, OperationRefusalFacts>(StringComparer.Ordinal);
+        var rawUseCases = new Dictionary<string, HostRecordReader.RawUseCase>(StringComparer.Ordinal);
+        var translations = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
         foreach (var text in ordered)
         {
@@ -131,6 +148,7 @@ internal sealed class RecordModel : IEquatable<RecordModel>
             }
 
             records.AddRange(RecordFiles.Read(text.Path, content));
+            HostRecordReader.Collect(content, refusalCatalog, rawUseCases, translations);
 
             foreach (var grant in GrantReader.Read(content))
             {
@@ -146,11 +164,13 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         return new RecordModel(
             true,
             paths.Settings.Marks,
-            IdsOf(index, "event"),
+            IdsOf(index, "domain-event"),
             RuleCodesOf(index),
             PermissionsOf(index),
             RolesOf(index),
-            GrantsOf(index, grants));
+            GrantsOf(index, grants),
+            HostRecordReader.BuildOperations(rawUseCases, refusalCatalog),
+            HostRecordReader.BuildTranslations(translations));
     }
 
     /// <inheritdoc />
@@ -162,7 +182,9 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         && RuleCodes.SequenceEqual(other.RuleCodes)
         && Permissions.SequenceEqual(other.Permissions)
         && Roles.SequenceEqual(other.Roles)
-        && Grants.SequenceEqual(other.Grants);
+        && Grants.SequenceEqual(other.Grants)
+        && Operations.SequenceEqual(other.Operations)
+        && DomainEventTranslations.SequenceEqual(other.DomainEventTranslations);
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is RecordModel other && Equals(other);
@@ -199,6 +221,16 @@ internal sealed class RecordModel : IEquatable<RecordModel>
             foreach (var grant in Grants)
             {
                 hash = hash * 31 + grant.GetHashCode();
+            }
+
+            foreach (var operation in Operations)
+            {
+                hash = hash * 31 + operation.GetHashCode();
+            }
+
+            foreach (var translation in DomainEventTranslations)
+            {
+                hash = hash * 31 + translation.GetHashCode();
             }
 
             return hash;
@@ -278,7 +310,7 @@ internal sealed class RecordModel : IEquatable<RecordModel>
                 continue;
             }
 
-            var code = RefusalCode.Of(record, index.ById);
+            var code = RefusalCode.Of(record);
 
             if (code is null)
             {
@@ -293,11 +325,11 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         return ImmutableArray.CreateRange(codes);
     }
 
-    /// <summary>Returns the permissions of the index, each with the one reach its allowing roles share.</summary>
+    /// <summary>Returns the permissions of the index, each with the one reach the roles its grantedTo names share.</summary>
     /// <remarks>
-    ///     A role holds the scope of its grant, so a permission takes its reach from the roles that allow it. When those
-    ///     roles grant it at one scope, the permission carries that scope; when they grant it at several, or no role allows
-    ///     it, the permission carries an empty scope, because the reach comes from the role the caller holds.
+    ///     A role holds the scope of its grant, so a permission takes its reach from the roles its grantedTo names. When
+    ///     those roles grant it at one scope, the permission carries that scope; when they grant it at several, or no role
+    ///     grants it, the permission carries an empty scope, because the reach comes from the role the caller holds.
     /// </remarks>
     /// <param name="index">The record index that resolves identifiers to records.</param>
     /// <returns>The permissions of the index.</returns>
@@ -318,7 +350,8 @@ internal sealed class RecordModel : IEquatable<RecordModel>
                 record.Id,
                 reaches.TryGetValue(record.Id, out var reach) && reach.Count == 1 ? reach.First() : string.Empty,
                 record.Field("group"),
-                ImmutableArray.CreateRange(record.Ids("risk"))));
+                ImmutableArray.CreateRange(record.Ids("risk")),
+                ImmutableArray.CreateRange(record.Ids("grantedTo"))));
         }
 
         found.Sort(static (left, right) => string.Compare(left.Id, right.Id, StringComparison.Ordinal));
@@ -326,46 +359,92 @@ internal sealed class RecordModel : IEquatable<RecordModel>
         return ImmutableArray.CreateRange(found);
     }
 
-    /// <summary>Collects the distinct scopes of the roles that allow each permission.</summary>
+    /// <summary>Collects the distinct scopes of the roles each permission names in grantedTo.</summary>
     /// <param name="index">The record index that resolves identifiers to records.</param>
     /// <returns>The distinct role scopes by permission identifier.</returns>
     private static Dictionary<string, HashSet<string>> ReachesByPermission(RecordIndex index)
     {
-        var reaches = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var scopes = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
         foreach (var role in index.ByType("role"))
         {
-            if (role.Field("scope") is not { Length: > 0 } scope)
+            if (role.Id.Length == 0 || role.Field("scope") is not { Length: > 0 } scope)
             {
                 continue;
             }
 
-            foreach (var permission in role.Ids("allows"))
+            if (!scopes.TryGetValue(role.Id, out var held))
             {
-                if (!reaches.TryGetValue(permission, out var scopes))
-                {
-                    scopes = new HashSet<string>(StringComparer.Ordinal);
-                    reaches[permission] = scopes;
-                }
+                held = new HashSet<string>(StringComparer.Ordinal);
+                scopes[role.Id] = held;
+            }
 
-                scopes.Add(scope);
+            held.Add(scope);
+        }
+
+        var reaches = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        foreach (var permission in index.ByType("permission"))
+        {
+            if (permission.Id.Length == 0)
+            {
+                continue;
+            }
+
+            if (!reaches.TryGetValue(permission.Id, out var granted))
+            {
+                granted = new HashSet<string>(StringComparer.Ordinal);
+                reaches[permission.Id] = granted;
+            }
+
+            foreach (var role in permission.Ids("grantedTo"))
+            {
+                if (scopes.TryGetValue(role, out var held))
+                {
+                    foreach (var scope in held)
+                    {
+                        granted.Add(scope);
+                    }
+                }
             }
         }
 
         return reaches;
     }
 
-    /// <summary>Returns the roles of the index.</summary>
+    /// <summary>Returns the roles of the index, each with the permissions naming it in grantedTo, in permission record order.</summary>
     /// <param name="index">The record index that resolves identifiers to records.</param>
     /// <returns>The roles of the index.</returns>
     private static ImmutableArray<RoleFacts> RolesOf(RecordIndex index)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var granted = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+        foreach (var permission in index.ByType("permission"))
+        {
+            if (permission.Id.Length == 0 || !seen.Add(permission.Id))
+            {
+                continue;
+            }
+
+            foreach (var role in permission.Ids("grantedTo"))
+            {
+                if (!granted.TryGetValue(role, out var held))
+                {
+                    held = new List<string>();
+                    granted[role] = held;
+                }
+
+                held.Add(permission.Id);
+            }
+        }
+
+        var seenRoles = new HashSet<string>(StringComparer.Ordinal);
         var found = new List<RoleFacts>();
 
         foreach (var record in index.ByType("role"))
         {
-            if (record.Id.Length == 0 || !seen.Add(record.Id))
+            if (record.Id.Length == 0 || !seenRoles.Add(record.Id))
             {
                 continue;
             }
@@ -373,7 +452,7 @@ internal sealed class RecordModel : IEquatable<RecordModel>
             found.Add(new RoleFacts(
                 record.Id,
                 record.Field("scope") ?? string.Empty,
-                ImmutableArray.CreateRange(record.Ids("allows"))));
+                granted.TryGetValue(record.Id, out var held) ? ImmutableArray.CreateRange(held) : ImmutableArray<string>.Empty));
         }
 
         found.Sort(static (left, right) => string.Compare(left.Id, right.Id, StringComparison.Ordinal));

@@ -1,0 +1,282 @@
+{
+  "ActionBannerStrip.svelte": {
+    "name": "litespec-action-banner-strip",
+    "ownsChrome": false
+  },
+  "ActiveFilterChips.svelte": {
+    "name": "litespec-table-toolbar",
+    "ownsChrome": false
+  },
+  "AppShell.svelte": {
+    "name": "litespec-shell-sidebar",
+    "ownsChrome": true
+  },
+  "AttentionChips.svelte": {
+    "name": "litespec-attention-chips",
+    "ownsChrome": false
+  },
+  "AuthPage.svelte": {
+    "name": "litespec-auth-page",
+    "ownsChrome": false
+  },
+  "BreakdownList.svelte": {
+    "name": "litespec-breakdown-list",
+    "ownsChrome": false
+  },
+  "CalendarView.svelte": {
+    "name": "litespec-calendar-view",
+    "ownsChrome": false
+  },
+  "CapacityMeter.svelte": {
+    "name": "litespec-capacity-meter",
+    "ownsChrome": false
+  },
+  "ChartCard.svelte": {
+    "name": "litespec-chart-card",
+    "ownsChrome": true
+  },
+  "Cluster.svelte": {
+    "name": "litespec-cluster",
+    "ownsChrome": false
+  },
+  "Combobox.svelte": {
+    "name": "litespec-combobox",
+    "ownsChrome": true
+  },
+  "CommandPalette.svelte": {
+    "name": "litespec-command-palette",
+    "ownsChrome": true
+  },
+  "CompanionSheet.svelte": {
+    "name": "litespec-companion-sheet",
+    "ownsChrome": true
+  },
+  "ConditionBuilder.svelte": {
+    "name": "litespec-condition-builder",
+    "ownsChrome": false
+  },
+  "ConfirmDialog.svelte": {
+    "name": "litespec-confirm-dialog",
+    "ownsChrome": true
+  },
+  "DataTable.svelte": {
+    "name": "litespec-data-table",
+    "ownsChrome": true
+  },
+  "DateInput.svelte": {
+    "name": "litespec-date-input",
+    "ownsChrome": true
+  },
+  "DateRangePicker.svelte": {
+    "name": "litespec-date-range-picker",
+    "ownsChrome": true
+  },
+  "DateTimeInput.svelte": {
+    "name": "litespec-date-time-input",
+    "ownsChrome": true
+  },
+  "DetailDrawer.svelte": {
+    "name": "litespec-detail-drawer",
+    "ownsChrome": true
+  },
+  "DetailPage.svelte": {
+    "name": "litespec-detail-page",
+    "ownsChrome": false
+  },
+  "DocumentViewer.svelte": {
+    "name": "litespec-document-viewer",
+    "ownsChrome": false
+  },
+  "EmptyState.svelte": {
+    "name": "litespec-empty-state",
+    "ownsChrome": false
+  },
+  "ErrorSummary.svelte": {
+    "name": "litespec-error-summary",
+    "ownsChrome": true
+  },
+  "FacetPopover.svelte": {
+    "name": "litespec-table-toolbar",
+    "ownsChrome": false
+  },
+  "FactList.svelte": {
+    "name": "litespec-fact-list",
+    "ownsChrome": false
+  },
+  "FileUpload.svelte": {
+    "name": "litespec-file-upload",
+    "ownsChrome": false
+  },
+  "FormFields.svelte": {
+    "name": "litespec-form-fields",
+    "ownsChrome": false
+  },
+  "FormPage.svelte": {
+    "name": "litespec-form-page",
+    "ownsChrome": false
+  },
+  "FunnelChart.svelte": {
+    "name": "litespec-funnel-chart",
+    "ownsChrome": true
+  },
+  "Grid.svelte": {
+    "name": "litespec-grid",
+    "ownsChrome": false
+  },
+  "HomePage.svelte": {
+    "name": "litespec-home-page",
+    "ownsChrome": false
+  },
+  "ImportMapper.svelte": {
+    "name": "litespec-import-mapper",
+    "ownsChrome": false
+  },
+  "LandingPage.svelte": {
+    "name": "litespec-landing-page",
+    "ownsChrome": false
+  },
+  "LineItemsEditor.svelte": {
+    "name": "litespec-line-items-editor",
+    "ownsChrome": false
+  },
+  "ListPage.svelte": {
+    "name": "litespec-list-page",
+    "ownsChrome": false
+  },
+  "MetricStrip.svelte": {
+    "name": "litespec-metric-strip",
+    "ownsChrome": false
+  },
+  "Money.svelte": {
+    "name": "litespec-money",
+    "ownsChrome": false
+  },
+  "MoneyInput.svelte": {
+    "name": "litespec-money-input",
+    "ownsChrome": true
+  },
+  "MultiSelectCombobox.svelte": {
+    "name": "litespec-multi-select-combobox",
+    "ownsChrome": true
+  },
+  "OutcomePage.svelte": {
+    "name": "litespec-outcome-page",
+    "ownsChrome": false
+  },
+  "PageFrame.svelte": {
+    "name": "litespec-page-frame",
+    "ownsChrome": false
+  },
+  "PaginationBar.svelte": {
+    "name": "litespec-table-toolbar",
+    "ownsChrome": false
+  },
+  "PeriodPicker.svelte": {
+    "name": "litespec-period-picker",
+    "ownsChrome": false
+  },
+  "PermissionMatrix.svelte": {
+    "name": "litespec-permission-matrix",
+    "ownsChrome": false
+  },
+  "PublicShell.svelte": {
+    "name": "litespec-public-shell",
+    "ownsChrome": true
+  },
+  "QueueList.svelte": {
+    "name": "litespec-queue-list",
+    "ownsChrome": true
+  },
+  "RangePopover.svelte": {
+    "name": "litespec-table-toolbar",
+    "ownsChrome": false
+  },
+  "ReadinessChecklist.svelte": {
+    "name": "litespec-readiness-checklist",
+    "ownsChrome": false
+  },
+  "ReconciliationMatcher.svelte": {
+    "name": "litespec-reconciliation-matcher",
+    "ownsChrome": false
+  },
+  "ReportPage.svelte": {
+    "name": "litespec-report-page",
+    "ownsChrome": false
+  },
+  "ReportTree.svelte": {
+    "name": "litespec-report-tree",
+    "ownsChrome": false
+  },
+  "ReviewAndConfirm.svelte": {
+    "name": "litespec-review-and-confirm",
+    "ownsChrome": false
+  },
+  "Section.svelte": {
+    "name": "litespec-section",
+    "ownsChrome": false
+  },
+  "SettingsPage.svelte": {
+    "name": "litespec-settings-page",
+    "ownsChrome": false
+  },
+  "ShellTopbar.svelte": {
+    "name": "litespec-shell-topbar",
+    "ownsChrome": true
+  },
+  "Sparkline.svelte": {
+    "name": "litespec-sparkline",
+    "ownsChrome": false
+  },
+  "Split.svelte": {
+    "name": "litespec-split",
+    "ownsChrome": false
+  },
+  "Stack.svelte": {
+    "name": "litespec-stack",
+    "ownsChrome": false
+  },
+  "StatusBadge.svelte": {
+    "name": "litespec-status-badge",
+    "ownsChrome": false
+  },
+  "TableToolbar.svelte": {
+    "name": "litespec-table-toolbar",
+    "ownsChrome": false
+  },
+  "TableViewControls.svelte": {
+    "name": "litespec-table-toolbar",
+    "ownsChrome": false
+  },
+  "TimeInput.svelte": {
+    "name": "litespec-time-input",
+    "ownsChrome": true
+  },
+  "TimeSeriesChart.svelte": {
+    "name": "litespec-time-series-chart",
+    "ownsChrome": true
+  },
+  "Timeline.svelte": {
+    "name": "litespec-timeline",
+    "ownsChrome": false
+  },
+  "UnderlineTabs.svelte": {
+    "name": "litespec-underline-tabs",
+    "ownsChrome": true
+  },
+  "UnsavedChangesGuard.svelte": {
+    "name": "litespec-unsaved-changes-guard",
+    "ownsChrome": true
+  },
+  "WizardPage.svelte": {
+    "name": "litespec-wizard-page",
+    "ownsChrome": false
+  },
+  "WizardStepper.svelte": {
+    "name": "litespec-wizard-stepper",
+    "ownsChrome": false
+  },
+  "WorkbenchPage.svelte": {
+    "name": "litespec-workbench-page",
+    "ownsChrome": false
+  }
+}

@@ -58,6 +58,24 @@ sealed class QualifiedKinds
     /// <summary>Gets the namespace-qualified names of types known to carry <c>IDomainEvent</c>.</summary>
     public HashSet<string> DomainEvents { get; private set; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the namespace-qualified names of types known to carry a validator contract.</summary>
+    public HashSet<string> Validators { get; private set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the namespace-qualified names of types known to be use-case parsers.</summary>
+    public HashSet<string> Parsers { get; private set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the namespace-qualified names of types known to be pipeline definitions.</summary>
+    public HashSet<string> PipelineDefinitions { get; private set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the namespace-qualified names of types known to carry the MCP tool contract.</summary>
+    public HashSet<string> McpTools { get; private set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the namespace-qualified names of types known to be repositories or repository interfaces.</summary>
+    public HashSet<string> Repositories { get; private set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the namespace-qualified names of types known to be aggregate state types.</summary>
+    public HashSet<string> StateTypes { get; private set; } = new(StringComparer.Ordinal);
+
     /// <summary>Closes the collected base names over inheritance.</summary>
     public void Complete()
     {
@@ -75,7 +93,27 @@ sealed class QualifiedKinds
             DotnetNames.SimpleName(parent) == "BackgroundService" || DotnetNames.SimpleName(parent) == "IHostedService"));
         DomainEvents = Fixpoint(Bases, parents => parents.Any(parent =>
             DotnetNames.SimpleName(parent) == "IDomainEvent"));
+        Validators = Fixpoint(Bases, parents => parents.Any(parent =>
+            DotnetNames.SimpleName(parent) is "IValidator" or "IMessageValidator"));
+        Parsers = Fixpoint(Bases, parents => parents.Any(parent =>
+            DotnetNames.SimpleName(parent) is "IParser" or "IMessageParser"));
+        PipelineDefinitions = Fixpoint(Bases, parents => parents.Any(parent =>
+            DotnetNames.SimpleName(parent) is "IAuthorizationDefinition" or "IAuditDefinition"
+                or "IAuditTargetDefinition" or "ITenancyDefinition" or "IIdempotencyDefinition" or "IHoldDefinition"));
+        McpTools = Fixpoint(Bases, parents => parents.Any(parent =>
+            DotnetNames.SimpleName(parent) == "IMcpTool"));
+        Repositories = Fixpoint(Bases, parents => parents.Any(parent => IsRepositoryInterfaceName(DotnetNames.SimpleName(parent))));
+        StateTypes = Fixpoint(Bases, parents => parents.Any(parent =>
+            DotnetNames.SimpleName(parent).EndsWith("State", StringComparison.Ordinal)));
     }
+
+    /// <summary>Whether a simple name is a repository interface name: <c>I</c> followed by a name ending in <c>Repository</c>.</summary>
+    /// <param name="name">The simple name.</param>
+    /// <returns>True for a repository interface name.</returns>
+    private static bool IsRepositoryInterfaceName(string name) =>
+        name.Length > "IRepository".Length
+        && name.StartsWith('I')
+        && name.EndsWith("Repository", StringComparison.Ordinal);
 
     /// <summary>
     ///     The resolved base names of one declaration: each base name resolved to the

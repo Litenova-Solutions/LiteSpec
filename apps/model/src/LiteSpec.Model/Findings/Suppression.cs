@@ -7,25 +7,72 @@ using System.Linq;
 namespace LiteSpec.Model;
 
 /// <summary>
-///     Partitions findings from departures, shared by every check host.
+///     Partitions findings from waivers, shared by every check host. A waiver
+///     holds a finding only under the closed v7.0 discipline: it names one
+///     concrete finding code, it names explicit subject records or exact file
+///     paths, a gap waiver ends within thirty days, and a lasting waiver never
+///     holds a placement, naming, or analyzer finding.
 /// </summary>
 /// <follows>litespec/core/agent#apply-guidance-precedence</follows>
+/// <follows>litespec/core/waivers#record-accepted-gaps-as-waivers</follows>
 public static class Suppression
 {
+    /// <summary>The longest span, in days, a gap waiver may run from its start to its <c>expiresOn</c> date.</summary>
+    private const int MaximumGapDays = 30;
+
     /// <summary>
-    ///     Splits findings into reported and covered. A departure holds the findings it covers on the
-    ///     subjects and paths it names. It covers a finding code it names, and every code the provision
-    ///     or page it names governs through <paramref name="codesOfProvision" />, except the codes the
-    ///     model needs in order to load. A departure without an expiry date holds until it is changed;
-    ///     one with an expiry date holds until that day. A departure naming a use case also covers
-    ///     findings about the scenarios and results it holds. A departure finding is never held.
+    ///     The placement, naming, and analyzer finding codes no lasting waiver
+    ///     holds: a perpetual waiver never sets these aside, so a project closes
+    ///     the finding or carries a dated gap waiver instead.
+    /// </summary>
+    private static readonly HashSet<string> LastingBanCodes = new(StringComparer.Ordinal)
+    {
+        "record-placement-invalid",
+        "code-placement-drift",
+        "shared-type-placement-wide",
+        "on-failure-placement-invalid",
+        "external-system-placement-wide",
+        "folder-ungrouped",
+        "workspace-entry-undeclared",
+        "solution-file-undeclared",
+        "solution-project-unrecorded",
+        "solution-entry-missing",
+        "generated-orphaned",
+        "route-undeclared",
+        "extension-unused",
+        "folder-unreachable",
+        "mark-folder-drift",
+        "identifier-invalid",
+        "identifier-title-invalid",
+        "rule-name-invalid",
+        "job-name-invalid",
+        "integration-event-name-invalid",
+        "template-key-invalid",
+        "read-model-key-invalid",
+        "use-case-verb-invalid",
+        "use-case-verb-unknown",
+        "permission-verb-unknown",
+        "analyzer-lowering-unrecorded",
+    };
+
+    /// <summary>
+    ///     Splits findings into reported and covered. A waiver holds the findings it covers on the
+    ///     subjects and paths it names. It covers only the one concrete finding code its single
+    ///     <c>waives</c> item names: a waiver naming a provision, a page, several items, or no known
+    ///     code holds nothing, except the codes the model needs in order to load, which no waiver
+    ///     holds. A waiver targets findings by explicit subject identifier in <c>appliesTo</c> or by
+    ///     exact file path in <c>paths</c>; a path holding a glob character or naming a folder holds
+    ///     nothing. A gap waiver holds only inside its thirty-day span and until its expiry date; a
+    ///     lasting waiver holds until it is changed, except on the placement, naming, and analyzer
+    ///     codes above. A waiver naming a use case also covers findings about the scenarios and
+    ///     results it holds. A waiver finding is never held.
     /// </summary>
     /// <param name="findings">Every finding, in report order.</param>
     /// <param name="records">Every record.</param>
     /// <param name="root">The project root.</param>
     /// <param name="today">Today's date.</param>
     /// <param name="useCaseOfHome">The id of the use case a home names, when one holds it.</param>
-    /// <param name="codesOfProvision">The finding codes a provision governs, by provision id; a departure covers nothing without it.</param>
+    /// <param name="codesOfProvision">Retained for call-site compatibility. A v7 waiver names its finding code directly, so no provision lookup governs coverage and this lookup is not consulted.</param>
     /// <returns>The reported findings and the covered ones, each in report order.</returns>
     public static (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Partition(
         IReadOnlyList<Finding> findings,
@@ -35,24 +82,29 @@ public static class Suppression
         Func<string, string?> useCaseOfHome,
         Func<string, IReadOnlyList<string>>? codesOfProvision = null)
     {
-        // A departure holds the findings it covers on the subjects and paths it names, while
-        // it has no expiry date or its expiry date has not passed.
+        _ = codesOfProvision;
+
+        var todayOnly = today.Date;
+
+        // A waiver holds a finding only when it passes the whole discipline: one concrete
+        // code, an explicit subject or exact path, and a live span for its kind.
         var live = records
-            .Where(record => record.Type == "departure" && Live(record, today))
-            .Select(departure => new LiveDeparture(departure, codesOfProvision))
+            .Where(record => record.Type == "waiver")
+            .Select(waiver => new LiveWaiver(waiver))
+            .Where(waiver => waiver.Code is not null && waiver.IsLive(todayOnly))
             .ToList();
         var kept = new List<Finding>();
         var covered = new List<Finding>();
 
         foreach (var finding in findings)
         {
-            if (finding.Code is "departure-expired" or "departure-invalid")
+            if (finding.Code is "waiver-expired" or "waiver-invalid")
             {
                 kept.Add(finding);
                 continue;
             }
 
-            // A departure naming a use case also covers findings about the scenarios and results it holds.
+            // A waiver naming a use case also covers findings about the scenarios and results it holds.
             var subjects = new List<string>();
 
             if (finding.Subject is not null)
@@ -69,10 +121,10 @@ public static class Suppression
             }
 
             var relative = RootRelative(root, finding.Path);
-            var isCovered = live.Any(departure =>
-                departure.Codes.Contains(finding.Code)
-                && (subjects.Any(subject => departure.Subjects.Contains(subject))
-                    || departure.Paths.Any(pattern => GlobMatches(pattern, relative))));
+            var isCovered = live.Any(waiver =>
+                string.Equals(waiver.Code, finding.Code, StringComparison.Ordinal)
+                && (subjects.Any(subject => waiver.Subjects.Contains(subject))
+                    || waiver.Paths.Contains(relative)));
 
             (isCovered ? covered : kept).Add(finding);
         }
@@ -80,167 +132,129 @@ public static class Suppression
         return (kept, covered);
     }
 
-    /// <summary>Whether a departure is live on the day: it has no expiry date, or its expiry date has not passed.</summary>
-    /// <param name="departure">The departure record.</param>
-    /// <param name="today">Today's date.</param>
-    /// <returns>True when the departure holds findings today.</returns>
-    private static bool Live(IRecordFields departure, DateTime today) =>
-        departure.Field("expiresOn") is not string expiresOn
-        || (IsoDate(expiresOn, out var expires) && today <= expires);
-
-    /// <summary>A live departure, with the finding codes, subjects and paths it holds.</summary>
-    private sealed class LiveDeparture
+    /// <summary>The one concrete finding code a waiver names, or null when its <c>waives</c> holds anything else.</summary>
+    /// <param name="waiver">The waiver record.</param>
+    /// <returns>The single known finding code the waiver names, or null when it names a provision, a page, several items, an unknown code, or a code the model needs in order to load.</returns>
+    private static string? SingleCode(IRecordFields waiver)
     {
-        /// <summary>Initializes a new instance of the <see cref="LiveDeparture"/> class.</summary>
-        /// <param name="departure">The departure record.</param>
-        /// <param name="codesOfProvision">The finding codes a provision or page governs, by identifier.</param>
-        public LiveDeparture(IRecordFields departure, Func<string, IReadOnlyList<string>>? codesOfProvision)
+        var waives = waiver.Ids("waives");
+
+        if (waives.Count != 1)
         {
-            Subjects = new HashSet<string>(departure.Ids("subject"), StringComparer.Ordinal);
-            Paths = departure.Ids("paths");
-            Codes = new HashSet<string>(StringComparer.Ordinal);
-
-            foreach (var covered in departure.Ids("covers"))
-            {
-                if (FindingCodes.IsKnown(covered))
-                {
-                    Codes.Add(covered);
-                }
-
-                if (codesOfProvision is not null)
-                {
-                    foreach (var governed in codesOfProvision(covered))
-                    {
-                        Codes.Add(governed);
-                    }
-                }
-            }
-
-            Codes.ExceptWith(FindingCodes.Load);
+            return null;
         }
 
-        /// <summary>Gets the subjects the departure holds.</summary>
+        var item = waives[0].Trim();
+
+        if (!FindingCodes.IsKnown(item) || FindingCodes.Load.Contains(item))
+        {
+            return null;
+        }
+
+        return item;
+    }
+
+    /// <summary>Whether the path names one exact file: it holds no glob character and does not end in a folder slash.</summary>
+    /// <param name="path">The path text the waiver states.</param>
+    /// <returns>The path with forward slashes and no leading slash, or null when the path is not one exact file.</returns>
+    private static string? ExactPath(string path)
+    {
+        var exact = path.Trim().Replace('\\', '/').TrimStart('/');
+
+        if (exact.Length == 0
+            || exact.EndsWith("/", StringComparison.Ordinal)
+            || exact.Contains('*')
+            || exact.Contains('?'))
+        {
+            return null;
+        }
+
+        return exact;
+    }
+
+    /// <summary>A disciplined waiver, with the one code it holds, its subjects, its exact paths, and its kind dates.</summary>
+    private sealed class LiveWaiver
+    {
+        /// <summary>Initializes a new instance of the <see cref="LiveWaiver"/> class.</summary>
+        /// <param name="waiver">The waiver record.</param>
+        public LiveWaiver(IRecordFields waiver)
+        {
+            Code = SingleCode(waiver);
+            Subjects = new HashSet<string>(waiver.Ids("appliesTo"), StringComparer.Ordinal);
+            Paths = new HashSet<string>(
+                waiver.Ids("paths").Select(ExactPath).Where(path => path is not null).Select(path => path!),
+                StringComparer.Ordinal);
+            Kind = waiver.Field("kind");
+            ExpiresOn = waiver.Field("expiresOn");
+            Created = waiver.Field("created");
+        }
+
+        /// <summary>Gets the one finding code the waiver holds, or null when it holds no code.</summary>
+        public string? Code { get; }
+
+        /// <summary>Gets the subjects the waiver holds.</summary>
         public HashSet<string> Subjects { get; }
 
-        /// <summary>Gets the path patterns the departure holds.</summary>
-        public IReadOnlyList<string> Paths { get; }
+        /// <summary>Gets the exact file paths the waiver holds.</summary>
+        public HashSet<string> Paths { get; }
 
-        /// <summary>Gets the finding codes the departure holds.</summary>
-        public HashSet<string> Codes { get; }
-    }
+        /// <summary>Gets the stated waiver kind, or null when the record states none.</summary>
+        public string? Kind { get; }
 
-    /// <summary>
-    ///     Whether the glob matches the forward-slash path from the project root:
-    ///     <c>**</c> spans folders, <c>*</c> and <c>?</c> stay inside one segment,
-    ///     and a trailing slash holds the whole folder.
-    /// </summary>
-    /// <param name="pattern">The glob pattern.</param>
-    /// <param name="path">The forward-slash path from the project root.</param>
-    /// <returns>True when the glob matches the path.</returns>
-    private static bool GlobMatches(string pattern, string path)
-    {
-        var glob = pattern.Replace('\\', '/');
+        /// <summary>Gets the stated expiry date text, or null when the record states none.</summary>
+        public string? ExpiresOn { get; }
 
-        if (glob.StartsWith("/", StringComparison.Ordinal))
+        /// <summary>Gets the stated start date text, or null when the record states none.</summary>
+        public string? Created { get; }
+
+        /// <summary>
+        ///     Whether the waiver holds findings on the day. A gap waiver holds only until its
+        ///     expiry date and only inside a span of at most thirty days from its start, its
+        ///     <c>created</c> date when it states one and today otherwise. A lasting waiver holds
+        ///     with no expiry date except on a placement, naming, or analyzer code. A waiver with
+        ///     no stated kind reads its expiry date alone, as the record shape check reports the
+        ///     missing kind.
+        /// </summary>
+        /// <param name="today">Today's date.</param>
+        /// <returns>True when the waiver holds findings today.</returns>
+        public bool IsLive(DateTime today)
         {
-            glob = glob.Substring(1);
-        }
+            var expires = default(DateTime);
+            var hasExpiry = ExpiresOn is not null && IsoDate(ExpiresOn, out expires);
 
-        if (glob.EndsWith("/", StringComparison.Ordinal))
-        {
-            glob += "**";
-        }
-
-        return GlobSegments(
-            glob.Split(['/'], StringSplitOptions.None),
-            0,
-            path.Split(['/'], StringSplitOptions.None),
-            0);
-    }
-
-    /// <summary>Whether the trailing pattern segments match the trailing path segments.</summary>
-    /// <param name="pattern">The glob segments.</param>
-    /// <param name="nextPattern">The next glob segment to match.</param>
-    /// <param name="path">The path segments.</param>
-    /// <param name="nextPath">The next path segment to match.</param>
-    /// <returns>True when the trailing segments match.</returns>
-    private static bool GlobSegments(string[] pattern, int nextPattern, string[] path, int nextPath)
-    {
-        while (nextPattern < pattern.Length && nextPath <= path.Length)
-        {
-            if (string.Equals(pattern[nextPattern], "**", StringComparison.Ordinal))
+            switch (Kind?.Trim())
             {
-                for (var skip = nextPath; skip <= path.Length; skip++)
+                case "gap":
                 {
-                    if (GlobSegments(pattern, nextPattern + 1, path, skip))
+                    if (!hasExpiry || today > expires)
                     {
-                        return true;
+                        return false;
                     }
+
+                    var anchor = Created is not null && IsoDate(Created, out var created) ? created : today;
+
+                    if (Created is not null && IsoDate(Created, out var stated) && today < stated)
+                    {
+                        return false;
+                    }
+
+                    var span = (expires.Date - anchor.Date).Days;
+
+                    return span >= 0 && span <= MaximumGapDays;
                 }
 
-                return false;
-            }
+                case "lasting":
+                    return ExpiresOn is null && Code is not null && !LastingBanCodes.Contains(Code);
 
-            if (nextPath == path.Length || !GlobSegment(pattern[nextPattern], path[nextPath]))
-            {
-                return false;
-            }
+                default:
+                    if (ExpiresOn is null)
+                    {
+                        return Code is not null && !LastingBanCodes.Contains(Code);
+                    }
 
-            nextPattern++;
-            nextPath++;
-        }
-
-        while (nextPattern < pattern.Length && string.Equals(pattern[nextPattern], "**", StringComparison.Ordinal))
-        {
-            nextPattern++;
-        }
-
-        return nextPattern == pattern.Length && nextPath == path.Length;
-    }
-
-    /// <summary>Whether the segment pattern matches the path segment: <c>*</c> spans, <c>?</c> takes one.</summary>
-    /// <param name="pattern">The segment pattern.</param>
-    /// <param name="text">The path segment.</param>
-    /// <returns>True when the pattern matches the segment.</returns>
-    private static bool GlobSegment(string pattern, string text)
-    {
-        var nextPattern = 0;
-        var nextText = 0;
-        var star = -1;
-        var mark = 0;
-
-        while (nextText < text.Length)
-        {
-            if (nextPattern < pattern.Length
-                && (pattern[nextPattern] == '?' || pattern[nextPattern] == text[nextText]))
-            {
-                nextPattern++;
-                nextText++;
-            }
-            else if (nextPattern < pattern.Length && pattern[nextPattern] == '*')
-            {
-                star = nextPattern;
-                mark = nextText;
-                nextPattern++;
-            }
-            else if (star >= 0)
-            {
-                mark++;
-                nextText = mark;
-                nextPattern = star + 1;
-            }
-            else
-            {
-                return false;
+                    return hasExpiry && today <= expires;
             }
         }
-
-        while (nextPattern < pattern.Length && pattern[nextPattern] == '*')
-        {
-            nextPattern++;
-        }
-
-        return nextPattern == pattern.Length;
     }
 
     /// <summary>A finding's file as a forward-slash path from the project root.</summary>
