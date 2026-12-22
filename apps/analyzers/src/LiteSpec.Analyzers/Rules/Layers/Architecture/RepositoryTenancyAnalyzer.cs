@@ -65,7 +65,7 @@ public sealed class RepositoryTenancyAnalyzer : LayerAnalyzer
             }
 
             var hasScopeParam = method.Parameters.Any(p =>
-                p.Type.Name.EndsWith("Id", StringComparison.Ordinal)
+                IsScopeOrIdType(p.Type)
                 || p.Name.IndexOf("tenant", StringComparison.OrdinalIgnoreCase) >= 0
                 || p.Name.IndexOf("organizer", StringComparison.OrdinalIgnoreCase) >= 0
                 || p.Name.IndexOf("scope", StringComparison.OrdinalIgnoreCase) >= 0);
@@ -78,6 +78,22 @@ public sealed class RepositoryTenancyAnalyzer : LayerAnalyzer
                     method.Name));
             }
         }
+    }
+
+    private static bool IsScopeOrIdType(ITypeSymbol type)
+    {
+        if (type.Name.EndsWith("Id", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } generic
+            && generic.TypeArguments[0].Name.EndsWith("Id", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static bool HasGlobalScopeAttribute(ISymbol symbol) =>

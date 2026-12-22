@@ -48,17 +48,20 @@ public sealed class IntegrationEventContractAnalyzer : LayerAnalyzer
 
         foreach (var prop in type.GetMembers().OfType<IPropertySymbol>())
         {
-            foreach (var marker in ForbiddenPersonalMarkers)
+            if (!HasNonPersonalAttribute(prop))
             {
-                if (prop.Name.IndexOf(marker, StringComparison.Ordinal) >= 0)
+                foreach (var marker in ForbiddenPersonalMarkers)
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        Descriptors.LS2089,
-                        prop.Locations[0],
-                        type.Name,
-                        prop.Name,
-                        $"carries personal data marker '{marker}'"));
-                    break;
+                    if (prop.Name.IndexOf(marker, StringComparison.Ordinal) >= 0)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            Descriptors.LS2089,
+                            prop.Locations[0],
+                            type.Name,
+                            prop.Name,
+                            $"carries personal data marker '{marker}'"));
+                        break;
+                    }
                 }
             }
 
@@ -77,5 +80,8 @@ public sealed class IntegrationEventContractAnalyzer : LayerAnalyzer
             }
         }
     }
+
+    private static bool HasNonPersonalAttribute(ISymbol symbol) =>
+        symbol.GetAttributes().Any(a => a.AttributeClass?.Name is "NonPersonalAttribute" or "NonPersonal");
 }
 #pragma warning restore SA1600, SA1611, SA1615

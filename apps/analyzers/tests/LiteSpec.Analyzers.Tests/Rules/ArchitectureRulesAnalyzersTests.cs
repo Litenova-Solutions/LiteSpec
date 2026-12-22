@@ -287,6 +287,7 @@ public sealed class ArchitectureRulesAnalyzersTests
                     {
                         IReadOnlyList<string> {|LS2088:ListAll|}();
                         IReadOnlyList<string> ListForOrganization(OrganizationId organizationId);
+                        IReadOnlyList<string> ListByIds(IReadOnlyCollection<OrganizationId> ids);
 
                         [TenantGlobal]
                         IReadOnlyList<string> ListGlobal();
@@ -310,10 +311,17 @@ public sealed class ArchitectureRulesAnalyzersTests
 
                     namespace Claimwick.Spending.Contracts.Expenses
                     {
+                        [System.AttributeUsage(System.AttributeTargets.Property)]
+                        public sealed class NonPersonalAttribute : System.Attribute;
+
                         public sealed record ExpenseSubmittedIntegrationEvent(
                             System.Guid Id,
                             string {|LS2089:BuyerEmail|},
-                            Claimwick.Spending.Domain.Expenses.ExpenseId {|LS2089:ExpenseId|});
+                            Claimwick.Spending.Domain.Expenses.ExpenseId {|LS2089:ExpenseId|})
+                        {
+                            [NonPersonal]
+                            public string VenueAddress { get; init; } = string.Empty;
+                        }
                     }
                     """),
             ],
