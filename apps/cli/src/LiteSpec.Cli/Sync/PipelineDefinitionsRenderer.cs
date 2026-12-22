@@ -1737,11 +1737,12 @@ static class PipelineDefinitionsRenderer
     {
         var access = ObjectOf(record.Raw, RecordFields.Access);
         var grant = TextOf(access, RecordFields.Grant);
+        var tenant = TextOf(access, RecordFields.Tenant);
 
         if (TextOf(access, RecordFields.Scope) == "self"
-            || grant == "public"
-            || grant == "self"
-            || grant?.StartsWith("self(", StringComparison.Ordinal) == true)
+            || grant is "public" or "self" or "system" or "anonymous"
+            || grant?.StartsWith("self(", StringComparison.Ordinal) == true
+            || tenant is "none" or "cross-tenant" or "public")
         {
             return null;
         }
@@ -1857,9 +1858,12 @@ static class PipelineDefinitionsRenderer
     /// <returns>The class lines.</returns>
     private static List<string> RequiredAuthorizationBlock(Record useCase, string message, RequiredAuthorizationContext context)
     {
-        var subject = $"AuthorizationSubject.TargetRecord<{context.AggregateTypeName}, {message}>(message => message.{context.PrimaryPropertyName}.Value)";
+        var aggregateTarget = string.IsNullOrEmpty(context.AggregateTypeNamespace)
+            ? context.AggregateTypeName
+            : $"global::{context.AggregateTypeNamespace}.{context.AggregateTypeName}";
+        var subject = $"AuthorizationSubject.TargetRecord<{aggregateTarget}, {message}>(message => message.{context.PrimaryPropertyName}.Value)";
         var declaration = context.ScopeChecks.Count > 0
-            ? $"new() {{ Subject = {subject}, AlsoInScope = [{string.Join(", ", context.ScopeChecks.Select(scopeCheck => $"ScopeCheck.SameOrganizerAs<{scopeCheck.TypeName}, {message}>(message => message.{scopeCheck.PropertyName}.Value)"))}] }}"
+            ? $"new() {{ Subject = {subject}, AlsoInScope = [{string.Join(", ", context.ScopeChecks.Select(scopeCheck => $"ScopeCheck.SameOrganizerAs<{(string.IsNullOrEmpty(scopeCheck.Namespace) ? scopeCheck.TypeName : $"global::{scopeCheck.Namespace}.{scopeCheck.TypeName}")}, {message}>(message => message.{scopeCheck.PropertyName}.Value)"))}] }}"
             : $"new() {{ Subject = {subject} }}";
         var lines = DefinitionDocs($"Authorizes {useCase.Title} against its {context.AggregateTypeName} target record.", useCase.Id, "authorization");
         lines.Add("/// <follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>");
