@@ -677,7 +677,7 @@ static class DomainExceptionsRenderer
         }
 
         var seenCodes = new HashSet<string>(StringComparer.Ordinal);
-        var shells = new List<(string Module, string Plural, DomainExceptionShell Shell)>();
+        var candidates = new List<(string Module, string Plural, string Singular, string RefusalName, DomainExceptionShell Shell)>();
 
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Rule && !record.Derived)
@@ -699,7 +699,7 @@ static class DomainExceptionsRenderer
                 ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
                 : code;
 
-            shells.Add((entry.Module, Naming.PluralPascal(singular), new DomainExceptionShell(
+            candidates.Add((entry.Module, Naming.PluralPascal(singular), singular, refusalName, new DomainExceptionShell(
                 record.Id,
                 code,
                 entry.Meaning,
@@ -723,7 +723,7 @@ static class DomainExceptionsRenderer
                 ? entry.Code[(entry.Code.IndexOf('.', StringComparison.Ordinal) + 1)..]
                 : entry.Code;
 
-            shells.Add((entry.Module, Naming.PluralPascal(singular), new DomainExceptionShell(
+            candidates.Add((entry.Module, Naming.PluralPascal(singular), singular, refusalName, new DomainExceptionShell(
                 "refusal/" + entry.Code,
                 entry.Code,
                 entry.Meaning,
@@ -733,10 +733,13 @@ static class DomainExceptionsRenderer
                 entry.MessageWhenAbsent)));
         }
 
+        var shells = DisambiguateClassNameCollisions(candidates);
+
         foreach (var (module, plural, shell) in shells
             .OrderBy(candidate => candidate.Module, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.Plural, StringComparer.Ordinal)
-            .ThenBy(candidate => candidate.Shell.ClassName, StringComparer.Ordinal))
+            .ThenBy(candidate => candidate.Shell.ClassName, StringComparer.Ordinal)
+            .ThenBy(candidate => candidate.Shell.Code, StringComparer.Ordinal))
         {
             if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(shell.RuleId))
             {
@@ -830,6 +833,135 @@ static class DomainExceptionsRenderer
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     Resolves class-name collisions within the same module and aggregate folder when two distinct
+    ///     refusal codes fold onto one class name through seam or head-word deduplication. Each
+    ///     non-colliding shell keeps its canonical name untouched; inside a colliding group, the
+    ///     canonical aggregate-matching (and rule-backed) refusal keeps the short class name while each
+    ///     colliding sibling takes its unstripped aggregate-plus-refusal name (or a <c>Refusal</c>
+    ///     disambiguator when its unstripped form also collides), ensuring every refusal lands in its
+    ///     own deterministic file and <c>sync --check</c> converges cleanly.
+    /// </summary>
+    /// <param name="candidates">The collected refusal exception candidates before emission.</param>
+    /// <returns>The resolved exception shells with unique class names per module and aggregate folder.</returns>
+    private static List<(string Module, string Plural, DomainExceptionShell Shell)> DisambiguateClassNameCollisions(
+        List<(string Module, string Plural, string Singular, string RefusalName, DomainExceptionShell Shell)> candidates)
+    {
+        var result = new List<(string Module, string Plural, DomainExceptionShell Shell)>(candidates.Count);
+
+        foreach (var folderGroup in candidates.GroupBy(candidate => (candidate.Module, candidate.Plural)))
+        {
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var byClassName = folderGroup
+                .GroupBy(candidate => candidate.Shell.ClassName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var group in byClassName.Where(group => group.Count() == 1))
+            {
+                var single = group.First();
+                usedNames.Add(single.Shell.ClassName);
+                result.Add((single.Module, single.Plural, single.Shell));
+            }
+
+            foreach (var group in byClassName.Where(group => group.Count() > 1))
+            {
+                var ordered = group
+                    .OrderBy(candidate => UsesHeadWordOnlyStrip(candidate.Singular, candidate.RefusalName) ? 1 : 0)
+                    .ThenBy(candidate => candidate.Shell.RuleId.StartsWith("refusal/", StringComparison.Ordinal) ? 1 : 0)
+                    .ThenBy(candidate => candidate.Shell.Code, StringComparer.Ordinal)
+                    .ToList();
+
+                var winner = ordered[0];
+                usedNames.Add(winner.Shell.ClassName);
+                result.Add((winner.Module, winner.Plural, winner.Shell));
+
+                for (var index = 1; index < ordered.Count; index++)
+                {
+                    var sibling = ordered[index];
+                    var prefix = SyncNaming.ConstName(SingularKebab(sibling.Singular));
+                    var refusal = SyncNaming.ConstName(sibling.RefusalName);
+                    var resolved = NextDistinctExceptionName(prefix + refusal, usedNames);
+                    usedNames.Add(resolved);
+                    result.Add((sibling.Module, sibling.Plural, sibling.Shell with { ClassName = resolved }));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Whether joining the singular aggregate name and refusal name relied on head-word-only stripping rather than a direct suffix-to-prefix seam overlap or no overlap.</summary>
+    /// <param name="singular">The singular aggregate root name in kebab-case.</param>
+    /// <param name="refusalName">The refusal name after its module home.</param>
+    /// <returns>True when <see cref="SyncNaming.JoinPascalNames" /> stripped a shared leading word without a seam overlap; otherwise false.</returns>
+    private static bool UsesHeadWordOnlyStrip(string singular, string refusalName)
+    {
+        var leftWords = SyncNaming.SplitPascalWords(SyncNaming.ConstName(SingularKebab(singular)));
+        var rightWords = SyncNaming.SplitPascalWords(SyncNaming.ConstName(refusalName));
+
+        if (leftWords.Count < 2 || rightWords.Count < 2)
+        {
+            return false;
+        }
+
+        var maxOverlap = Math.Min(leftWords.Count, rightWords.Count);
+
+        for (var overlap = maxOverlap; overlap >= 1; overlap--)
+        {
+            var matched = true;
+
+            for (var index = 0; index < overlap; index++)
+            {
+                if (!string.Equals(
+                    leftWords[leftWords.Count - overlap + index],
+                    rightWords[index],
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    matched = false;
+                    break;
+                }
+            }
+
+            if (matched)
+            {
+                return false;
+            }
+        }
+
+        return string.Equals(leftWords[0], rightWords[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Chooses the first unused exception class name ending in <c>DomainException</c> for a colliding refusal sibling.</summary>
+    /// <param name="stem">The unstripped aggregate-plus-refusal PascalCase stem.</param>
+    /// <param name="usedNames">Class names already claimed in the same Exceptions folder.</param>
+    /// <returns>An unused exception class name ending in <c>DomainException</c>.</returns>
+    private static string NextDistinctExceptionName(string stem, HashSet<string> usedNames)
+    {
+        var unstripped = stem + "DomainException";
+
+        if (!usedNames.Contains(unstripped))
+        {
+            return unstripped;
+        }
+
+        var refusalQualified = stem + "RefusalDomainException";
+
+        if (!usedNames.Contains(refusalQualified))
+        {
+            return refusalQualified;
+        }
+
+        for (var suffix = 2; ; suffix++)
+        {
+            var candidate = $"{stem}{suffix}DomainException";
+
+            if (!usedNames.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
     }
 
 }

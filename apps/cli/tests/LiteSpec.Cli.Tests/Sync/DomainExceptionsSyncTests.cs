@@ -975,4 +975,31 @@ public sealed class DomainExceptionsSyncTests
             """;
         AssertCompiles("DomainExceptionsProbe", [baseSource, callSites, generated]);
     }
+
+    /// <summary>When two refusals on the same aggregate fold onto one short class name, the aggregate-matching refusal keeps the short name and the colliding sibling disambiguates to its own file so sync converges cleanly.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollidingRefusalNamesDisambiguateIntoDistinctFiles()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-collision");
+        WriteProject(temp.Path);
+        var model = Model(
+            temp.Path,
+            [],
+            [
+                new RefusalEntry("forms", "forms.event-form-not-found", "The event form does not exist.", "refusals.yaml", "event-forms"),
+                new RefusalEntry("forms", "forms.event-not-found", "The referenced event does not exist.", "refusals.yaml", "event-forms"),
+            ]);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions"));
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(2, plan.Files.Count);
+        var byFile = plan.Files.ToDictionary(file => Path.GetFileName(file.AbsolutePath), file => file.Content, StringComparer.Ordinal);
+        Assert.Equal(2, byFile.Count);
+        Assert.True(byFile.ContainsKey("EventFormNotFoundDomainException.generated.cs"));
+        Assert.True(byFile.ContainsKey("EventFormEventNotFoundDomainException.generated.cs"));
+        Assert.Contains("public override string Code => \"forms.event-form-not-found\";", byFile["EventFormNotFoundDomainException.generated.cs"]);
+        Assert.Contains("public override string Code => \"forms.event-not-found\";", byFile["EventFormEventNotFoundDomainException.generated.cs"]);
+    }
 }
