@@ -1742,7 +1742,7 @@ static class PipelineDefinitionsRenderer
         if (TextOf(access, RecordFields.Scope) == "self"
             || grant is "public" or "self" or "system" or "anonymous"
             || grant?.StartsWith("self(", StringComparison.Ordinal) == true
-            || tenant is "none" or "cross-tenant" or "public")
+            || tenant is "none" or "cross" or "cross-tenant" or "public")
         {
             return null;
         }
