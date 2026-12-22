@@ -226,6 +226,7 @@ static class ProcessDispatchRenderer
 
         AddReactionCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths, errors);
         AddJobCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths, errors);
+        AddViaCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths, errors);
     }
 
     /// <summary>
@@ -447,6 +448,53 @@ static class ProcessDispatchRenderer
 
                 EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths, errors);
             }
+        }
+    }
+
+    /// <summary>
+    ///     Appends one generated <c>{Command}Dispatch</c> factory file for every command
+    ///     use case declaring another module in <c>via</c>, so hand-written cross-module
+    ///     orchestrators and handlers calling that command always have the factory LS2072
+    ///     names even when the command itself is hand-written in Contracts.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    /// <param name="errors">The error list to append skipped dispatch factory warnings to.</param>
+    private static void AddViaCrossModuleDispatchFactories(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        HashSet<string> emittedDispatchPaths,
+        List<string> errors)
+    {
+        foreach (var record in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.UseCase
+                && !candidate.Derived
+                && string.Equals(candidate.Field(RecordFields.Kind), "command", StringComparison.Ordinal))
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out var module, out var useCaseName)
+                || module is null
+                || useCaseName.Length == 0
+                || !SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
+            var hasOtherModuleVia = record.Ids(RecordFields.Via).Any(via =>
+                via.StartsWith("module/", StringComparison.Ordinal)
+                && !string.Equals(via["module/".Length..], module, StringComparison.OrdinalIgnoreCase));
+
+            if (!hasOtherModuleVia
+                || !ReactionDispatchRenderer.TryResolveCommand(model, target, record.Id, record.Id, out var command, out _)
+                || command is null)
+            {
+                continue;
+            }
+
+            EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths, errors);
         }
     }
 
