@@ -218,6 +218,7 @@ static partial class SyncPlan
             AddModule("parsers");
             AddModule("context-loaders");
             AddModule("command-handlers");
+            AddModule("sweep-persistence");
             AddModule("query-handlers");
             AddModule("reaction-dispatch");
             AddModule("process-dispatch");
@@ -837,7 +838,7 @@ static partial class SyncPlan
             or "validators" or "parsers" or "settings-accessors" or "aggregate-transition-guards" or "mcp-tools"
             or "read-model-projectors" or "cross-module-readers" or "outbox-wiring"
             or "reaction-dispatch" or "recurring-jobs" or "telemetry-wiring" or "scenario-tests"
-            or "command-handlers" or "query-handlers" or "external-systems" or "notifications")
+            or "command-handlers" or "sweep-persistence" or "query-handlers" or "external-systems" or "notifications")
         {
             if (target.Stack != "dotnet")
             {
@@ -1140,6 +1141,12 @@ static partial class SyncPlan
             {
                 var files = new List<SyncedFile>();
                 CollectCommandHandlers(model, target, files, errors, warnings);
+                return files;
+            }
+            case "sweep-persistence":
+            {
+                var files = new List<SyncedFile>();
+                CollectSweepPersistence(model, target, files, errors);
                 return files;
             }
             case "query-handlers":
@@ -4405,6 +4412,20 @@ static partial class SyncPlan
             }
 
             AddService(implementationModule, implementation.Interface, implementation.Class, faceFile, implementation.File);
+        }
+
+        if ((model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model))
+            .FirstOrDefault(candidate => string.Equals(candidate.Kind, "sweep-persistence", StringComparison.OrdinalIgnoreCase)) is { } sweepTarget)
+        {
+            foreach (var entry in SweepPersistenceRenderer.ServiceEntries(model, sweepTarget, modules))
+            {
+                if (seen[entry.Module].Add((entry.InterfaceName, entry.ImplementationName)))
+                {
+                    services[entry.Module].Add(new ModuleWiringRenderer.ServiceRegistration(entry.InterfaceName, entry.ImplementationName, "Scoped"));
+                    usings[entry.Module].Add(entry.InterfaceNamespace);
+                    usings[entry.Module].Add(entry.ImplementationNamespace);
+                }
+            }
         }
 
         foreach (var element in model.Code.Elements.Where(entry => !entry.InTests))

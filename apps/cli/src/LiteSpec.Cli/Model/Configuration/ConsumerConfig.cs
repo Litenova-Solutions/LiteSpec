@@ -114,6 +114,15 @@ sealed class ConsumerConfig
     /// <summary>Gets the .NET ORM selection, from <c>stackConfig.dotnet.persistence.orm</c>: <c>marten</c> or <c>efcore</c>.</summary>
     public string DotnetPersistenceOrm { get; private set; } = "marten";
 
+    /// <summary>Gets the optional isolated-scope dispatcher port type for generated dispatch sweep handlers.</summary>
+    public string? SweepDispatcherType { get; private set; }
+
+    /// <summary>Gets the namespace of <see cref="SweepDispatcherType"/>.</summary>
+    public string? SweepDispatcherNamespace { get; private set; }
+
+    /// <summary>Gets the method invoked on <see cref="SweepDispatcherType"/> to dispatch one target command.</summary>
+    public string? SweepDispatcherMethod { get; private set; }
+
     /// <summary>Gets the licenses the project accepts, as SPDX identifiers, from <c>dependencies.licenses</c>.</summary>
     public IReadOnlySet<string> AcceptedLicenses { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
 
@@ -388,6 +397,13 @@ sealed class ConsumerConfig
             {
                 config.DotnetPersistenceOrm = ormName;
             }
+        }
+
+        if (ObjectAt(dotnet, "sweepDispatcher") is { } sweepDispatcher)
+        {
+            config.SweepDispatcherType = StringAt(sweepDispatcher, "type");
+            config.SweepDispatcherNamespace = StringAt(sweepDispatcher, "namespace");
+            config.SweepDispatcherMethod = StringAt(sweepDispatcher, "method");
         }
 
         config.Alerts = ReadRoots(config.Root, paths, "alerts", []);

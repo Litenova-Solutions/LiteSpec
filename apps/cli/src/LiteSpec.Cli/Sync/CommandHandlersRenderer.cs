@@ -313,7 +313,7 @@ static class CommandHandlersRenderer
             // The hand-written custom handler slot owns its constructor and HandleAsync, so
             // generation emits no shell for it, even under suppression bypass, and records
             // no suppressed audit entry for the sanctioned slot.
-            if (customHandler)
+            if (customHandler || SweepPersistenceRenderer.IsDispatchSweep(record, model))
             {
                 continue;
             }
@@ -762,7 +762,15 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            if (bulkSweep && (result!.Contains($"{escapedVariable}.", StringComparison.Ordinal) || result.Contains("outcome", StringComparison.Ordinal)))
+            var inlineSweep = SweepPersistenceRenderer.TryParse(record, model) is { Mode: "inline" } parsedSweep
+                ? parsedSweep
+                : null;
+            if (inlineSweep is not null && !string.IsNullOrWhiteSpace(inlineSweep.ResultCountOutput))
+            {
+                bulkSweep = true;
+            }
+
+            if (bulkSweep && inlineSweep is null && (result!.Contains($"{escapedVariable}.", StringComparison.Ordinal) || result.Contains("outcome", StringComparison.Ordinal)))
             {
                 var bulkWarning = $"Use case '{record.Id}' bulk sweep result maps from the swept aggregate; command-handlers generates bulk sweeps only with an empty result or outputs mapped from the command.";
                 shapeWarnings.Add(bulkWarning);

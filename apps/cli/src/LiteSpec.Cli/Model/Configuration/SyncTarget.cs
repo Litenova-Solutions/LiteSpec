@@ -61,6 +61,7 @@ public sealed record SyncTarget(
         "scenario-tests",
         "browser-scenario-harness",
         "command-handlers",
+        "sweep-persistence",
         "query-handlers",
         "external-systems",
         "notifications",

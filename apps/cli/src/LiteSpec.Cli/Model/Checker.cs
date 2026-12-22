@@ -236,6 +236,7 @@ static partial class Checker
         Any(ContractChecks.RunTypedInputs),
         Any(ContractChecks.RunIdentifiedParts),
         Any(CallerIdentifierChecks.Run),
+        Any(SweepChecks.RunSystemCommandDerivedId),
         Any(GraphChecks.RunExercises),
         Any(ContractChecks.RunDoors),
         Any(ExtensionFieldChecks.Run),

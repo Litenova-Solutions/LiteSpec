@@ -1393,6 +1393,65 @@ $defs:
       holdDuration:
         description: The explicit positive duration the command holds or waits for the lock.
         $ref: '#/$defs/isoDuration'
+  sweepObject:
+    description: Declarative bounded sweep generation settings for a command use case (dispatch or inline mode).
+    type: object
+    additionalProperties: false
+    required:
+    - mode
+    - aggregate
+    properties:
+      mode:
+        enum:
+        - dispatch
+        - inline
+      aggregate:
+        $ref: '#/$defs/aggregateId'
+        x-reads-as: sweeps
+        x-read-back-as: is swept by
+      limitInput:
+        $ref: '#/$defs/nonEmptyString'
+      dispatches:
+        $ref: '#/$defs/useCaseId'
+        x-reads-as: dispatches
+        x-read-back-as: is dispatched by
+      targetInput:
+        $ref: '#/$defs/nonEmptyString'
+      continueOnRefusal:
+        type: boolean
+      resultCountOutput:
+        $ref: '#/$defs/nonEmptyString'
+      hasMoreWorkOutput:
+        $ref: '#/$defs/nonEmptyString'
+      listMethod:
+        $ref: '#/$defs/nonEmptyString'
+      act:
+        $ref: '#/$defs/nonEmptyString'
+      selection:
+        type: object
+        additionalProperties: false
+        required:
+        - kind
+        properties:
+          kind:
+            enum:
+            - retention-cutoff
+            - deadline
+            - custom-reader
+          timestampField:
+            $ref: '#/$defs/nonEmptyString'
+          window:
+            $ref: '#/$defs/isoDuration'
+          excludeErasedField:
+            $ref: '#/$defs/nonEmptyString'
+          excludeHoldField:
+            $ref: '#/$defs/nonEmptyString'
+          orderBy:
+            $ref: '#/$defs/nonEmptyString'
+          port:
+            $ref: '#/$defs/nonEmptyString'
+          method:
+            $ref: '#/$defs/nonEmptyString'
   conflictsObject:
     description: How a command resolves a write that conflicts with another, under the concurrency extension.
     type: object
@@ -4978,6 +5037,8 @@ $defs:
         x-read-back-as: is read by
       consistency:
         $ref: '#/$defs/consistencyObject'
+      sweep:
+        $ref: '#/$defs/sweepObject'
       conflicts:
         $ref: '#/$defs/conflictsObject'
       effects:

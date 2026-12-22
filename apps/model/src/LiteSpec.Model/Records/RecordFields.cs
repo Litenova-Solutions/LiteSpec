@@ -770,6 +770,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `summary` field.</summary>
     public const string Summary = "summary";
 
+    /// <summary>Gets the name of the `sweep` field: declarative bounded dispatch or inline repository sweep settings on a command use case.</summary>
+    public const string Sweep = "sweep";
+
     /// <summary>Gets the name of the `suppressedWhen` field.</summary>
     public const string SuppressedWhen = "suppressedWhen";
 

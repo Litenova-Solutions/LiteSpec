@@ -161,6 +161,24 @@ properties:
                   const: sqlite
                 orm:
                   const: efcore
+          sweepDispatcher:
+            description: Optional platform isolated-scope dispatcher port injected into generated dispatch sweep handlers instead of raw ICommandMediator.
+            type: object
+            additionalProperties: false
+            required:
+            - type
+            - namespace
+            - method
+            properties:
+              type:
+                type: string
+                minLength: 1
+              namespace:
+                type: string
+                minLength: 1
+              method:
+                type: string
+                minLength: 1
     propertyNames:
       enum:
       - dotnet
