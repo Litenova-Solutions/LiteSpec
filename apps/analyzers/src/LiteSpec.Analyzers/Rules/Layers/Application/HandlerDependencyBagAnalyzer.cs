@@ -86,7 +86,8 @@ public sealed class HandlerDependencyBagAnalyzer : LayerAnalyzer
 
                 string? reason = null;
                 if (IsApplicationNamespace(taken)
-                    && !(type.Name.EndsWith("Job", StringComparison.Ordinal) && taken.Name.EndsWith("Selection", StringComparison.Ordinal)))
+                    && !(type.Name.EndsWith("Job", StringComparison.Ordinal) && taken.Name.EndsWith("Selection", StringComparison.Ordinal))
+                    && !IsGeneratedNotificationDispatcher(taken))
                 {
                     reason = "it is declared in an Application namespace";
                 }
@@ -136,6 +137,29 @@ public sealed class HandlerDependencyBagAnalyzer : LayerAnalyzer
     /// <param name="type">The type under inspection.</param>
     /// <returns>True for IOptions, IMessageContext and IParsedMessage.</returns>
     private static bool IsAllowedPlumbing(INamedTypeSymbol type) => AllowedApplicationTypes.Contains(type.Name);
+
+    /// <summary>Returns true when the type is a LiteSpec-generated notification dispatcher under Application.Notifications; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True for a notification dispatcher declared in an Application.Notifications namespace.</returns>
+    private static bool IsGeneratedNotificationDispatcher(INamedTypeSymbol type)
+    {
+        if (!type.Name.EndsWith("NotificationDispatcher", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var segments = NamespaceSegments(type);
+        for (var i = 0; i < segments.Length - 1; i++)
+        {
+            if (segments[i].Equals("Application", StringComparison.Ordinal)
+                && segments[i + 1].Equals("Notifications", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns the number of repository, read context, document session or port members the type exposes.</summary>
     /// <param name="type">The type under inspection.</param>

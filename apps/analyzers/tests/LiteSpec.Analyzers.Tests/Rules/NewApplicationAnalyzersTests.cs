@@ -191,6 +191,35 @@ public sealed class NewApplicationAnalyzersTests
             ],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS2073 accepts a handler that injects a generated notification dispatcher declared in Application.Notifications.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2073 accepts a handler that injects a generated notification dispatcher")]
+    public Task AcceptsAHandlerThatInjectsAGeneratedNotificationDispatcher() =>
+        Verify.AnalyzerAsync<HandlerDependencyBagAnalyzer>(
+            [
+                ("Claimwick.Spending/Application/Notifications/ExpenseApproved/ExpenseApprovedNotificationDispatcher.generated.cs", """
+                    namespace Claimwick.Spending.Application.Notifications.ExpenseApproved;
+
+                    internal sealed class ExpenseApprovedNotificationDispatcher
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Reactions/OnExpenseApproved/SendNoticeOnExpenseApprovedEventHandler.cs", """
+                    using Claimwick.Spending.Application.Notifications.ExpenseApproved;
+
+                    namespace Claimwick.Spending.Application.Reactions.OnExpenseApproved;
+
+                    internal sealed class SendNoticeOnExpenseApprovedEventHandler
+                    {
+                        public SendNoticeOnExpenseApprovedEventHandler(ExpenseApprovedNotificationDispatcher dispatcher)
+                        {
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS2073 accepts a handler that injects repositories directly and a single-member bag.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
