@@ -1297,6 +1297,116 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls2080.md",
+      "path": "analyzers/rules/ls2080",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2080: Domain Clock Reference",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2081.md",
+      "path": "analyzers/rules/ls2081",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2081: Closed Set Not Closed by Nesting",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2082.md",
+      "path": "analyzers/rules/ls2082",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2082: Closed Set Lacks Persistence Constructor",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2083.md",
+      "path": "analyzers/rules/ls2083",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2083: Domain History or Audit Entry",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2084.md",
+      "path": "analyzers/rules/ls2084",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2084: Domain Revision or Version Leak",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2085.md",
+      "path": "analyzers/rules/ls2085",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2085: Anchored Domain Naming Violation",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2086.md",
+      "path": "analyzers/rules/ls2086",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2086: Handler Injects Pipeline Collaborator",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2087.md",
+      "path": "analyzers/rules/ls2087",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2087: Duplicate Audit Definition",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2088.md",
+      "path": "analyzers/rules/ls2088",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2088: Repository Query Lacks Scope Parameter",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2089.md",
+      "path": "analyzers/rules/ls2089",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2089: Integration Event Contract Leak",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls3001.md",
       "path": "analyzers/rules/ls3001",
       "style": "reference",
@@ -1546,6 +1656,17 @@
       "sections": [
         "Reference",
         "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls4011.md",
+      "path": "analyzers/rules/ls4011",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS4011: Unjustified Raw Acceptance Request",
+      "intent": "",
+      "sections": [
+        "Reference"
       ]
     },
     {

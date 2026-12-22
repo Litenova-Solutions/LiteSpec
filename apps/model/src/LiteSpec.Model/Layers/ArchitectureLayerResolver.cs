@@ -121,7 +121,13 @@ public static class ArchitectureLayerResolver
     /// <returns>The layer named by the last assembly name segments, or None when none names one.</returns>
     public static ArchitectureLayer FromAssemblyName(string assemblyName)
     {
-        if (EndsWithSegment(assemblyName, "Tests") || EndsWithSegment(assemblyName, "Test")) return ArchitectureLayer.Test;
+        if (EndsWithSegment(assemblyName, "Tests")
+            || EndsWithSegment(assemblyName, "Test")
+            || EndsWithSegment(assemblyName, "UnitTests")
+            || EndsWithSegment(assemblyName, "IntegrationTests")
+            || EndsWithSegment(assemblyName, "AcceptanceTests")
+            || EndsWithSegment(assemblyName, "WithheldTests")
+            || EndsWithSegment(assemblyName, "ArchitectureTests")) return ArchitectureLayer.Test;
         if (EndsWithSegment(assemblyName, "Kernel")) return ArchitectureLayer.Domain;
         if (EndsWithSegment(assemblyName, "Platform")) return ArchitectureLayer.Infrastructure;
         if (EndsWithSegment(assemblyName, "WebApi")) return ArchitectureLayer.WebApi;

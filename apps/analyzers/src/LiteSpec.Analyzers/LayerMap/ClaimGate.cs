@@ -34,8 +34,8 @@ internal static class ClaimGate
     /// <summary>The first test rule number; test rules run from LS4001 through LS4010.</summary>
     private const int FirstTestRule = 4001;
 
-    /// <summary>The last test rule number; test rules run from LS4001 through LS4010.</summary>
-    private const int LastTestRule = 4010;
+    /// <summary>The last test rule number; test rules run from LS4001 through LS4011.</summary>
+    private const int LastTestRule = 4011;
 
     /// <summary>Reads each analyzer options' claim once, so the project file text reads at most once per compilation.</summary>
     private static readonly ConditionalWeakTable<AnalyzerOptions, LayerClaims> Cache = new ConditionalWeakTable<AnalyzerOptions, LayerClaims>();

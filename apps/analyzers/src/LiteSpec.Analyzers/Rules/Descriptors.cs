@@ -822,6 +822,66 @@ internal static class Descriptors
     /// <summary>The LS2078 descriptor under its semantic name: Outer-layer type exceeds size budget.</summary>
     public static readonly DiagnosticDescriptor OuterLayerSrpBudget = LS2078;
 
+    /// <summary>The LS2080 descriptor: Domain code references a clock port or reads system time directly.</summary>
+    public static readonly DiagnosticDescriptor LS2080 = Create("LS2080", DomainCategory, Nondeterminism,
+        "Domain code references a clock port or reads system time",
+        "'{0}' references '{1}'; pass the instant into Domain from the handler instead",
+        "Domain types receive instants as values from handlers and never depend on TimeProvider, IHandledClock, or DateTime/DateTimeOffset Now/UtcNow.");
+
+    /// <summary>The LS2081 descriptor: Closed-set base lacks nested cases or has a top-level subtype.</summary>
+    public static readonly DiagnosticDescriptor LS2081 = Create("LS2081", DomainCategory, ClosedSets,
+        "Closed-set hierarchy is not closed by nesting",
+        "Closed-set type '{0}' {1}",
+        "Every closed-set base declares at least one nested case, and no top-level type derives from a closed-set base.");
+
+    /// <summary>The LS2082 descriptor: Closed-set base lacks the private parameterless persistence constructor.</summary>
+    public static readonly DiagnosticDescriptor LS2082 = Create("LS2082", DomainCategory, ClosedSets,
+        "Closed-set base lacks a private parameterless constructor",
+        "Closed-set base '{0}' declares nested sealed cases without a private parameterless constructor",
+        "Document stores distinguish closed-set cases when the base declares a private parameterless constructor.");
+
+    /// <summary>The LS2083 descriptor: Domain type models an append-only history or audit entry.</summary>
+    public static readonly DiagnosticDescriptor LS2083 = Create("LS2083", DomainCategory, DomainOuterLayers,
+        "Domain type models a history or audit entry",
+        "Domain type '{0}' ends in HistoryEntry or AuditEntry; move history tracking to projections or audit logs",
+        "Write-model aggregates never store append-only history or audit entry collections inside the Domain.");
+
+    /// <summary>The LS2084 descriptor: Domain type leaks persistence revision or version conflicts.</summary>
+    public static readonly DiagnosticDescriptor LS2084 = Create("LS2084", DomainCategory, DomainOuterLayers,
+        "Domain type leaks persistence revision or version conflict",
+        "Domain member '{0}' {1}",
+        "Domain methods take no expectedVersion/expectedRevision parameter, aggregate bases own no Version/CreatedAt/UpdatedAt property, and Domain exceptions name no VersionConflict or ConcurrencyConflict.");
+
+    /// <summary>The LS2085 descriptor: Anchored Domain name exceeds concept cap, repeats a word, or uses a redundant reference suffix.</summary>
+    public static readonly DiagnosticDescriptor LS2085 = Create("LS2085", DomainCategory, RoleSuffixes,
+        "Domain type name violates anchored naming rules",
+        "Domain type '{0}' {1}",
+        "Anchored public Domain names repeat no concept word and end in no redundant EvidenceReference, IdentityReference, BindingReference, or IdReference suffix.");
+
+    /// <summary>The LS2086 descriptor: Handler injects pipeline-owned authorization or audit trail collaborator.</summary>
+    public static readonly DiagnosticDescriptor LS2086 = Create("LS2086", LayersCategory, RespectLayerDirection,
+        "Handler injects pipeline-owned authorization or audit collaborator",
+        "Handler '{0}' injects '{1}'; keep authorization and audit trail writes in the pipeline stages",
+        "Command and query handlers never inject IAccessAuthorizer or IAuditTrail directly.");
+
+    /// <summary>The LS2087 descriptor: Multiple audit definitions target the same message type.</summary>
+    public static readonly DiagnosticDescriptor LS2087 = Create("LS2087", LayersCategory, RespectLayerDirection,
+        "Multiple audit definitions target the same message type",
+        "Message type '{0}' has multiple IAuditDefinition implementations ({1})",
+        "Each message declares its audit position and target selector in at most one IAuditDefinition implementation.");
+
+    /// <summary>The LS2088 descriptor: Repository query method lacks tenant or parent scope parameter.</summary>
+    public static readonly DiagnosticDescriptor LS2088 = Create("LS2088", LayersCategory, TenantScopedRecords,
+        "Repository query method lacks tenant or parent scope parameter",
+        "Repository method '{0}.{1}' returns a collection without a scope or tenant identifier parameter",
+        "Repository collection query methods carry an explicit tenant or parent-scope parameter unless marked globally scoped.");
+
+    /// <summary>The LS2089 descriptor: Integration event exposes a Domain type or personal data field.</summary>
+    public static readonly DiagnosticDescriptor LS2089 = Create("LS2089", LayersCategory, ModuleContracts,
+        "Integration event exposes a Domain type or personal data field",
+        "Integration event '{0}.{1}' {2}",
+        "Contracts integration events never expose Domain types or personal data fields (Email, PhoneNumber, Address, HolderName, BuyerName, AttendeeName).");
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
@@ -948,6 +1008,12 @@ internal static class Descriptors
         "Test method is missing Arrange, Act, or Assert phase comment",
         "Test '{0}' {1}",
         "Every non-generated Fact or Theory method marks its three phases with // Arrange, // Act, and // Assert comments in ascending order.");
+
+    /// <summary>The LS4011 descriptor: Acceptance test sends an unjustified raw HTTP request outside Support.</summary>
+    public static readonly DiagnosticDescriptor LS4011 = Create("LS4011", TestsCategory, ScenarioProof,
+        "Acceptance test sends an unjustified raw HTTP request",
+        "Call '{0}' bypasses the generated contract client without a justifying comment directly above it",
+        "Acceptance tests outside Support/ call typed HTTP drivers or the generated OpenAPI client; deliberate raw requests carry a justifying comment on the line directly above.");
 
     /// <summary>The LS5003 descriptor: Code element carries the wrong number of marks.</summary>
     public static readonly DiagnosticDescriptor LS5003 = Create("LS5003", TraceabilityCategory, PointToRecords,

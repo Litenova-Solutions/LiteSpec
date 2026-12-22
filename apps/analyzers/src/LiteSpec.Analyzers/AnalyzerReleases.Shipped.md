@@ -142,3 +142,14 @@ LS5015 | LiteSpec.Traceability | Error | Descriptors
 LS5016 | LiteSpec.Traceability | Error | Descriptors
 LS5017 | LiteSpec.Traceability | Error | Descriptors
 LS5018 | LiteSpec.Traceability | Error | Descriptors
+LS2080 | LiteSpec.Domain | Error | Descriptors
+LS2081 | LiteSpec.Domain | Error | Descriptors
+LS2082 | LiteSpec.Domain | Error | Descriptors
+LS2083 | LiteSpec.Domain | Error | Descriptors
+LS2084 | LiteSpec.Domain | Error | Descriptors
+LS2085 | LiteSpec.Domain | Error | Descriptors
+LS2086 | LiteSpec.Layers | Error | Descriptors
+LS2087 | LiteSpec.Layers | Error | Descriptors
+LS2088 | LiteSpec.Layers | Error | Descriptors
+LS2089 | LiteSpec.Layers | Error | Descriptors
+LS4011 | LiteSpec.Tests | Error | Descriptors

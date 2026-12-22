@@ -475,6 +475,8 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `reads` | use case, reaction, job | aggregate, setting, read model, rule table | reads | is read by |
 | `consistency.boundBy` | use case | rule | is kept by | keeps |
 | `consistency.guards` | use case | aggregate | holds the guard of | is guarded by |
+| `sweep.aggregate` | use case | aggregate | sweeps | is swept by |
+| `sweep.dispatches` | use case | use case | dispatches | is dispatched by |
 | `conflicts.refusal` | use case | refusal | is refused as | is the refusal for |
 | `effects.sends` | use case, reaction, job | notification | sends | is sent by |
 | `effects.calls` | use case, reaction, job | external operation | calls | is called by |

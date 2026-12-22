@@ -161,3 +161,14 @@ Rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS501
 - [LS5016: Mark Uses Invalid or Missing Facet](ls5016.md): reports a supporting artifact mark with a missing or invalid facet, or a primary mark with a facet.
 - [LS5017: Application Type Has No Recognized Role](ls5017.md): reports a top-level class or struct in a claimed Application folder outside exempt folders without a recognized role suffix.
 - [LS5018: Code Disagrees With Synced Model Bridge](ls5018.md): reports spec-to-code parity mismatches against the synced `litespec-model.json` Roslyn `AdditionalFile`.
+- [LS2080: Domain Clock Reference](ls2080.md): Domain code references a clock port or reads system time directly.
+- [LS2081: Closed Set Not Closed by Nesting](ls2081.md): Closed-set base lacks nested cases or has a top-level derived type.
+- [LS2082: Closed Set Lacks Persistence Constructor](ls2082.md): Closed-set base lacks a private parameterless constructor for store round-tripping.
+- [LS2083: Domain History or Audit Entry](ls2083.md): Domain type models an append-only history or audit entry inside the write model.
+- [LS2084: Domain Revision or Version Leak](ls2084.md): Domain type leaks persistence revision/version parameters, base properties, or conflict exceptions.
+- [LS2085: Anchored Domain Naming Violation](ls2085.md): Public Domain type repeats a concept word or ends in a redundant reference suffix.
+- [LS2086: Handler Injects Pipeline Collaborator](ls2086.md): Command or query handler injects IAccessAuthorizer or IAuditTrail directly.
+- [LS2087: Duplicate Audit Definition](ls2087.md): More than one IAuditDefinition implementation targets the same message type.
+- [LS2088: Repository Query Lacks Scope Parameter](ls2088.md): Repository collection query method omits an explicit tenant or parent scope parameter.
+- [LS2089: Integration Event Contract Leak](ls2089.md): Contracts integration event exposes a Domain type or personal data field name.
+- [LS4011: Unjustified Raw Acceptance Request](ls4011.md): Acceptance test outside Support/ calls world.SendAsync/ArrangeAsync/SendBytesAsync without a justifying comment above it.

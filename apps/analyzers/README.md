@@ -216,6 +216,17 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS4008` | `TestInSupportFolderAnalyzer` | Test |
 | `LS4009` | `TestNamingConventionAnalyzer` | Test |
 | `LS4010` | `TestArrangeActAssertCommentAnalyzer` | Test |
+| `LS2080` | `DomainClockAnalyzer` | Domain |
+| `LS2081` | `ClosedSetNestingAnalyzer` | Domain |
+| `LS2082` | `ClosedSetPersistenceAnalyzer` | Domain |
+| `LS2083` | `DomainBoundsAnalyzer` | Domain |
+| `LS2084` | `DomainRevisionAnalyzer` | Domain |
+| `LS2085` | `DomainNamingConceptAnalyzer` | Domain |
+| `LS2086` | `PipelineStageLeakAnalyzer` | Application |
+| `LS2087` | `AuditTargetDefinitionAnalyzer` | Application |
+| `LS2088` | `RepositoryTenancyAnalyzer` | Domain |
+| `LS2089` | `IntegrationEventContractAnalyzer` | Contracts |
+| `LS4011` | `AcceptanceClientBoundaryAnalyzer` | Test |
 | `LS5003` | `MarkCountAnalyzer` | Every layer |
 | `LS5004` | `MarkStyleAnalyzer` | Every layer |
 | `LS5005` | `RuntimeValueAnalyzer` | Domain |
@@ -317,6 +328,7 @@ The unit tests prove each rule alone. This check proves the packed package repor
 4. Add a breaching file under a `Domain/` folder, such as an enum, and a compliant file, such as the matching record hierarchy from the analyzer tests.
 5. Build the scratch project. The build reports an `LS1002` error on the enum name and stays silent on the record hierarchy. When a rule stays silent everywhere, or reports outside its layer, revisit `AppliesTo` and the test harness rather than the packaging.
 6. Remove the scratch folder once the check passes, leaving no stray project on disk.
+
 
 ## Limits
 
