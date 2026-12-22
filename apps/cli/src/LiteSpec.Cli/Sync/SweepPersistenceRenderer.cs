@@ -182,7 +182,8 @@ internal static class SweepPersistenceRenderer
             var useCasePascal = SyncNaming.ModulePascal(spec.UseCaseName);
             var targetUseCasePascal = SyncNaming.ModulePascal(targetUseCaseName);
             var idType = $"{spec.AggregatePascal}Id";
-            var idNamespace = ResolveIdNamespace(model, moduleNamespace, spec.Module, spec.AggregatePlural);
+            var idNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, idType)
+                ?? ResolveIdNamespace(model, moduleNamespace, spec.Module, spec.AggregatePlural);
             var portInterface = $"I{spec.PortStem}";
             var portNamespace = $"{moduleNamespace}.Ports.{spec.PortStem}";
             var readerClass = $"Marten{spec.PortStem}";
