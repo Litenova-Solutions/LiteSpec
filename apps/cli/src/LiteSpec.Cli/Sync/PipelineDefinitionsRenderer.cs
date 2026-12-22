@@ -54,8 +54,10 @@ static class PipelineDefinitionsRenderer
         var requiredAuthorizationNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, "RequiredAuthorization");
         var authorizationSubjectNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, "AuthorizationSubject");
         var scopeCheckNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, "ScopeCheck");
+        var requiredSelfNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, "RequiredSelf");
         var requiredAuthorizationSupported = requiredAuthorizationNamespace is { Length: > 0 }
             && authorizationSubjectNamespace is { Length: > 0 };
+        var requiredSelfSupported = requiredSelfNamespace is { Length: > 0 };
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
@@ -92,10 +94,20 @@ static class PipelineDefinitionsRenderer
                     scopeCheckNamespace)
                 : null;
 
+            var requiredSelf = requiredSelfSupported
+                ? RequiredSelfContextOf(record, requiredSelfNamespace!)
+                : null;
+
             if (requiredAuthorization is not null)
             {
                 var authorizationIndex = declared.IndexOf("Authorization");
                 declared.Insert(authorizationIndex >= 0 ? authorizationIndex + 1 : 0, "RequiredAuthorization");
+            }
+
+            if (requiredSelf is not null)
+            {
+                var authorizationIndex = declared.IndexOf("Authorization");
+                declared.Insert(authorizationIndex >= 0 ? authorizationIndex + 1 : 0, "RequiredSelf");
             }
 
             if (declared.Count == 0)
@@ -151,7 +163,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers, auditCategorySupported, auditTargetKindSupported, requiredAuthorization) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers, auditCategorySupported, auditTargetKindSupported, requiredAuthorization, requiredSelf) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(targetPath, content));
                 }
@@ -267,13 +279,15 @@ static class PipelineDefinitionsRenderer
     /// <param name="auditCategorySupported">Whether the consumer's <c>AuditDeclaration</c> exposes a category; when false, the audited declaration omits the stated category.</param>
     /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind; when false, the audited declaration omits the stated target kind.</param>
     /// <param name="requiredAuthorization">The resolved target authorization context for the RequiredAuthorization concern, or null to render none.</param>
+    /// <param name="requiredSelf">The resolved self-authorization context for the RequiredSelf concern, or null to render none.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null, bool auditCategorySupported = true, bool auditTargetKindSupported = true, RequiredAuthorizationContext? requiredAuthorization = null)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null, bool auditCategorySupported = true, bool auditTargetKindSupported = true, RequiredAuthorizationContext? requiredAuthorization = null, RequiredSelfContext? requiredSelf = null)
     {
         var block = concern switch
         {
             "Authorization" => AuthorizationBlock(useCase, message, inTenantIsMethod),
             "RequiredAuthorization" => requiredAuthorization is null ? null : RequiredAuthorizationBlock(useCase, message, requiredAuthorization),
+            "RequiredSelf" => requiredSelf is null ? null : RequiredSelfBlock(useCase, message, requiredSelf),
             "Audit" => AuditBlock(useCase, message, auditCategorySupported, auditTargetKindSupported),
             "Tenancy" => TenancyBlock(useCase, message),
             "Idempotency" => IdempotencyBlock(useCase, message, handWrittenMessageMembers),
@@ -286,7 +300,7 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        var usings = UsingsOf(concern, string.Join('\n', block), inputsNamespace, definitionsNamespace, accessPoliciesNamespace, outputsNamespace, requiredAuthorization);
+        var usings = UsingsOf(concern, string.Join('\n', block), inputsNamespace, definitionsNamespace, accessPoliciesNamespace, outputsNamespace, requiredAuthorization, requiredSelf);
 
         var lines = new List<string>(SyncNaming.FileHeaderLines());
 
@@ -311,8 +325,9 @@ static class PipelineDefinitionsRenderer
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
     /// <param name="explicitOutputsNamespace">Optional resolved namespace holding the result type.</param>
     /// <param name="requiredAuthorization">The resolved target authorization context for the RequiredAuthorization concern, or null.</param>
+    /// <param name="requiredSelf">The resolved self-authorization context for the RequiredSelf concern, or null.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static IReadOnlyList<string> UsingsOf(string concern, string blockText, string inputsNamespace, string definitionsNamespace, string? accessPoliciesNamespace = null, string? explicitOutputsNamespace = null, RequiredAuthorizationContext? requiredAuthorization = null)
+    private static IReadOnlyList<string> UsingsOf(string concern, string blockText, string inputsNamespace, string definitionsNamespace, string? accessPoliciesNamespace = null, string? explicitOutputsNamespace = null, RequiredAuthorizationContext? requiredAuthorization = null, RequiredSelfContext? requiredSelf = null)
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal) { inputsNamespace };
         var resolvedOutputs = explicitOutputsNamespace is { Length: > 0 }
@@ -349,6 +364,16 @@ static class PipelineDefinitionsRenderer
                     {
                         usings.Add(scopeCheck.Namespace);
                     }
+                }
+
+                break;
+            case "RequiredSelf":
+                usings.Add("LiteBus.Messaging.Abstractions");
+                usings.Add("System.CodeDom.Compiler");
+
+                if (requiredSelf is not null)
+                {
+                    usings.Add(requiredSelf.RequiredSelfNamespace);
                 }
 
                 break;
@@ -511,7 +536,8 @@ static class PipelineDefinitionsRenderer
     /// <param name="Identifies">The aggregate or actor the input identifies, or null.</param>
     /// <param name="Role">The input role as written, or null.</param>
     /// <param name="Optional">Whether the record marks the input optional.</param>
-    private sealed record InputFact(string RawName, string PascalName, string? Type, string? Identifies, string? Role, bool Optional);
+    /// <param name="Origin">The input origin as written (e.g. caller, claim, derived), or null.</param>
+    private sealed record InputFact(string RawName, string PascalName, string? Type, string? Identifies, string? Role, bool Optional, string? Origin = null);
 
     /// <summary>The resolved hold key of one command: its template, its per-guard templates for a multiple hold, and whether it names undeclared inputs.</summary>
     /// <param name="Template">The single hold key template, or the joined per-guard templates of a multiple hold.</param>
@@ -547,7 +573,8 @@ static class PipelineDefinitionsRenderer
                     TextOf(entry, RecordFields.Type),
                     TextOf(entry, RecordFields.Identifies),
                     TextOf(entry, RecordFields.Role),
-                    BoolOf(entry, RecordFields.Optional) || BoolMemberOf(entry, RecordFields.Required) == false));
+                    BoolOf(entry, RecordFields.Optional) || BoolMemberOf(entry, RecordFields.Required) == false,
+                    TextOf(entry, RecordFields.Origin)));
             }
         }
 
@@ -1230,6 +1257,7 @@ static class PipelineDefinitionsRenderer
     [
         ("AuthorizationDeclaration", "Authorization"),
         ("RequiredAuthorization", "RequiredAuthorization"),
+        ("RequiredSelf", "RequiredSelf"),
         ("AuditDeclaration", "Audit"),
         ("TenancyDeclaration", "Tenancy"),
         ("IdempotencyDeclaration", "Idempotency"),
@@ -1620,6 +1648,69 @@ static class PipelineDefinitionsRenderer
     /// <param name="PropertyName">The message property carrying the secondary aggregate identifier.</param>
     internal sealed record RequiredAuthorizationScopeCheck(string TypeName, string Namespace, string PropertyName);
 
+    /// <summary>The resolved self-authorization of one use case: the Platform RequiredSelf namespace and the non-claim target account property name.</summary>
+    /// <param name="RequiredSelfNamespace">The namespace declaring <c>RequiredSelf</c>.</param>
+    /// <param name="TargetPropertyName">The message property carrying the target user-account identifier.</param>
+    internal sealed record RequiredSelfContext(string RequiredSelfNamespace, string TargetPropertyName);
+
+    /// <summary>
+    ///     Resolves the self-authorization of one use case, or null when it renders none: emits only when the use case
+    ///     uses a self grant, carries a claim input identifying the acting account, and carries a separate non-claim
+    ///     required input identifying the same user-account aggregate (such as AccountId).
+    /// </summary>
+    /// <param name="record">The use case record.</param>
+    /// <param name="requiredSelfNamespace">The namespace declaring <c>RequiredSelf</c>.</param>
+    /// <returns>The resolved context, or null.</returns>
+    private static RequiredSelfContext? RequiredSelfContextOf(Record record, string requiredSelfNamespace)
+    {
+        var access = ObjectOf(record.Raw, RecordFields.Access);
+        var grant = TextOf(access, RecordFields.Grant);
+
+        if (grant is null
+            || (!string.Equals(grant, "self", StringComparison.Ordinal)
+                && !grant.StartsWith("self(", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        var inputs = InputsOf(record);
+        var claimAccount = inputs.FirstOrDefault(input =>
+            string.Equals(input.Origin, "claim", StringComparison.Ordinal)
+            && IsTargetInput(input)
+            && input.Identifies is { Length: > 0 });
+
+        if (claimAccount is null)
+        {
+            return null;
+        }
+
+        var target = inputs.FirstOrDefault(input =>
+            !string.Equals(input.Origin, "claim", StringComparison.Ordinal)
+            && IsTargetInput(input)
+            && string.Equals(input.Identifies, claimAccount.Identifies, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(input.PascalName, claimAccount.PascalName, StringComparison.Ordinal));
+
+        return target is null ? null : new RequiredSelfContext(requiredSelfNamespace, target.PascalName);
+    }
+
+    /// <summary>Renders the required self definition targeting the explicit account input property.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="message">The message type name.</param>
+    /// <param name="context">The resolved self-authorization context.</param>
+    /// <returns>The class lines.</returns>
+    private static List<string> RequiredSelfBlock(Record useCase, string message, RequiredSelfContext context)
+    {
+        var lines = DefinitionDocs($"Declares that {useCase.Title} may only be taken by the account it names.", useCase.Id, "authorization");
+        lines.Add("[GeneratedCode(\"LiteSpec.Cli\", \"7.0.0\")]");
+        lines.Add($"internal sealed class {message}RequiredSelfDefinition : IMessageDefinition<{message}, RequiredSelf>");
+        lines.Add("{");
+        lines.Add("    /// <summary>Gets the required self target the guard evaluates for the message.</summary>");
+        lines.Add($"    public RequiredSelf Value => RequiredSelf.Of<{message}>(message => message.{context.TargetPropertyName}.Value);");
+        lines.Add("}");
+
+        return lines;
+    }
+
     /// <summary>
     ///     Resolves the target authorization of one use case, or null when it renders none: a self-scoped or public use
     ///     case, a record whose target input is optional, or a record with no input identifying its target aggregate.
@@ -1645,8 +1736,12 @@ static class PipelineDefinitionsRenderer
         string? scopeCheckNamespace)
     {
         var access = ObjectOf(record.Raw, RecordFields.Access);
+        var grant = TextOf(access, RecordFields.Grant);
 
-        if (TextOf(access, RecordFields.Scope) == "self" || TextOf(access, RecordFields.Grant) == "public")
+        if (TextOf(access, RecordFields.Scope) == "self"
+            || grant == "public"
+            || grant == "self"
+            || grant?.StartsWith("self(", StringComparison.Ordinal) == true)
         {
             return null;
         }

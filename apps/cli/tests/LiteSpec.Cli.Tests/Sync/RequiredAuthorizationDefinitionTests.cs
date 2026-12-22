@@ -132,6 +132,31 @@ public sealed class RequiredAuthorizationDefinitionTests
             candidate => candidate.AbsolutePath.EndsWith("ExtendLoanCommandRequiredAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>When Platform declares RequiredSelf and a self-granted use case carries both a claim acting account and a distinct caller target account, RequiredSelfDefinition renders and RequiredAuthorizationDefinition does not.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void GeneratesRequiredSelfDefinitionWhenTargetAccountDiffersFromClaimAccount()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        WritePlatformAuthorizationTypes(temp.Path, includeScopeCheck: false);
+        File.WriteAllText(
+            Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Authorization", "RequiredSelf.cs"),
+            "namespace Library.Platform.Authorization;\n\npublic sealed class RequiredSelf;\n");
+        var selfCommand = TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            """{"title": "Extend Loan", "kind": "command", "access": {"grant": "self(permission/manage-own)", "tenant": "none"}, "inputs": [{"name": "accountId", "meaning": "Target account.", "type": "id", "origin": "caller", "identifies": "aggregate/lending.loan"}, {"name": "actingAccountId", "meaning": "Acting account.", "type": "id", "origin": "claim", "identifies": "aggregate/lending.loan"}]}""");
+
+        var plan = Build(temp.Path, selfCommand);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommandRequiredAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        var selfFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommandRequiredSelfDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal sealed class ExtendLoanCommandRequiredSelfDefinition : IMessageDefinition<ExtendLoanCommand, RequiredSelf>", selfFile.Content);
+        Assert.Contains("public RequiredSelf Value => RequiredSelf.Of<ExtendLoanCommand>(message => message.AccountId.Value);", selfFile.Content);
+    }
+
     /// <summary>Builds the pipeline-definitions plan of the loan aggregate and one use case record.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <param name="record">The use case record.</param>
