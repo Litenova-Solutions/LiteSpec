@@ -345,7 +345,7 @@ static partial class SyncPlan
             var moduleFolder = ResolveDotnetFolder(model.Config.Root, effectiveTarget, module);
             var contractsInputs = ResolveCaseInsensitivePath(ResolveContractsFolder(moduleFolder), segment, stem, "Inputs");
             var appInputs = ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment, stem, "Inputs");
-            isPublic = Directory.Exists(contractsInputs) && !Directory.Exists(appInputs);
+            isPublic = HasCSharpFiles(contractsInputs) && !HasCSharpFiles(appInputs);
         }
 
         var homeNamespace = isPublic
@@ -353,6 +353,26 @@ static partial class SyncPlan
             : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
 
         return (homeNamespace + ".Inputs", homeNamespace + ".Outputs");
+    }
+
+    /// <summary>Whether <paramref name="directory" /> exists and contains at least one C# source file not marked deleted.</summary>
+    /// <param name="directory">The directory to inspect.</param>
+    /// <returns>True when a live C# source file sits directly inside <paramref name="directory" />.</returns>
+    private static bool HasCSharpFiles(string directory)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return false;
+        }
+
+        try
+        {
+            return Directory.EnumerateFiles(directory, "*.cs").Any(path => !IsDeletedPath(path));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Whether a use case's messages are placed in <c>Contracts</c> rather than <c>Application.UseCases</c>, matching <see cref="UseCaseMessagesRenderer"/>.</summary>
