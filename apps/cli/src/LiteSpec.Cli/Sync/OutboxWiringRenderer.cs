@@ -1698,8 +1698,17 @@ static class OutboxWiringRenderer
                 }
             }
 
+            var ambiguousInterfaces = services[module]
+                .GroupBy(entry => entry.InterfaceName, StringComparer.Ordinal)
+                .Where(group => group.Select(entry => entry.ImplementationName).Distinct(StringComparer.Ordinal).Count() > 1)
+                .Select(group => group.Key)
+                .ToHashSet(StringComparer.Ordinal);
+            var resolvedServices = ambiguousInterfaces.Count == 0
+                ? services[module]
+                : services[module].Where(entry => !ambiguousInterfaces.Contains(entry.InterfaceName)).ToList();
+
             byModule[module] = new ModuleWiringRenderer.GeneratedServices(
-                services[module],
+                resolvedServices,
                 options[module],
                 [.. harvest[module].OrderBy(name => name, StringComparer.Ordinal).Select(name => new ModuleWiringRenderer.OutboxHarvestEntry(name))],
                 problems,
