@@ -51,6 +51,11 @@ static class PipelineDefinitionsRenderer
         var inTenantIsMethod = InTenantIsMethodOf(model);
         var auditCategorySupported = PlatformTypeLocator.HasTypeMember(model, "AuditDeclaration", "Category") != false;
         var auditTargetKindSupported = PlatformTypeLocator.HasTypeMember(model, "AuditDeclaration", "TargetKind") != false;
+        var requiredAuthorizationNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, "RequiredAuthorization");
+        var authorizationSubjectNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, "AuthorizationSubject");
+        var scopeCheckNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, "ScopeCheck");
+        var requiredAuthorizationSupported = requiredAuthorizationNamespace is { Length: > 0 }
+            && authorizationSubjectNamespace is { Length: > 0 };
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
@@ -76,6 +81,22 @@ static class PipelineDefinitionsRenderer
             }
 
             var declared = DeclaredConcerns(record, kind);
+            var requiredAuthorization = requiredAuthorizationSupported
+                ? RequiredAuthorizationContextOf(
+                    model,
+                    record,
+                    module,
+                    SyncNaming.ResolveModule(target.Namespace, module),
+                    requiredAuthorizationNamespace!,
+                    authorizationSubjectNamespace!,
+                    scopeCheckNamespace)
+                : null;
+
+            if (requiredAuthorization is not null)
+            {
+                var authorizationIndex = declared.IndexOf("Authorization");
+                declared.Insert(authorizationIndex >= 0 ? authorizationIndex + 1 : 0, "RequiredAuthorization");
+            }
 
             if (declared.Count == 0)
             {
@@ -130,7 +151,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers, auditCategorySupported, auditTargetKindSupported) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers, auditCategorySupported, auditTargetKindSupported, requiredAuthorization) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(targetPath, content));
                 }
@@ -166,14 +187,16 @@ static class PipelineDefinitionsRenderer
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <param name="auditCategorySupported">Whether the consumer's <c>AuditDeclaration</c> exposes a category; when false, the audited declaration omits the stated category.</param>
     /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind; when false, the audited declaration omits the stated target kind.</param>
+    /// <param name="requiredAuthorization">The resolved target authorization context, or null to render no required authorization definition.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, bool inTenantIsMethod = true, bool auditCategorySupported = true, bool auditTargetKindSupported = true)
+    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, bool inTenantIsMethod = true, bool auditCategorySupported = true, bool auditTargetKindSupported = true, RequiredAuthorizationContext? requiredAuthorization = null)
     {
         var blocks = new List<(string Concern, List<string> Lines)>();
 
         foreach (var (concern, render) in new (string Concern, Func<List<string>?> Render)[]
         {
             ("Authorization", () => AuthorizationBlock(useCase, message, inTenantIsMethod)),
+            ("RequiredAuthorization", () => requiredAuthorization is null ? null : RequiredAuthorizationBlock(useCase, message, requiredAuthorization)),
             ("Audit", () => AuditBlock(useCase, message, auditCategorySupported, auditTargetKindSupported)),
             ("Tenancy", () => TenancyBlock(useCase, message)),
             ("Idempotency", () => IdempotencyBlock(useCase, message)),
@@ -195,7 +218,7 @@ static class PipelineDefinitionsRenderer
 
         foreach (var (concern, lines) in blocks)
         {
-            usings.UnionWith(UsingsOf(concern, string.Join('\n', lines), inputsNamespace, definitionsNamespace, accessPoliciesNamespace));
+            usings.UnionWith(UsingsOf(concern, string.Join('\n', lines), inputsNamespace, definitionsNamespace, accessPoliciesNamespace, null, requiredAuthorization));
         }
 
         if (blocks.Count == 0)
@@ -234,7 +257,7 @@ static class PipelineDefinitionsRenderer
     /// </summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name, such as SubmitExpenseCommand.</param>
-    /// <param name="concern">The pipeline concern: Authorization, Audit, Tenancy, Idempotency or Hold.</param>
+    /// <param name="concern">The pipeline concern: Authorization, RequiredAuthorization, Audit, Tenancy, Idempotency or Hold.</param>
     /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
@@ -243,12 +266,14 @@ static class PipelineDefinitionsRenderer
     /// <param name="handWrittenMessageMembers">Optional member names declared on a hand-written message type in source, so derived inputs explicitly carried by a hand-written command still render <c>KeyedBy</c>.</param>
     /// <param name="auditCategorySupported">Whether the consumer's <c>AuditDeclaration</c> exposes a category; when false, the audited declaration omits the stated category.</param>
     /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind; when false, the audited declaration omits the stated target kind.</param>
+    /// <param name="requiredAuthorization">The resolved target authorization context for the RequiredAuthorization concern, or null to render none.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null, bool auditCategorySupported = true, bool auditTargetKindSupported = true)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null, bool auditCategorySupported = true, bool auditTargetKindSupported = true, RequiredAuthorizationContext? requiredAuthorization = null)
     {
         var block = concern switch
         {
             "Authorization" => AuthorizationBlock(useCase, message, inTenantIsMethod),
+            "RequiredAuthorization" => requiredAuthorization is null ? null : RequiredAuthorizationBlock(useCase, message, requiredAuthorization),
             "Audit" => AuditBlock(useCase, message, auditCategorySupported, auditTargetKindSupported),
             "Tenancy" => TenancyBlock(useCase, message),
             "Idempotency" => IdempotencyBlock(useCase, message, handWrittenMessageMembers),
@@ -261,7 +286,7 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        var usings = UsingsOf(concern, string.Join('\n', block), inputsNamespace, definitionsNamespace, accessPoliciesNamespace, outputsNamespace);
+        var usings = UsingsOf(concern, string.Join('\n', block), inputsNamespace, definitionsNamespace, accessPoliciesNamespace, outputsNamespace, requiredAuthorization);
 
         var lines = new List<string>(SyncNaming.FileHeaderLines());
 
@@ -279,14 +304,15 @@ static class PipelineDefinitionsRenderer
     }
 
     /// <summary>The using namespaces one definition block references: the message inputs and outputs, the LiteBus namespace of its concern, the platform access policies when the block names them, and the System and System.Collections.Generic candidates, pruned by <see cref="SyncNaming.TrimUsings" /> when the block names none of their members.</summary>
-    /// <param name="concern">The pipeline concern: Authorization, Audit, Tenancy, Idempotency or Hold.</param>
+    /// <param name="concern">The pipeline concern: Authorization, RequiredAuthorization, Audit, Tenancy, Idempotency or Hold.</param>
     /// <param name="blockText">The rendered block text the usings are read from.</param>
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
     /// <param name="explicitOutputsNamespace">Optional resolved namespace holding the result type.</param>
+    /// <param name="requiredAuthorization">The resolved target authorization context for the RequiredAuthorization concern, or null.</param>
     /// <returns>The using namespace names in sorted order.</returns>
-    private static IReadOnlyList<string> UsingsOf(string concern, string blockText, string inputsNamespace, string definitionsNamespace, string? accessPoliciesNamespace = null, string? explicitOutputsNamespace = null)
+    private static IReadOnlyList<string> UsingsOf(string concern, string blockText, string inputsNamespace, string definitionsNamespace, string? accessPoliciesNamespace = null, string? explicitOutputsNamespace = null, RequiredAuthorizationContext? requiredAuthorization = null)
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal) { inputsNamespace };
         var resolvedOutputs = explicitOutputsNamespace is { Length: > 0 }
@@ -302,6 +328,29 @@ static class PipelineDefinitionsRenderer
         {
             case "Authorization":
                 usings.Add("LiteBus.Messaging.Abstractions");
+                break;
+            case "RequiredAuthorization":
+                usings.Add("LiteBus.Messaging.Abstractions");
+                usings.Add("System.Diagnostics.CodeAnalysis");
+
+                if (requiredAuthorization is not null)
+                {
+                    usings.Add(requiredAuthorization.RequiredAuthorizationNamespace);
+                    usings.Add(requiredAuthorization.AuthorizationSubjectNamespace);
+                    usings.Add(requiredAuthorization.AggregateTypeNamespace);
+
+                    if (requiredAuthorization.ScopeCheckNamespace is { Length: > 0 } scopeCheckNamespace
+                        && requiredAuthorization.ScopeChecks.Count > 0)
+                    {
+                        usings.Add(scopeCheckNamespace);
+                    }
+
+                    foreach (var scopeCheck in requiredAuthorization.ScopeChecks)
+                    {
+                        usings.Add(scopeCheck.Namespace);
+                    }
+                }
+
                 break;
             case "Audit":
                 usings.Add("LiteBus.Auditing.Abstractions");
@@ -455,13 +504,14 @@ static class PipelineDefinitionsRenderer
         lines.Add("    }");
     }
 
-    /// <summary>One declared command input read for hold-key derivation.</summary>
+    /// <summary>One declared input read for hold-key derivation and target authorization.</summary>
     /// <param name="RawName">The input name as written in the record.</param>
     /// <param name="PascalName">The input member name in PascalCase.</param>
     /// <param name="Type">The input type as written, or null.</param>
     /// <param name="Identifies">The aggregate or actor the input identifies, or null.</param>
     /// <param name="Role">The input role as written, or null.</param>
-    private sealed record InputFact(string RawName, string PascalName, string? Type, string? Identifies, string? Role);
+    /// <param name="Optional">Whether the record marks the input optional.</param>
+    private sealed record InputFact(string RawName, string PascalName, string? Type, string? Identifies, string? Role, bool Optional);
 
     /// <summary>The resolved hold key of one command: its template, its per-guard templates for a multiple hold, and whether it names undeclared inputs.</summary>
     /// <param name="Template">The single hold key template, or the joined per-guard templates of a multiple hold.</param>
@@ -496,7 +546,8 @@ static class PipelineDefinitionsRenderer
                     Naming.Pascal(name),
                     TextOf(entry, RecordFields.Type),
                     TextOf(entry, RecordFields.Identifies),
-                    TextOf(entry, RecordFields.Role)));
+                    TextOf(entry, RecordFields.Role),
+                    BoolOf(entry, RecordFields.Optional)));
             }
         }
 
@@ -1158,7 +1209,7 @@ static class PipelineDefinitionsRenderer
     }
 
     /// <summary>The pipeline concern names a definition class carries, in pipeline order.</summary>
-    private static readonly string[] Concerns = ["Authorization", "Audit", "Tenancy", "Idempotency", "Hold"];
+    private static readonly string[] Concerns = ["Authorization", "RequiredAuthorization", "Audit", "Tenancy", "Idempotency", "Hold"];
 
     /// <summary>
     ///     The definition interface names a hand-written definition class implements, each with the concern it
@@ -1178,6 +1229,7 @@ static class PipelineDefinitionsRenderer
     private static readonly (string Declaration, string Concern)[] MessageDefinitionDeclarations =
     [
         ("AuthorizationDeclaration", "Authorization"),
+        ("RequiredAuthorization", "RequiredAuthorization"),
         ("AuditDeclaration", "Audit"),
         ("TenancyDeclaration", "Tenancy"),
         ("IdempotencyDeclaration", "Idempotency"),
@@ -1540,6 +1592,186 @@ static class PipelineDefinitionsRenderer
         lines.Add("{");
         lines.Add("    /// <summary>Gets the authorization the guard evaluates for the message.</summary>");
         lines.Add($"    public AuthorizationDeclaration Authorization => {declaration};");
+        lines.Add("}");
+
+        return lines;
+    }
+
+    /// <summary>The resolved target authorization of one use case: the Platform authorizations, its primary aggregate target, and its secondary same-organizer scope checks.</summary>
+    /// <param name="RequiredAuthorizationNamespace">The namespace declaring <c>RequiredAuthorization</c>.</param>
+    /// <param name="AuthorizationSubjectNamespace">The namespace declaring <c>AuthorizationSubject</c>.</param>
+    /// <param name="ScopeCheckNamespace">The namespace declaring <c>ScopeCheck</c>, or null when the Platform declares none.</param>
+    /// <param name="AggregateTypeName">The primary target aggregate type name.</param>
+    /// <param name="AggregateTypeNamespace">The namespace declaring the primary target aggregate type.</param>
+    /// <param name="PrimaryPropertyName">The message property carrying the primary target identifier.</param>
+    /// <param name="ScopeChecks">The resolved secondary scope checks in input declaration order.</param>
+    internal sealed record RequiredAuthorizationContext(
+        string RequiredAuthorizationNamespace,
+        string AuthorizationSubjectNamespace,
+        string? ScopeCheckNamespace,
+        string AggregateTypeName,
+        string AggregateTypeNamespace,
+        string PrimaryPropertyName,
+        IReadOnlyList<RequiredAuthorizationScopeCheck> ScopeChecks);
+
+    /// <summary>One secondary same-organizer scope check of a target authorization.</summary>
+    /// <param name="TypeName">The secondary aggregate type name.</param>
+    /// <param name="Namespace">The namespace declaring the secondary aggregate type.</param>
+    /// <param name="PropertyName">The message property carrying the secondary aggregate identifier.</param>
+    internal sealed record RequiredAuthorizationScopeCheck(string TypeName, string Namespace, string PropertyName);
+
+    /// <summary>
+    ///     Resolves the target authorization of one use case, or null when it renders none: a self-scoped or public use
+    ///     case, a record whose target input is optional, or a record with no input identifying its target aggregate.
+    ///     The primary input identifies the owning aggregate; a module-level use case takes its first same-module
+    ///     aggregate input other than an organizer or tenant root. A secondary input becomes a scope check only when
+    ///     its aggregate type resolves to a declared namespace, so the render never names an unresolved type.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="record">The use case record.</param>
+    /// <param name="module">The kebab-case module name of the record.</param>
+    /// <param name="moduleNamespace">The C# namespace root of the module.</param>
+    /// <param name="requiredAuthorizationNamespace">The namespace declaring <c>RequiredAuthorization</c>.</param>
+    /// <param name="authorizationSubjectNamespace">The namespace declaring <c>AuthorizationSubject</c>.</param>
+    /// <param name="scopeCheckNamespace">The namespace declaring <c>ScopeCheck</c>, or null when the Platform declares none.</param>
+    /// <returns>The resolved context, or null.</returns>
+    private static RequiredAuthorizationContext? RequiredAuthorizationContextOf(
+        ProjectModel model,
+        Record record,
+        string module,
+        string moduleNamespace,
+        string requiredAuthorizationNamespace,
+        string authorizationSubjectNamespace,
+        string? scopeCheckNamespace)
+    {
+        var access = ObjectOf(record.Raw, RecordFields.Access);
+
+        if (TextOf(access, RecordFields.Scope) == "self" || TextOf(access, RecordFields.Grant) == "public")
+        {
+            return null;
+        }
+
+        var inputs = InputsOf(record);
+        var owningAggregate = UseCaseQueries.AggregateOf(model, record);
+        InputFact? primary = null;
+        string? aggregateName = null;
+
+        if (owningAggregate is not null)
+        {
+            foreach (var input in inputs)
+            {
+                if (IsTargetInput(input)
+                    && string.Equals(input.Identifies, owningAggregate.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    primary = input;
+                    break;
+                }
+            }
+
+            if (primary is not null
+                && Identifiers.TrySplit(owningAggregate.Id, out _, out _, out var holder)
+                && holder.Length > 0)
+            {
+                aggregateName = holder;
+            }
+        }
+        else
+        {
+            foreach (var input in inputs)
+            {
+                if (!IsTargetInput(input)
+                    || !SyncNaming.TrySplitAggregateIdentifies(input.Identifies, out var home, out var name)
+                    || (home is not null && !string.Equals(home, module, StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(name, "organizer", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "tenant", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                primary = input;
+                aggregateName = name;
+                break;
+            }
+        }
+
+        if (primary is null || aggregateName is null)
+        {
+            return null;
+        }
+
+        var aggregateTypeName = Naming.Pascal(aggregateName);
+        var aggregateTypeNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, aggregateTypeName);
+
+        if (string.IsNullOrEmpty(aggregateTypeNamespace))
+        {
+            aggregateTypeNamespace = $"{moduleNamespace}.Domain.{Naming.PluralPascal(aggregateName)}";
+        }
+
+        var scopeChecks = new List<RequiredAuthorizationScopeCheck>();
+
+        if (scopeCheckNamespace is { Length: > 0 })
+        {
+            var taken = new HashSet<string>(StringComparer.Ordinal) { primary.PascalName };
+
+            foreach (var input in inputs)
+            {
+                if (!IsTargetInput(input)
+                    || !taken.Add(input.PascalName)
+                    || !SyncNaming.TrySplitAggregateIdentifies(input.Identifies, out _, out var name))
+                {
+                    continue;
+                }
+
+                var typeName = Naming.Pascal(name);
+
+                if (string.Equals(typeName, aggregateTypeName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var resolvedNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, typeName);
+
+                if (!string.IsNullOrEmpty(resolvedNamespace))
+                {
+                    scopeChecks.Add(new RequiredAuthorizationScopeCheck(typeName, resolvedNamespace, input.PascalName));
+                }
+            }
+        }
+
+        return new RequiredAuthorizationContext(
+            requiredAuthorizationNamespace,
+            authorizationSubjectNamespace,
+            scopeCheckNamespace,
+            aggregateTypeName,
+            aggregateTypeNamespace,
+            primary.PascalName,
+            scopeChecks);
+    }
+
+    /// <summary>Whether one input can carry a target selector: it is neither marked optional nor typed nullable.</summary>
+    /// <param name="input">The input fact.</param>
+    /// <returns>True when the input is a usable target.</returns>
+    private static bool IsTargetInput(InputFact input) =>
+        !input.Optional && input.Type?.EndsWith('?', StringComparison.Ordinal) != true;
+
+    /// <summary>Renders the required authorization definition: the target record of the primary aggregate input, with one same-organizer scope check per resolved secondary input.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="message">The message type name.</param>
+    /// <param name="context">The resolved target authorization context.</param>
+    /// <returns>The class lines.</returns>
+    private static List<string> RequiredAuthorizationBlock(Record useCase, string message, RequiredAuthorizationContext context)
+    {
+        var subject = $"AuthorizationSubject.TargetRecord<{context.AggregateTypeName}, {message}>(message => message.{context.PrimaryPropertyName}.Value)";
+        var declaration = context.ScopeChecks.Count > 0
+            ? $"new() {{ Subject = {subject}, AlsoInScope = [{string.Join(", ", context.ScopeChecks.Select(scopeCheck => $"ScopeCheck.SameOrganizerAs<{scopeCheck.TypeName}>(message => message.{scopeCheck.PropertyName}.Value)"))}] }}"
+            : $"new() {{ Subject = {subject} }}";
+        var lines = DefinitionDocs($"Authorizes {useCase.Title} against its {context.AggregateTypeName} target record.", useCase.Id, "authorization");
+        lines.Add("/// <follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>");
+        lines.Add("[GeneratedCode(\"LiteSpec.Cli\", \"7.0.0\")]");
+        lines.Add($"internal sealed class {message}RequiredAuthorizationDefinition : IMessageDefinition<{message}, RequiredAuthorization>");
+        lines.Add("{");
+        lines.Add("    /// <summary>Gets the required authorization the guard evaluates for the message.</summary>");
+        lines.Add($"    public RequiredAuthorization Value => {declaration};");
         lines.Add("}");
 
         return lines;

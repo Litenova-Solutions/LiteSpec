@@ -186,6 +186,12 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             return true;
         }
 
+        if (segments.Contains("Rulebooks")
+            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
         if (segments.Count < 4)
         {
             return false;

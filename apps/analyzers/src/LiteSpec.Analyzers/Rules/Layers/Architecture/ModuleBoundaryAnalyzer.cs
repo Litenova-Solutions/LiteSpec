@@ -108,12 +108,21 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
             return OtherModuleFromNamespace(type, currentKey, currentPrefix);
         }
 
+        if (type.ContainingAssembly is not null
+            && compilation.GetMetadataReference(type.ContainingAssembly) is PortableExecutableReference pe
+            && LiteSpec.Analyzers.LayerMap.Rulebooks.ProjectOf(pe.FilePath) is not null)
+        {
+            return null;
+        }
+
         var (otherPrefix, otherKey, otherIsContracts) = SplitAssembly(otherAssembly);
         if (otherIsContracts
             || !otherPrefix.Equals(currentPrefix, StringComparison.Ordinal)
             || otherKey.Length == 0
             || otherKey.Equals(currentKey, StringComparison.Ordinal)
             || otherKey.Equals("Platform", StringComparison.Ordinal)
+            || otherKey.Equals("Kernel", StringComparison.Ordinal)
+            || otherKey.Equals("Shared", StringComparison.Ordinal)
             || NamespaceHasContracts(type))
         {
             return null;
@@ -149,7 +158,9 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
 
         var otherKey = segments[prefixSegments];
         if (otherKey.Equals(currentKey, StringComparison.Ordinal)
-            || otherKey.Equals("Platform", StringComparison.Ordinal))
+            || otherKey.Equals("Platform", StringComparison.Ordinal)
+            || otherKey.Equals("Kernel", StringComparison.Ordinal)
+            || otherKey.Equals("Shared", StringComparison.Ordinal))
         {
             return null;
         }

@@ -642,7 +642,7 @@ static class UseCaseMessagesRenderer
 
         for (var index = 0; index < fields.Count; index++)
         {
-            var meaning = fields[index].Meaning.Length > 0 ? fields[index].Meaning : $"The {Humanized(fields[index].Name)}.";
+            var meaning = PropertyMeaningOf(fields[index].Meaning, fields[index].Name, propertyNames[index]);
             properties.Add(new SyncNaming.DataClassProperty(
                 propertyNames[index],
                 ConstructorParameterNameOf(propertyNames[index]),
@@ -754,6 +754,101 @@ static class UseCaseMessagesRenderer
     {
         var humanized = SyncNaming.Kebab(name).Replace('-', ' ');
         return humanized.Length > 0 ? humanized : "value";
+    }
+
+    /// <summary>The property summary of one field: its stated meaning, or a fallback that never repeats the property name alone, so a real property such as <c>Summary</c> never reads as the placeholder summary the self-check refuses.</summary>
+    /// <param name="meaning">The meaning the record states for the field.</param>
+    /// <param name="fieldName">The field name as written.</param>
+    /// <param name="propertyName">The rendered PascalCase property name.</param>
+    /// <returns>The summary text for the property and its constructor parameter.</returns>
+    private static string PropertyMeaningOf(string meaning, string fieldName, string propertyName)
+    {
+        var trimmed = meaning.Trim();
+
+        if (trimmed.Length == 0)
+        {
+            var humanized = Humanized(fieldName);
+            return humanized.Contains(' ') ? $"The {humanized}." : $"Gets the {humanized} value.";
+        }
+
+        return IsBareNameMeaning(trimmed, propertyName) || IsBareNameMeaning(trimmed, fieldName)
+            ? $"Gets the {Humanized(fieldName)} value."
+            : meaning;
+    }
+
+    /// <summary>Whether one meaning is nothing but the given name as a single word, with or without its closing period.</summary>
+    /// <param name="meaning">The trimmed meaning text.</param>
+    /// <param name="name">The candidate bare name.</param>
+    /// <returns>True when the meaning is the bare name alone.</returns>
+    private static bool IsBareNameMeaning(string meaning, string name)
+    {
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        var bare = meaning.EndsWith('.') ? meaning[..^1].TrimEnd() : meaning;
+        return bare.Length > 0 && !bare.Contains(' ') && string.Equals(bare, name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The typed identifier using namespace of one aggregate: the namespace the identifier actually resolves to, so a Contracts-published identifier never leaves a dead Domain identifier-folder using behind.</summary>
+    /// <param name="model">The built project model, or null when no model resolves placement.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
+    /// <param name="homeModule">The kebab-case module naming the aggregate.</param>
+    /// <param name="name">The kebab-case aggregate name.</param>
+    /// <param name="segment">The caller-stated namespace segment holding typed identifiers.</param>
+    /// <param name="resolvedModuleNamespace">The resolved owning module namespace.</param>
+    /// <param name="candidate">The using namespace the placement helper already resolved.</param>
+    /// <param name="namespace">The C# namespace of the message being rendered.</param>
+    /// <returns>The using namespace to emit.</returns>
+    private static string TypedIdUsingFor(
+        ProjectModel? model,
+        SyncTarget? typedIdTarget,
+        string homeModule,
+        string name,
+        string segment,
+        string resolvedModuleNamespace,
+        string candidate,
+        string @namespace)
+    {
+        if (model is not null)
+        {
+            var effectiveTarget = typedIdTarget ?? SyncPlan.ResolveTypedIdTarget(model);
+
+            if (effectiveTarget is not null)
+            {
+                var resolved = SyncPlan.TypedIdNamespaceOf(model, effectiveTarget, homeModule, name);
+
+                if (candidate.Contains(".Domain.", StringComparison.Ordinal)
+                    && (resolved.EndsWith(".Contracts", StringComparison.Ordinal)
+                        || resolved.Contains(".Contracts.", StringComparison.Ordinal)))
+                {
+                    return resolved;
+                }
+
+                return candidate;
+            }
+        }
+
+        if (string.Equals(segment, "Domain", StringComparison.Ordinal)
+            && candidate.Contains(".Domain.", StringComparison.Ordinal)
+            && @namespace.Contains(".Contracts.", StringComparison.Ordinal))
+        {
+            var ownerBase = resolvedModuleNamespace;
+
+            if (ownerBase.EndsWith(".Contracts", StringComparison.Ordinal))
+            {
+                ownerBase = ownerBase[..^".Contracts".Length];
+            }
+            else if (ownerBase.EndsWith(".Domain", StringComparison.Ordinal))
+            {
+                ownerBase = ownerBase[..^".Domain".Length];
+            }
+
+            return $"{ownerBase}.Contracts.{SyncNaming.PluralPascal(name)}.Identifiers";
+        }
+
+        return candidate;
     }
 
     /// <summary>The summary heading of one use case: its stated title, or its identifier stem as spaced capitalized words when it states no title.</summary>
@@ -1007,7 +1102,7 @@ static class UseCaseMessagesRenderer
         SyncTarget? typedIdTarget = null)
     {
         _ = recordStyle;
-        var summary = meaning.Length > 0 ? meaning : $"The {Humanized(partTypeName)}.";
+        var summary = meaning.Length > 0 && !IsBareNameMeaning(meaning.Trim(), partTypeName) ? meaning : $"The {Humanized(partTypeName)}.";
         var classLines = ClassLinesOf(
             visibility,
             partTypeName,
@@ -1096,7 +1191,7 @@ static class UseCaseMessagesRenderer
                 continue;
             }
 
-            var meaning = field.Meaning.Length > 0 ? field.Meaning : $"{field.NestedTypeName} of {ownerName}.";
+            var meaning = field.Meaning.Length > 0 && !IsBareNameMeaning(field.Meaning.Trim(), field.NestedTypeName) ? field.Meaning : $"{field.NestedTypeName} of {ownerName}.";
             parts.Add(new MessagePart(field.NestedTypeName, meaning, field.NestedFields));
             parts.AddRange(PartsOf(field.NestedFields, field.NestedTypeName));
         }
@@ -2039,9 +2134,11 @@ static class UseCaseMessagesRenderer
             : $"{propName}.Value";
 
         var meaning = fields[fieldIndex].Meaning;
-        var summary = meaning.Length > 0
+        var summary = meaning.Length > 0 && !IsBareNameMeaning(meaning.Trim(), memberName)
             ? (meaning.EndsWith('.') ? meaning : meaning + ".")
-            : "The acting account identifier as a Guid.";
+            : meaning.Length > 0
+                ? $"Gets the {Humanized(fields[fieldIndex].Name)} value."
+                : "The acting account identifier as a Guid.";
 
         return
         [
@@ -2477,7 +2574,8 @@ static class UseCaseMessagesRenderer
                         var homeModule = module.Length > 0
                             ? module
                             : Naming.Kebab(moduleNamespace.Split('.')[^1]);
-                        usings.Add(SyncPlan.TypedIdUsingNamespaceOf(model, typedIdTarget, homeModule, name, segment, resolvedModuleNamespace));
+                        var candidate = SyncPlan.TypedIdUsingNamespaceOf(model, typedIdTarget, homeModule, name, segment, resolvedModuleNamespace);
+                        usings.Add(TypedIdUsingFor(model, typedIdTarget, homeModule, name, segment, resolvedModuleNamespace, candidate, @namespace));
                     }
                 }
             }

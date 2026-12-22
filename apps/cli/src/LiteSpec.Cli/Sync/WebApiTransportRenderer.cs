@@ -2312,7 +2312,7 @@ static class WebApiTransportRenderer
             }
 
             parameterName = SyncNaming.EscapeIdentifier(parameterName);
-            var meaning = field.Meaning.Length > 0 ? field.Meaning : $"The {Humanized(field.Name)}.";
+            var meaning = PropertyMeaningOf(field.Meaning, field.Name, propertyName);
             var attribute = binding switch
             {
                 "route" => string.Equals(propertyName, field.Name, StringComparison.OrdinalIgnoreCase)
@@ -2434,7 +2434,7 @@ static class WebApiTransportRenderer
                 continue;
             }
 
-            var summary = field.Meaning.Length > 0 ? field.Meaning : $"{field.NestedName} of {ownerName}.";
+            var summary = field.Meaning.Length > 0 && !IsBareNameMeaning(field.Meaning.Trim(), field.NestedName) ? field.Meaning : $"{field.NestedName} of {ownerName}.";
             parts.Add(new TransportPart(field.NestedName, summary, field.NestedFields));
             parts.AddRange(PartsOf(field.NestedFields, field.NestedName));
         }
@@ -2456,6 +2456,41 @@ static class WebApiTransportRenderer
     {
         var humanized = SyncNaming.Kebab(name).Replace('-', ' ');
         return humanized.Length > 0 ? humanized : "value";
+    }
+
+    /// <summary>The property summary of one field: its stated meaning, or a fallback that never repeats the property name alone, so a real property such as <c>Summary</c> never reads as the placeholder summary the self-check refuses.</summary>
+    /// <param name="meaning">The meaning the record states for the field.</param>
+    /// <param name="fieldName">The field name as written.</param>
+    /// <param name="propertyName">The rendered PascalCase property name.</param>
+    /// <returns>The summary text for the property and its constructor parameter.</returns>
+    private static string PropertyMeaningOf(string meaning, string fieldName, string propertyName)
+    {
+        var trimmed = meaning.Trim();
+
+        if (trimmed.Length == 0)
+        {
+            var humanized = Humanized(fieldName);
+            return humanized.Contains(' ') ? $"The {humanized}." : $"Gets the {humanized} value.";
+        }
+
+        return IsBareNameMeaning(trimmed, propertyName) || IsBareNameMeaning(trimmed, fieldName)
+            ? $"Gets the {Humanized(fieldName)} value."
+            : meaning;
+    }
+
+    /// <summary>Whether one meaning is nothing but the given name as a single word, with or without its closing period.</summary>
+    /// <param name="meaning">The trimmed meaning text.</param>
+    /// <param name="name">The candidate bare name.</param>
+    /// <returns>True when the meaning is the bare name alone.</returns>
+    private static bool IsBareNameMeaning(string meaning, string name)
+    {
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        var bare = meaning.EndsWith('.') ? meaning[..^1].TrimEnd() : meaning;
+        return bare.Length > 0 && !bare.Contains(' ') && string.Equals(bare, name, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The parameter type text with any default clause removed: a generated DTO or endpoint parameter never carries <c>= default</c>, because build-time OpenAPI generation throws on a default value declared on a non-nullable struct parameter.</summary>

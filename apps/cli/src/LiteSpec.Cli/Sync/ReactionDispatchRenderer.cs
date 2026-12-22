@@ -3530,15 +3530,45 @@ static class ReactionDispatchRenderer
             return false;
         }
 
+        var trimmed = raw.Trim();
+
+        if (TryParseWeekDuration(trimmed, out var weekDuration))
+        {
+            duration = weekDuration;
+            return duration > TimeSpan.Zero;
+        }
+
         try
         {
-            duration = XmlConvert.ToTimeSpan(raw.Trim());
+            duration = XmlConvert.ToTimeSpan(trimmed);
             return duration > TimeSpan.Zero;
         }
         catch (FormatException)
         {
             return false;
         }
+    }
+
+    /// <summary>Parses a pure ISO 8601 week duration such as <c>P1W</c> or <c>P2W</c> into days, one week being seven days.</summary>
+    /// <param name="raw">The trimmed ISO 8601 duration string.</param>
+    /// <param name="duration">The parsed duration on success.</param>
+    /// <returns>True when the value is a positive number of weeks; otherwise false.</returns>
+    private static bool TryParseWeekDuration(string raw, out TimeSpan duration)
+    {
+        duration = TimeSpan.Zero;
+
+        if (raw.Length < 3
+            || (raw[0] != 'P' && raw[0] != 'p')
+            || (raw[^1] != 'W' && raw[^1] != 'w')
+            || !long.TryParse(raw[1..^1], NumberStyles.None, CultureInfo.InvariantCulture, out var weeks)
+            || weeks <= 0
+            || weeks > (long)(TimeSpan.MaxValue.TotalDays / 7))
+        {
+            return false;
+        }
+
+        duration = TimeSpan.FromDays(weeks * 7);
+        return true;
     }
 
     /// <summary>Reads the trigger field list from YAML object nodes.</summary>
