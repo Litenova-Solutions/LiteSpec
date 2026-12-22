@@ -717,6 +717,46 @@ public sealed class ReactionDispatchVisibilityTests
         Assert.Contains("string.IsNullOrWhiteSpace(@event.LoanId) ? null : Guid.Parse(@event.LoanId)", generated.Content);
     }
 
+    /// <summary>When a hand-written contract event implements an integration-event record with a custom type name, reaction dispatch binds to that declared type name instead of synthesizing the default aggregate-prefixed name.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventTriggerResolvesDeclaredHandWrittenContractEventType()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var contractEventsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts", "Loans", "Events");
+        Directory.CreateDirectory(contractEventsDir);
+        File.WriteAllText(
+            Path.Combine(contractEventsDir, "CustomLoanBorrowedIntegrationEvent.cs"),
+            """
+            namespace Library.Lending.Contracts.Loans.Events;
+
+            /// <implements>integration-event/lending.loan-borrowed</implements>
+            [MessageContract("lending.loan-borrowed", 1)]
+            public sealed record CustomLoanBorrowedIntegrationEvent(Guid LoanId, Guid TenantId, int ExtensionDays);
+            """);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            DomainBorrowedEvent(temp.Path),
+            IntegrationBorrowedEvent(temp.Path),
+            ExtendLoanCommand(temp.Path),
+            Reaction(
+                temp.Path,
+                "reaction/lending.extend-on-integration-event",
+                "integration-event/lending.loan-borrowed",
+                "Extend On Integration Event"));
+
+        var plan = BuildPlan(model);
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files);
+        Assert.Contains("IEventHandler<CustomLoanBorrowedIntegrationEvent>", generated.Content);
+        Assert.Contains("HandleAsync(CustomLoanBorrowedIntegrationEvent @event", generated.Content);
+    }
+
     /// <summary>Adds one lending refusal entry, so the lending module counts as a wiring module the way a refusals.yaml entry makes it one in a built model; the hand-built records carry no module folder.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="root">The fixture root folder.</param>

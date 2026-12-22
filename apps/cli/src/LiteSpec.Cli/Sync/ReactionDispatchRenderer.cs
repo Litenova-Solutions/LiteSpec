@@ -1435,8 +1435,16 @@ static class ReactionDispatchRenderer
 
             var module = trigger.Module ?? home!;
             var plural = Naming.PluralPascal(aggregate);
-            var eventNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, module) + $".Contracts.{plural}.Events";
-            var eventType = ContractEventsRenderer.TypeNameOf(aggregate, domainEventName, isIntegrationEvent: false);
+            var defaultNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, module) + $".Contracts.{plural}.Events";
+            var defaultTypeName = ContractEventsRenderer.TypeNameOf(aggregate, domainEventName, isIntegrationEvent: false);
+            var (eventType, eventNamespace) = ResolveDeclaredContractEventType(
+                model,
+                contractTarget,
+                module,
+                bare,
+                defaultTypeName,
+                defaultNamespace,
+                isIntegration: false);
             var domainFields = ReadTriggerObjectFields(domainEvent.Objects(RecordFields.Fields))
                 .ToDictionary(field => field.Name, StringComparer.OrdinalIgnoreCase);
             var fields = new List<TriggerField>();
@@ -1491,10 +1499,18 @@ static class ReactionDispatchRenderer
 
         var intModule = trigger.Module ?? home ?? translatedModule ?? "";
         var intPlural = Naming.PluralPascal(integrationAggregate ?? eventName);
-        var intNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, intModule) + $".Contracts.{intPlural}.Events";
-        var intType = integrationAggregate is not null && integrationDomainEventName is not null
+        var defaultIntNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, intModule) + $".Contracts.{intPlural}.Events";
+        var defaultIntType = integrationAggregate is not null && integrationDomainEventName is not null
             ? ContractEventsRenderer.TypeNameOf(integrationAggregate, integrationDomainEventName, isIntegrationEvent: true)
             : ContractEventsRenderer.TypeNameOf(eventName, null, isIntegrationEvent: true);
+        var (intType, intNamespace) = ResolveDeclaredContractEventType(
+            model,
+            contractTarget,
+            intModule,
+            bare,
+            defaultIntType,
+            defaultIntNamespace,
+            isIntegration: true);
         var intObjectFields = ReadTriggerObjectFields(trigger.Objects(RecordFields.Fields));
         var intFields = intObjectFields.Count > 0
             ? intObjectFields
@@ -1505,6 +1521,50 @@ static class ReactionDispatchRenderer
 
         resolved = new ResolvedTrigger(bare, intType, intNamespace, factFolder, intFields, visibility, kind);
         return true;
+    }
+
+    /// <summary>
+    ///     Resolves the CLR type name and namespace of a module or integration contract event, honoring
+    ///     any hand-written contract event implementing the record or declaring its wire contract before
+    ///     falling back to the default synthesized type name.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="contractTarget">The contract-events sync target.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The contract event record identifier.</param>
+    /// <param name="defaultTypeName">The default synthesized CLR type name.</param>
+    /// <param name="defaultNamespace">The default synthesized CLR namespace.</param>
+    /// <param name="isIntegration">Whether the event is an integration event.</param>
+    /// <returns>The resolved CLR type name and namespace.</returns>
+    private static (string TypeName, string Namespace) ResolveDeclaredContractEventType(
+        ProjectModel model,
+        SyncTarget contractTarget,
+        string module,
+        string recordId,
+        string defaultTypeName,
+        string defaultNamespace,
+        bool isIntegration)
+    {
+        if (string.IsNullOrWhiteSpace(module))
+        {
+            return (defaultTypeName, defaultNamespace);
+        }
+
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, contractTarget, module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+
+        if (SyncPlan.FindDeclaredContractEvent(model, moduleFolder, contractsFolder, recordId) is { } declaredEvent)
+        {
+            return declaredEvent;
+        }
+
+        var wireContractName = ContractEventsRenderer.ContractNameOf(recordId, defaultTypeName, isIntegration, defaultNamespace);
+        if (SyncPlan.FindDeclaredMessageContract(model, moduleFolder, contractsFolder, wireContractName) is { } declaredContract)
+        {
+            return (declaredContract.TypeName, declaredContract.Namespace);
+        }
+
+        return (defaultTypeName, defaultNamespace);
     }
 
     /// <summary>The visibility an event record type carries: domain, module or integration by type, and null for a record that is no event.</summary>
