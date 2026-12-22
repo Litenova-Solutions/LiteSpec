@@ -583,8 +583,19 @@ static class ReadModelProjectorsRenderer
             return "id";
         }
 
-        return "default";
+        return IsNonNullableReferenceType(field.CSharpType) ? "default!" : "default";
     }
+
+    /// <summary>Whether a rendered C# field type is a non-nullable reference type that needs <c>default!</c> on out-of-order creation.</summary>
+    /// <param name="csharpType">The rendered C# type name.</param>
+    /// <returns>True for non-nullable reference types such as string and read-only collections.</returns>
+    private static bool IsNonNullableReferenceType(string csharpType) =>
+        !string.IsNullOrEmpty(csharpType)
+        && !csharpType.EndsWith('?')
+        && (csharpType == "string"
+            || csharpType.StartsWith("IReadOnlyList<", StringComparison.Ordinal)
+            || csharpType.StartsWith("IReadOnlyDictionary<", StringComparison.Ordinal)
+            || csharpType.StartsWith("IReadOnlySet<", StringComparison.Ordinal));
 
     /// <summary>The constructor arguments of a replacement document built from the loaded one: current values except the updates this event makes.</summary>
     /// <param name="projector">The projector specification.</param>

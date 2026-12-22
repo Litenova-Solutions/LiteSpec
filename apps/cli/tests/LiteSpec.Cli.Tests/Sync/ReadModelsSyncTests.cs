@@ -1008,7 +1008,7 @@ public sealed class ReadModelsSyncTests
 
         Assert.Equal(4, ledgerFiles.Count);
         Assert.Equal(2, shelfFiles.Count);
-        Assert.Contains(ledgerFiles, file => file.Content.Contains("loanLedger = new LoanLedger(id, default, 1);", StringComparison.Ordinal));
+        Assert.Contains(ledgerFiles, file => file.Content.Contains("loanLedger = new LoanLedger(id, default!, 1);", StringComparison.Ordinal));
         Assert.Contains(ledgerFiles, file => file.Content.Contains("@event.EventId;", StringComparison.Ordinal));
         Assert.Contains(ledgerFiles, file => file.Content.Contains("@event.SourceVersion;", StringComparison.Ordinal));
         Assert.Contains(ledgerFiles, file => file.Content.Contains("loanLedger = new LoanLedger(loanLedger.LoanId, default, loanLedger.NoteCount);", StringComparison.Ordinal));

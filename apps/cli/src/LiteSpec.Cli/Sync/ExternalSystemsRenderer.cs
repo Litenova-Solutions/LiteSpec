@@ -836,6 +836,15 @@ static class ExternalSystemsRenderer
             portsNamespace + ".Models",
             @namespace + ".Models",
         };
+        var methodLines = new List<string>();
+        var emitted = 0;
+
+        foreach (var operation in system.Operations)
+        {
+            emitted = BeginMember(methodLines, emitted);
+            AddAdapterMethod(methodLines, system, operation, usings);
+        }
+
         var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
@@ -868,14 +877,7 @@ static class ExternalSystemsRenderer
         lines.Add("        _options = options ?? throw new ArgumentNullException(nameof(options));");
         lines.Add("    }");
         lines.Add("");
-        var emitted = 0;
-
-        foreach (var operation in system.Operations)
-        {
-            emitted = BeginMember(lines, emitted);
-            AddAdapterMethod(lines, system, operation);
-        }
-
+        lines.AddRange(methodLines);
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -1180,7 +1182,8 @@ static class ExternalSystemsRenderer
     /// <param name="lines">The file lines being built.</param>
     /// <param name="system">The external system the adapter serves.</param>
     /// <param name="operation">The operation the method sends.</param>
-    private static void AddAdapterMethod(List<string> lines, ExternalSystem system, ExternalOperation operation)
+    /// <param name="usings">The sorted using set to augment with System.Linq when nested list mapping is emitted.</param>
+    private static void AddAdapterMethod(List<string> lines, ExternalSystem system, ExternalOperation operation, SortedSet<string> usings)
     {
         var pascal = system.Pascal;
         var opPascal = operation.Pascal;
@@ -1233,7 +1236,7 @@ static class ExternalSystemsRenderer
 
         lines.Add("        using var message = new HttpRequestMessage(HttpMethod.Post, _options.BaseAddress)");
         lines.Add("        {");
-        lines.Add($"            Content = JsonContent.Create(new {pascal}{opPascal}WireRequest({MappingOf(operation.RequestFields, "request")}), options: WebJsonOptions),");
+        lines.Add($"            Content = JsonContent.Create(new {pascal}{opPascal}WireRequest({MappingOf(operation.RequestFields, "request", operation.WireRequestFields, usings)}), options: WebJsonOptions),");
         lines.Add("        };");
         lines.Add("        try");
         lines.Add("        {");
@@ -1260,7 +1263,7 @@ static class ExternalSystemsRenderer
                 {
                     var caseCode = Naming.Kebab(outcomeCase.Name);
                     var caseTypeName = OutcomeCaseTypeNameOf(pascal, operation, outcomeCase);
-                    lines.Add($"                    \"{SyncNaming.EscapeLiteral(caseCode)}\" => new {caseTypeName}({MappingOf(outcomeCase.Fields, "wireResponse")}),");
+                    lines.Add($"                    \"{SyncNaming.EscapeLiteral(caseCode)}\" => new {caseTypeName}({MappingOf(outcomeCase.Fields, "wireResponse", outcomeCase.Fields, usings)}),");
                 }
 
                 lines.Add($"                    _ => throw new {pascal}AdapterException(\"The {SyncNaming.EscapeLiteral(opKebab)} operation answered an unknown outcome.\", \"{SyncNaming.EscapeLiteral(opKebab)}\")");
@@ -1272,7 +1275,7 @@ static class ExternalSystemsRenderer
             }
             else
             {
-                lines.Add($"                : new {pascal}{opPascal}Response({MappingOf(operation.WireResponseFields ?? [], "wireResponse")});");
+                lines.Add($"                : new {pascal}{opPascal}Response({MappingOf(operation.WireResponseFields ?? [], "wireResponse", operation.ResponseFields, usings)});");
             }
         }
 
@@ -1300,16 +1303,55 @@ static class ExternalSystemsRenderer
     /// <summary>The positional property accesses mapping one record onto the record of the same field order: each source property in field order, comma-separated.</summary>
     /// <param name="fields">The fields of the source record, in record order.</param>
     /// <param name="source">The source value name, such as request or wireResponse.</param>
+    /// <param name="targetFields">Optional target record fields for recursively mapping nested wire and port models.</param>
+    /// <param name="usings">Optional using set augmented with System.Linq when mapping nested lists.</param>
+    /// <param name="depth">Nesting depth used to name lambda item variables uniquely.</param>
     /// <returns>The comma-separated property accesses, or an empty string for a fieldless record.</returns>
-    private static string MappingOf(IReadOnlyList<DomainEventsRenderer.DomainEventField> fields, string source)
+    private static string MappingOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string source,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField>? targetFields = null,
+        SortedSet<string>? usings = null,
+        int depth = 0)
     {
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var accesses = new List<string>();
 
-        foreach (var field in fields)
+        for (var index = 0; index < fields.Count; index++)
         {
+            var field = fields[index];
+            var target = targetFields is not null && index < targetFields.Count ? targetFields[index] : null;
             var property = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
-            accesses.Add($"{source}.{property}");
+            var expr = $"{source}.{property}";
+
+            if (target is not null
+                && !string.Equals(field.CSharpType, target.CSharpType, StringComparison.Ordinal)
+                && field.NestedFields is { Count: > 0 } sourceNested
+                && target.NestedFields is { Count: > 0 } targetNested
+                && target.NestedTypeName is { Length: > 0 } targetNestedType)
+            {
+                var isNullable = target.CSharpType.EndsWith('?');
+                var rawTargetType = isNullable ? target.CSharpType[..^1] : target.CSharpType;
+                var itemVar = depth == 0 ? "item" : $"item{depth}";
+
+                if (rawTargetType.StartsWith("IReadOnlyList<", StringComparison.Ordinal))
+                {
+                    usings?.Add("System.Linq");
+                    var inner = MappingOf(sourceNested, itemVar, targetNested, usings, depth + 1);
+                    expr = isNullable
+                        ? $"{expr}?.Select({itemVar} => new {targetNestedType}({inner})).ToList()"
+                        : $"{expr}.Select({itemVar} => new {targetNestedType}({inner})).ToList()";
+                }
+                else
+                {
+                    var inner = MappingOf(sourceNested, isNullable ? itemVar : expr, targetNested, usings, depth + 1);
+                    expr = isNullable
+                        ? $"{expr} is {{ }} {itemVar} ? new {targetNestedType}({inner}) : null"
+                        : $"new {targetNestedType}({inner})";
+                }
+            }
+
+            accesses.Add(expr);
         }
 
         return string.Join(", ", accesses);
