@@ -203,6 +203,39 @@ public sealed class SyncFileChecksHardeningTests
         Assert.Contains(Path.GetFullPath(candidate), candidates);
     }
 
+    /// <summary>A hand-written partial type whose <c>partial</c> modifier exists for a standard .NET Roslyn source generator such as <c>[GeneratedRegex]</c> is not reported as <c>generated-partial-unauthorized</c>.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialTypeWithGeneratedRegexAttributeIsNotReportedAsUnauthorizedPartial()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var helperDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Parsing");
+        Directory.CreateDirectory(helperDir);
+        var helperFile = Path.Combine(helperDir, "CodePatternHelper.cs");
+        File.WriteAllText(
+            helperFile,
+            """
+            using System.Text.RegularExpressions;
+
+            namespace Library.Lending.Infrastructure.Parsing;
+
+            internal sealed partial class CodePatternHelper
+            {
+                [GeneratedRegex("^[A-Z0-9]+$")]
+                private static partial Regex Pattern();
+            }
+            """);
+
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        Assert.DoesNotContain(
+            findings,
+            f => f.Code == "generated-partial-unauthorized"
+                && f.Message.Contains("CodePatternHelper.cs", StringComparison.Ordinal));
+    }
+
     /// <summary>Appends the typed-ids, use-case-messages and validators sync targets to the prepared fixture project file.</summary>
     /// <param name="root">The prepared fixture root.</param>
     static void AppendValidatorTargets(string root) =>

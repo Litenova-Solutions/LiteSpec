@@ -369,7 +369,8 @@ static class QueryHandlersRenderer
             // suppressed audit entry, even under suppression bypass — matching CommandHandlersRenderer.
             if (customHandler
                 && inspection.Suppressed
-                && !(inspection.HasCustomExecute && !inspection.HasHardSuppressor))
+                && !inspection.HasCustomExecute
+                && !string.Equals(inspection.SuppressorTrigger, "partial-companion", StringComparison.Ordinal))
             {
                 continue;
             }

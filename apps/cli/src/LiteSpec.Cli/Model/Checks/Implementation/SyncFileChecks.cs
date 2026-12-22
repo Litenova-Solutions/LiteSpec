@@ -669,6 +669,7 @@ internal static class SyncFileChecks
         foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
         {
             if (declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                && !HasDotnetSourceGeneratorHook(declaration)
                 && !names.Contains(declaration.Identifier.ValueText, StringComparer.Ordinal))
             {
                 names.Add(declaration.Identifier.ValueText);
@@ -676,6 +677,79 @@ internal static class SyncFileChecks
         }
 
         return names;
+    }
+
+    /// <summary>Standard .NET compile-time Roslyn source-generator attribute simple names on types that require the <c>partial</c> modifier without a LiteSpec <c>.generated.cs</c> file.</summary>
+    private static readonly HashSet<string> DotnetTypeGeneratorAttributes = new(StringComparer.Ordinal)
+    {
+        "JsonSerializable",
+        "JsonSerializableAttribute",
+        "OptionsValidator",
+        "OptionsValidatorAttribute",
+        "GeneratedComInterface",
+        "GeneratedComInterfaceAttribute",
+        "GeneratedComClass",
+        "GeneratedComClassAttribute",
+    };
+
+    /// <summary>Standard .NET compile-time Roslyn source-generator attribute simple names on partial members that require the enclosing type to be <c>partial</c>.</summary>
+    private static readonly HashSet<string> DotnetMemberGeneratorAttributes = new(StringComparer.Ordinal)
+    {
+        "GeneratedRegex",
+        "GeneratedRegexAttribute",
+        "LoggerMessage",
+        "LoggerMessageAttribute",
+        "LibraryImport",
+        "LibraryImportAttribute",
+        "JSImport",
+        "JSImportAttribute",
+        "JSExport",
+        "JSExportAttribute",
+    };
+
+    /// <summary>Whether a partial type declaration requires <c>partial</c> for a built-in .NET compile-time Roslyn source generator (such as <c>[GeneratedRegex]</c>, <c>[LoggerMessage]</c>, or <c>[JsonSerializable]</c>).</summary>
+    /// <param name="declaration">The partial type declaration to inspect.</param>
+    /// <returns>True when the type or any of its partial members carries a standard .NET source-generator attribute.</returns>
+    private static bool HasDotnetSourceGeneratorHook(TypeDeclarationSyntax declaration)
+    {
+        if (HasAttributeNamed(declaration.AttributeLists, DotnetTypeGeneratorAttributes))
+        {
+            return true;
+        }
+
+        foreach (var member in declaration.Members)
+        {
+            if (member.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                && HasAttributeNamed(member.AttributeLists, DotnetMemberGeneratorAttributes))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether any attribute in <paramref name="lists"/> carries a simple name in <paramref name="names"/>.</summary>
+    /// <param name="lists">The attribute lists to inspect.</param>
+    /// <param name="names">The matching simple attribute names.</param>
+    /// <returns>True when a matching attribute is present.</returns>
+    private static bool HasAttributeNamed(SyntaxList<AttributeListSyntax> lists, HashSet<string> names)
+    {
+        foreach (var list in lists)
+        {
+            foreach (var attribute in list.Attributes)
+            {
+                var raw = attribute.Name.ToString();
+                var dot = raw.LastIndexOf('.');
+                var simple = dot >= 0 ? raw[(dot + 1)..] : raw;
+                if (names.Contains(simple))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether a generated file for one type stands beside one hand-written file on disk, in the same folder.</summary>
