@@ -4088,18 +4088,21 @@ static partial class SyncPlan
         string module)
     {
         var contractsFolder = DotnetFolder(model.Config.Root, contractTarget, module);
+        var fullModuleFolder = Path.GetFullPath(moduleFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var fullContractsFolder = Path.GetFullPath(contractsFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-        if (string.Equals(
-                Path.GetFullPath(contractsFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                Path.GetFullPath(moduleFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                StringComparison.OrdinalIgnoreCase)
-            || !Directory.Exists(contractsFolder))
+        if (string.Equals(fullContractsFolder, fullModuleFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            fullContractsFolder = fullModuleFolder + ".Contracts";
+            contractsFolder = fullContractsFolder;
+        }
+
+        if (!Directory.Exists(contractsFolder))
         {
             return null;
         }
 
-        var prefix = Path.GetFullPath(contractsFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
+        var prefix = fullContractsFolder + Path.DirectorySeparatorChar;
         var candidates = new SortedSet<string>(StringComparer.Ordinal);
 
         foreach (var file in Directory.EnumerateFiles(contractsFolder, "*.cs", SearchOption.AllDirectories))
