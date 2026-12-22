@@ -1999,17 +1999,78 @@ static class WebApiTransportRenderer
         return idType != "Guid" && declaredProperties.Contains(idType);
     }
 
-    /// <summary>The session value of one verified-claim input: the resolved member of the session binder, read through a null-forgiving access when the endpoint binds a nullable session.</summary>
+    /// <summary>The session value of one verified-claim input: the resolved member of the session binder, converted to a typed identifier when the session exposes a raw <c>Guid</c> and the target message expects a typed identifier.</summary>
     /// <param name="input">The verified-claim input node as written.</param>
     /// <param name="model">Optional built project model resolving fallback aggregate-identified members on the session binder.</param>
     /// <param name="sessionBinder">Optional session binder type name.</param>
     /// <param name="nullableSession">Whether the endpoint binds a nullable session.</param>
+    /// <param name="targetTypeName">Optional target message member C# type text.</param>
+    /// <param name="extraUsings">Optional set receiving extra namespaces for converted typed identifiers.</param>
     /// <returns>The session value expression.</returns>
-    private static string SessionValueOf(JsonElement input, ProjectModel? model = null, string? sessionBinder = null, bool nullableSession = false)
+    private static string SessionValueOf(
+        JsonElement input,
+        ProjectModel? model = null,
+        string? sessionBinder = null,
+        bool nullableSession = false,
+        string? targetTypeName = null,
+        SortedSet<string>? extraUsings = null)
     {
         var (property, _) = ResolveSessionMember(model, sessionBinder, input);
+        var rawExpr = (nullableSession ? "session!." : "session.") + property;
 
-        return (nullableSession ? "session!." : "session.") + property;
+        if (model is null || string.IsNullOrWhiteSpace(sessionBinder) || string.IsNullOrWhiteSpace(targetTypeName))
+        {
+            return rawExpr;
+        }
+
+        var (_, _, memberTypeText) = PlatformTypeLocator.InspectTypeMember(model, sessionBinder, property);
+
+        if (string.IsNullOrWhiteSpace(memberTypeText))
+        {
+            return rawExpr;
+        }
+
+        var sourceTrimmed = memberTypeText.Trim();
+        var sourceNullable = sourceTrimmed.EndsWith('?');
+        var sourceBase = SimpleTypeNameText(sourceTrimmed);
+        var targetTrimmed = WithoutDefaultClause(targetTypeName).Trim();
+        var targetNullable = targetTrimmed.EndsWith('?');
+        var targetBase = SimpleTypeNameText(targetTrimmed);
+
+        if (string.Equals(sourceBase, targetBase, StringComparison.Ordinal))
+        {
+            return sourceNullable && !targetNullable ? rawExpr + ".Value" : rawExpr;
+        }
+
+        if (string.Equals(sourceBase, "Guid", StringComparison.Ordinal)
+            && !string.Equals(targetBase, "Guid", StringComparison.Ordinal)
+            && targetBase.EndsWith("Id", StringComparison.Ordinal))
+        {
+            if (extraUsings is not null
+                && PlatformTypeLocator.ResolveAnyTypeNamespace(model, targetBase) is { Length: > 0 } targetNs)
+            {
+                extraUsings.Add(targetNs);
+            }
+
+            if (sourceNullable)
+            {
+                return targetNullable
+                    ? $"{rawExpr} is {{ }} {Naming.Camel(property)} ? {targetBase}.From({Naming.Camel(property)}) : null"
+                    : $"{targetBase}.From({rawExpr}!.Value)";
+            }
+
+            return $"{targetBase}.From({rawExpr})";
+        }
+
+        if (sourceBase.EndsWith("Id", StringComparison.Ordinal)
+            && string.Equals(targetBase, "Guid", StringComparison.Ordinal))
+        {
+            return sourceNullable
+                ? (targetNullable ? $"{rawExpr}?.Value" : $"{rawExpr}!.Value.Value")
+                : $"{rawExpr}.Value";
+        }
+
+        return rawExpr;
     }
 
     /// <summary>Resolves the member name on <paramref name="sessionBinder" /> supplying a verified-claim input, falling back to the identified aggregate's PascalCase name or <c>{Aggregate}Id</c> when no member matches the input name directly.</summary>
@@ -4735,7 +4796,10 @@ static class WebApiTransportRenderer
             }
             else if (BindsFromSession(input))
             {
-                value = SessionValueOf(input, model, sessionBinder, nullableSession);
+                var targetMemberType = messageShape is not null && FindDeclaredMemberForName(messageShape, name) is { } onDiskSessionMember
+                    ? onDiskSessionMember.TypeName
+                    : field.CSharpType;
+                value = SessionValueOf(input, model, sessionBinder, nullableSession, targetMemberType, extraUsings);
                 hasSession = true;
             }
             else if (IsServerMinted(input))
