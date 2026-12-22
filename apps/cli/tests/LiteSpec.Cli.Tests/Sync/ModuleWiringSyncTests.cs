@@ -838,6 +838,8 @@ public sealed class ModuleWiringSyncTests
 
             namespace LiteBus.Messaging.Abstractions
             {
+                public sealed class ExecutionIdentity { public static ExecutionIdentity System { get; } = new(); }
+
                 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
                 public sealed class MessageContractAttribute : Attribute
                 {
@@ -1122,7 +1124,7 @@ public sealed class ModuleWiringSyncTests
                 }
                 public static class CommandModuleBuilderRecurringExtensions
                 {
-                    public static CommandModuleBuilder AddRecurring<TCommand>(this CommandModuleBuilder b, Func<TCommand> factory, Action<RecurringCommandHostOptions>? configure = null)
+                    public static CommandModuleBuilder AddRecurring<TCommand>(this CommandModuleBuilder b, Func<TCommand> factory, Action<RecurringCommandHostOptions>? configure = null, Func<TCommand, LiteBus.Messaging.Abstractions.ExecutionIdentity>? resolveIdentity = null)
                     {
                         var opts = new RecurringCommandHostOptions();
                         configure?.Invoke(opts);
@@ -1916,6 +1918,8 @@ public sealed class ModuleWiringSyncTests
 
             namespace LiteBus.Messaging.Abstractions
             {
+                public sealed class ExecutionIdentity { public static ExecutionIdentity System { get; } = new(); }
+
                 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
                 public sealed class MessageContractAttribute : Attribute
                 {
@@ -1992,7 +1996,7 @@ public sealed class ModuleWiringSyncTests
                 public sealed class RecurringCommandHostOptions { public bool Enabled { get; set; } public TimeSpan Interval { get; set; } public ISchedule? Schedule { get; set; } public bool RequireLease { get; set; } public string? LeaseName { get; set; } public TimeSpan ErrorBackoff { get; set; } }
                 public static class CommandModuleBuilderRecurringExtensions
                 {
-                    public static CommandModuleBuilder AddRecurring<TCommand>(this CommandModuleBuilder b, Func<TCommand> factory, Action<RecurringCommandHostOptions>? configure = null) => b;
+                    public static CommandModuleBuilder AddRecurring<TCommand>(this CommandModuleBuilder b, Func<TCommand> factory, Action<RecurringCommandHostOptions>? configure = null, Func<TCommand, LiteBus.Messaging.Abstractions.ExecutionIdentity>? resolveIdentity = null) => b;
                     public static CommandModuleBuilder AddRecurringBatch<TSource>(this CommandModuleBuilder b, Action<RecurringCommandHostOptions>? configure = null) => b;
                 }
             }

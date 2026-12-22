@@ -1615,7 +1615,7 @@ static class ModuleWiringRenderer
             }
             else if (job.CanInstantiateCommand && job.PrimaryCommandType is { Length: > 0 } commandType && !job.RunAtStartup)
             {
-                lines.Add($"        commands.AddRecurring(() => new {commandType}(), {failure});");
+                lines.Add($"        commands.AddRecurring(() => new {commandType}(), {failure}, _ => ExecutionIdentity.System);");
             }
             else
             {
