@@ -99,7 +99,7 @@ public sealed class RequiredAuthorizationDefinitionTests
         var resolvedFile = Assert.Single(
             resolved.Files,
             candidate => candidate.AbsolutePath.EndsWith("ExtendLoanCommandRequiredAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("AlsoInScope = [ScopeCheck.SameOrganizerAs<Copy>(message => message.CopyId.Value)]", resolvedFile.Content);
+        Assert.Contains("AlsoInScope = [ScopeCheck.SameOrganizerAs<Copy, ExtendLoanCommand>(message => message.CopyId.Value)]", resolvedFile.Content);
         Assert.Contains("using Library.Lending.Domain.Copies;", resolvedFile.Content);
 
         var unresolved = Build(temp.Path, ExtendLoanRecord(temp.Path, "mysteryId", "aggregate/lending.mystery"));

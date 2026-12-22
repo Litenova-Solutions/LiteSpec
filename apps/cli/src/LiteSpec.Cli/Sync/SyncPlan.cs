@@ -340,20 +340,21 @@ static partial class SyncPlan
     /// <returns>The stored-contracts target, or null when neither project stands on disk.</returns>
     private static SyncTarget? StoredContractsTarget(ConsumerConfig config, string product, string dialect)
     {
-        foreach (var platformFolder in PlatformFolderCandidatesOf(config, product))
-        {
-            if (IsPlatformFolder(platformFolder)
-                && PersistenceTargetOf(config, platformFolder, dialect) is { } platformTarget)
-            {
-                return platformTarget;
-            }
-        }
-
         if (config.ModulesRoots.Count == 1
             && SourceRoots.IsSingleModulesProject(config.ModulesRoots[0])
             && Directory.Exists(config.ModulesRoots[0]))
         {
             return PersistenceTargetOf(config, config.ModulesRoots[0], dialect);
+        }
+
+        foreach (var platformFolder in PlatformFolderCandidatesOf(config, product))
+        {
+            if (IsPlatformFolder(platformFolder)
+                && !ModulesReferencePlatform(config, platformFolder)
+                && PersistenceTargetOf(config, platformFolder, dialect) is { } platformTarget)
+            {
+                return platformTarget;
+            }
         }
 
         if (string.Equals(product, "__NAMESPACE__", StringComparison.Ordinal))
@@ -367,6 +368,43 @@ static partial class SyncPlan
         }
 
         return null;
+    }
+
+    /// <summary>Whether separate module projects under <c>Modules/</c> reference the Platform project (so Platform cannot compile a cross-module <c>typeof</c> catalog without a circular project dependency).</summary>
+    /// <param name="config">The loaded consumer configuration.</param>
+    /// <param name="platformFolder">The candidate Platform project folder.</param>
+    /// <returns>True when at least one module project file references the Platform project.</returns>
+    private static bool ModulesReferencePlatform(ConsumerConfig config, string platformFolder)
+    {
+        var platformCsproj = Directory.EnumerateFiles(platformFolder, "*.csproj").FirstOrDefault();
+        if (platformCsproj is null)
+        {
+            return false;
+        }
+
+        var platformFileName = Path.GetFileName(platformCsproj);
+        var modulesContainer = Path.Combine(config.Root, "apps", "api", "src", "Modules");
+        if (!Directory.Exists(modulesContainer))
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var csproj in Directory.EnumerateFiles(modulesContainer, "*.csproj", SearchOption.AllDirectories))
+            {
+                if (File.ReadAllText(csproj).Contains(platformFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return false;
     }
 
     /// <summary>Whether a candidate Platform folder exists and is not merely a cast-only Http output folder created by an earlier cast sync in a repository without a Platform project.</summary>

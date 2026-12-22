@@ -440,19 +440,10 @@ static class ReadModelProjectorsRenderer
         }
 
         var target = projector.UseEfCore ? "updated" : variable;
+        var replacementArguments = ConstructionArgumentsOf(projector, handler, variable);
         lines.Add(projector.UseEfCore
-            ? $"        var updated = {variable} with"
-            : $"        {variable} = {variable} with");
-        lines.Add("        {");
-
-        for (var index = 0; index < assignments.Count; index++)
-        {
-            var comma = index + 1 < assignments.Count ? "," : string.Empty;
-
-            lines.Add($"            {assignments[index]}{comma}");
-        }
-
-        lines.Add("        };");
+            ? $"        var updated = new {pascal}({string.Join(", ", replacementArguments)});"
+            : $"        {variable} = new {pascal}({string.Join(", ", replacementArguments)});");
         AddPersistUpdatedOf(lines, projector, pascal, target, "        ");
     }
 

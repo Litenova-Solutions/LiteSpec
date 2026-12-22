@@ -499,9 +499,8 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("var applyLatest = ShouldApplyLatest(@event, reimbursedLoan, sourceVersion);", text);
         Assert.DoesNotContain("GuardRedelivery", text);
-        Assert.Contains("Amount = new Money(reimbursedLoan.Amount.Amount + @event.Amount.Amount, reimbursedLoan.Amount.Currency)", text);
-        Assert.Contains("NoteCount = reimbursedLoan.NoteCount + 1", text);
-        Assert.Contains("ReaderNote = default", text);
+        Assert.Contains("reimbursedLoan = new ReimbursedLoan(applyLatest ? @event.LoanId : reimbursedLoan.LoanId, new Money(reimbursedLoan.Amount.Amount + @event.Amount.Amount, reimbursedLoan.Amount.Currency), reimbursedLoan.NoteCount + 1, applyLatest ? @event.ReaderNote : reimbursedLoan.ReaderNote);", text);
+        Assert.Contains("reimbursedLoan = new ReimbursedLoan(reimbursedLoan.LoanId, reimbursedLoan.Amount, reimbursedLoan.NoteCount, default);", text);
         Assert.Contains("internal sealed class ProjectReimbursedLoanOnReaderNoteErasedEventHandler : IEventHandler<ReaderNoteErasedModuleEvent>, IEnrichedProjection", text);
         Assert.Contains("_session.Delete(reimbursedLoan);", text);
         Assert.DoesNotContain("RecordAppliedEvent", text);
@@ -594,7 +593,8 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", file.Content);
         Assert.Contains("ProjectReimbursedLoanOnLoanReimbursedEventHandler : IEventHandler<LoanReimbursedDomainEvent>, IEnrichedProjection", file.Content);
         Assert.Contains("var id = @event.LoanId;", file.Content);
-        Assert.Contains("Amount = new Money(reimbursedLoan.Amount.Amount + @event.Amount.Amount, reimbursedLoan.Amount.Currency)", file.Content);
+        Assert.Contains("new Money(reimbursedLoan.Amount.Amount + @event.Amount.Amount, reimbursedLoan.Amount.Currency)", file.Content);
+        Assert.Contains("reimbursedLoan = new ReimbursedLoan(", file.Content);
     }
 
     /// <summary>An unknown accumulate value fails the projector sync with an error and writes no file.</summary>
@@ -1011,12 +1011,12 @@ public sealed class ReadModelsSyncTests
         Assert.Contains(ledgerFiles, file => file.Content.Contains("loanLedger = new LoanLedger(id, default, 1);", StringComparison.Ordinal));
         Assert.Contains(ledgerFiles, file => file.Content.Contains("@event.EventId;", StringComparison.Ordinal));
         Assert.Contains(ledgerFiles, file => file.Content.Contains("@event.SourceVersion;", StringComparison.Ordinal));
-        Assert.Contains(ledgerFiles, file => file.Content.Contains("ReaderName = default", StringComparison.Ordinal));
+        Assert.Contains(ledgerFiles, file => file.Content.Contains("loanLedger = new LoanLedger(loanLedger.LoanId, default, loanLedger.NoteCount);", StringComparison.Ordinal));
         Assert.Contains(ledgerFiles, file => file.Content.Contains("_session.Delete(loanLedger);", StringComparison.Ordinal));
         Assert.Contains(ledgerFiles, file => file.Content.Contains("await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);", StringComparison.Ordinal));
         Assert.Contains(shelfFiles, file => file.Content.Contains("var id = new ShelfSummaryKey(@event.BranchId, @event.ShelfLabel);", StringComparison.Ordinal));
         Assert.Contains(shelfFiles, file => file.Content.Contains("shelfSummary = new ShelfSummary(id, id.BranchId, id.ShelfLabel, @event.CopyCount);", StringComparison.Ordinal));
-        Assert.Contains(shelfFiles, file => file.Content.Contains("CopyCount = shelfSummary.CopyCount + @event.CopyCount", StringComparison.Ordinal));
+        Assert.Contains(shelfFiles, file => file.Content.Contains("shelfSummary = new ShelfSummary(shelfSummary.Id, shelfSummary.BranchId, shelfSummary.ShelfLabel, shelfSummary.CopyCount + @event.CopyCount);", StringComparison.Ordinal));
     }
 
     /// <summary>The sync plan collects EF Core cross-module reader files and uses ApplyUpdate in EF Core projectors through Collect.</summary>

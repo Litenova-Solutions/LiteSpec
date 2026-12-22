@@ -331,7 +331,7 @@ static class PipelineDefinitionsRenderer
                 break;
             case "RequiredAuthorization":
                 usings.Add("LiteBus.Messaging.Abstractions");
-                usings.Add("System.Diagnostics.CodeAnalysis");
+                usings.Add("System.CodeDom.Compiler");
 
                 if (requiredAuthorization is not null)
                 {
@@ -1700,11 +1700,11 @@ static class PipelineDefinitionsRenderer
         }
 
         var aggregateTypeName = Naming.Pascal(aggregateName);
-        var aggregateTypeNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, aggregateTypeName);
-
-        if (string.IsNullOrEmpty(aggregateTypeNamespace))
+        var aggregateTypeNamespace = $"{moduleNamespace}.Domain.{Naming.PluralPascal(aggregateName)}";
+        if (PlatformTypeLocator.ResolveAnyTypeNamespace(model, aggregateTypeName) is { Length: > 0 } localAggNs
+            && localAggNs.StartsWith(moduleNamespace + ".", StringComparison.Ordinal))
         {
-            aggregateTypeNamespace = $"{moduleNamespace}.Domain.{Naming.PluralPascal(aggregateName)}";
+            aggregateTypeNamespace = localAggNs;
         }
 
         var scopeChecks = new List<RequiredAuthorizationScopeCheck>();
@@ -1731,7 +1731,8 @@ static class PipelineDefinitionsRenderer
 
                 var resolvedNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, typeName);
 
-                if (!string.IsNullOrEmpty(resolvedNamespace))
+                if (!string.IsNullOrEmpty(resolvedNamespace)
+                    && resolvedNamespace.StartsWith(moduleNamespace + ".", StringComparison.Ordinal))
                 {
                     scopeChecks.Add(new RequiredAuthorizationScopeCheck(typeName, resolvedNamespace, input.PascalName));
                 }
@@ -1763,7 +1764,7 @@ static class PipelineDefinitionsRenderer
     {
         var subject = $"AuthorizationSubject.TargetRecord<{context.AggregateTypeName}, {message}>(message => message.{context.PrimaryPropertyName}.Value)";
         var declaration = context.ScopeChecks.Count > 0
-            ? $"new() {{ Subject = {subject}, AlsoInScope = [{string.Join(", ", context.ScopeChecks.Select(scopeCheck => $"ScopeCheck.SameOrganizerAs<{scopeCheck.TypeName}>(message => message.{scopeCheck.PropertyName}.Value)"))}] }}"
+            ? $"new() {{ Subject = {subject}, AlsoInScope = [{string.Join(", ", context.ScopeChecks.Select(scopeCheck => $"ScopeCheck.SameOrganizerAs<{scopeCheck.TypeName}, {message}>(message => message.{scopeCheck.PropertyName}.Value)"))}] }}"
             : $"new() {{ Subject = {subject} }}";
         var lines = DefinitionDocs($"Authorizes {useCase.Title} against its {context.AggregateTypeName} target record.", useCase.Id, "authorization");
         lines.Add("/// <follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>");
