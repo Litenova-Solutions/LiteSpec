@@ -10,7 +10,7 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <summary>The closed-folder check for the domain: the module Domain folder with one plural folder per declared aggregate, the module rulebook tables beside them, and each aggregate with its fixed grouping folders.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>Reports every folder under a module Domain folder that names no declared aggregate of the module and no module rulebook folder, and every type directly in Domain/ that belongs to an aggregate: one plural folder per declared aggregate, so a singular folder reports too.</summary>
+    /// <summary>Reports every folder under a module Domain folder that names no declared aggregate of the module and no module rulebook folder, and every file directly in Domain/: one plural folder per declared aggregate, so a singular folder reports too.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="domain">The absolute Domain folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -56,11 +56,18 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(domain, findings))
         {
-            if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                && aggregateMarked.TryGetValue(file, out var expected))
+            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (aggregateMarked.TryGetValue(file, out var expected))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Domain/, but its types belong to an aggregate; move them into '{expected}/'.", file, 1, null));
+                continue;
             }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Domain/, which holds only one folder per aggregate, 'Services/', 'Values/' and 'Rulebooks/'.", file, 1, null));
         }
 
         CheckSharedTypePlacement(config, domain, findings, model);
@@ -112,8 +119,7 @@ internal static partial class ClosedFolderChecks
             }
             else if (string.Equals(name, "Identifiers", StringComparison.OrdinalIgnoreCase))
             {
-                CheckUseCaseFilesOnly(config, child, "grouping", findings);
-                CheckValuesPrefix(config, child, root, findings);
+                CheckIdentifiersLevel(config, child, root, findings);
             }
             else if (string.Equals(name, "Policies", StringComparison.OrdinalIgnoreCase))
             {
@@ -796,6 +802,36 @@ internal static partial class ClosedFolderChecks
             {
                 CheckAggregateRootPrefix(config, file, fileName, root, findings);
             }
+        }
+    }
+
+    /// <summary>Reports every subfolder under one aggregate Identifiers folder, which holds files only, every file in it that is no typed identifier file, and every identifier file that names no aggregate root prefix.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="identifiers">The absolute Identifiers folder under Domain.</param>
+    /// <param name="root">The singular aggregate root name in PascalCase.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckIdentifiersLevel(ConsumerConfig config, string identifiers, string root, List<Finding> findings)
+    {
+        CheckUseCaseFilesOnly(config, identifiers, "grouping", findings);
+        CheckCodeFilesOnly(config, identifiers, findings);
+
+        foreach (var file in ChildFiles(identifiers, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!fileName.EndsWith("Id.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("Id.generated.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{root}/Identifiers/', which holds only typed identifier files ('*Id.cs' and '*Id.generated.cs') starting with '{root}'.", file, 1, null));
+                continue;
+            }
+
+            CheckAggregateRootPrefix(config, file, fileName, root, findings);
         }
     }
 

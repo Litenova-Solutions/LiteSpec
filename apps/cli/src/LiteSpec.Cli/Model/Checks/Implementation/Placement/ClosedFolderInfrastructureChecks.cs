@@ -372,6 +372,87 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds an adapter, which sits in its Infrastructure/{{Port}}/ folder, not in Persistence/.", file, 1, null));
             }
         }
+
+        CheckPersistenceAggregateLevel(config, persistence, moduleName, aggregates, findings);
+    }
+
+    /// <summary>Reports every subfolder under one declared aggregate folder in Persistence, which holds files only, and every C# file in it outside the aggregate's configuration, store configuration, repository, document, row, stored type, scope lookup and eraser files: each aggregate folder holds its own persistence files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="persistence">The absolute Persistence folder of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPersistenceAggregateLevel(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, List<Finding> findings)
+    {
+        if (aggregates.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var child in ChildFolders(persistence, findings))
+        {
+            var name = Path.GetFileName(child);
+
+            if (!aggregates.Any(aggregate => SameName(moduleName, aggregate.Module) && SameName(name, aggregate.Expected)))
+            {
+                continue;
+            }
+
+            var root = SingularOf(name);
+
+            foreach (var subfolder in ChildFolders(child, findings))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, subfolder)}' sits in 'Persistence/{name}/', which holds files only.", subfolder, 1, null));
+            }
+
+            foreach (var file in ChildFiles(child, findings))
+            {
+                var fileName = Path.GetFileName(file);
+
+                if (!fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || IsPersistenceAggregateFile(fileName, root))
+                {
+                    continue;
+                }
+
+                // A file the checks above already reported with its own remedy stays single.
+                if (findings.Any(finding => finding.Code == "code-placement-drift" && string.Equals(finding.Path, file, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Persistence/{name}/', which holds only '{root}Configuration(.generated).cs', '{root}StoreConfiguration(.generated).cs', '{root}Repository(.generated).cs', 'Marten{root}Repository(.generated).cs', 'EfCore{root}Repository(.generated).cs', 'InMemory{root}Repository(.generated).cs', '{root}Document(.generated).cs', '{root}DocumentRow(.generated).cs', '{root}Row(.generated).cs', '{root}StoredType.generated.cs', '{root}ScopeLookup(.generated).cs' and '{root}Eraser(.generated).cs' files.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Whether a file name is one of the persistence files of its aggregate: the configuration, store configuration, repository, document, document row, row, stored type, scope lookup or eraser file of the aggregate root, hand-written or generated.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="root">The singular aggregate root name in PascalCase.</param>
+    /// <returns>True when the file is a persistence file of the aggregate; otherwise false.</returns>
+    private static bool IsPersistenceAggregateFile(string fileName, string root)
+    {
+        if (string.Equals(fileName, root + "StoredType.generated.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        string[] stems =
+        [
+            root + "Configuration",
+            root + "StoreConfiguration",
+            root + "Repository",
+            "Marten" + root + "Repository",
+            "EfCore" + root + "Repository",
+            "InMemory" + root + "Repository",
+            root + "Document",
+            root + "DocumentRow",
+            root + "Row",
+            root + "ScopeLookup",
+            root + "Eraser",
+        ];
+
+        return stems.Any(stem => string.Equals(fileName, stem + ".cs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(fileName, stem + ".generated.cs", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Reports every folder under one Persistence Settings folder, which holds the dated settings store entities only.</summary>

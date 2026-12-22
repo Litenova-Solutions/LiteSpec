@@ -369,9 +369,6 @@ public sealed class PlacementV7ContractTests
             "ExpenseSubmittedNotification.generated.cs",
             "ExpenseSubmittedNotificationDeduplicationKey.generated.cs",
             "ExpenseSubmittedNotificationDispatcher.generated.cs",
-            "ExpenseSubmittedNotification.cs",
-            "ExpenseSubmittedNotificationDeduplicationKey.cs",
-            "ExpenseSubmittedNotificationDispatcher.cs",
         })
         {
             WriteSource(Path.Combine(folder, file), "namespace Library.Spending.Application.Notifications.ExpenseSubmitted;\n\npublic sealed partial class Fixture\n{\n}\n");

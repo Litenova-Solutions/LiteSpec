@@ -131,8 +131,20 @@ static partial class SettingsAccessorsRenderer
             var settingsFolder = Path.Combine(moduleFolder, "Application", "Settings");
             var handFile = Path.Combine(settingsFolder, $"{pascal}SettingAccessor.cs");
 
-            if (HandWrittenAccessorOverrides(handFile, $"{pascal}SettingAccessor"))
+            var generatedPath = Path.Combine(settingsFolder, $"{pascal}SettingAccessor.generated.cs");
+
+            if (HandWrittenAccessorOverrides(handFile, $"{pascal}SettingAccessor")
+                && !SyncPlan.CurrentOptions.BypassSuppression)
             {
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    record.Id,
+                    Relative(model, generatedPath),
+                    "suppressed",
+                    Relative(model, handFile),
+                    "non-partial-type",
+                    $"Hand-written {pascal}SettingAccessor suppresses the generated setting accessor."));
                 continue;
             }
 
@@ -141,7 +153,7 @@ static partial class SettingsAccessorsRenderer
             var rootNamespace = moduleNamespace.Split('.')[0];
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(settingsFolder, $"{pascal}SettingAccessor.generated.cs"),
+                generatedPath,
                 RenderDotnet(spec, settingsNamespace, rootNamespace)));
         }
     }
@@ -1253,7 +1265,7 @@ static partial class SettingsAccessorsRenderer
     /// <returns>True when a hand-written accessor class overrides generation.</returns>
     private static bool HandWrittenAccessorOverrides(string handFile, string className)
     {
-        if (!File.Exists(handFile))
+        if (SyncPlan.IsDeletedPath(handFile) || !File.Exists(handFile))
         {
             return false;
         }
@@ -1273,17 +1285,24 @@ static partial class SettingsAccessorsRenderer
 
         foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
         {
-            if (!string.Equals(type.Identifier.ValueText, className, StringComparison.Ordinal))
+            if (type.Parent is TypeDeclarationSyntax
+                || !string.Equals(type.Identifier.ValueText, className, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            _ = type.Modifiers;
-            return true;
+            return !type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
         }
 
         return false;
     }
+
+    /// <summary>The consumer-relative form of one absolute path.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="path">The absolute path to relativize.</param>
+    /// <returns>The path relative to the consumer root with forward slashes.</returns>
+    private static string Relative(ProjectModel model, string path) =>
+        Path.GetRelativePath(model.Config.Root, path).Replace('\\', '/');
 
     /// <summary>Reads an optional string property or returns null.</summary>
     /// <param name="node">The JSON object.</param>

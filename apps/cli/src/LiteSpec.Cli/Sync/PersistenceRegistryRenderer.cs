@@ -445,6 +445,7 @@ static class PersistenceRegistryRenderer
             return null;
         }
         var entities = new List<DbContextEntity>();
+        string? firstRecordId = null;
 
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
@@ -459,6 +460,7 @@ static class PersistenceRegistryRenderer
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var pascal = SyncNaming.ModulePascal(name);
             var plural = Naming.PluralPascal(name);
+            firstRecordId ??= record.Id;
             entities.Add(new DbContextEntity(
                 module,
                 pascal,
@@ -481,6 +483,7 @@ static class PersistenceRegistryRenderer
             var pascal = SyncNaming.ModulePascal(name);
             var plural = Naming.PluralPascal(name);
             var (_, readModelNamespace, _, _) = SyncPlan.ReadModelHomeOf(model, target, module, name);
+            firstRecordId ??= record.Id;
             entities.Add(new DbContextEntity(
                 module,
                 pascal,
@@ -502,13 +505,29 @@ static class PersistenceRegistryRenderer
         var root = ordered[0].EntityNamespace.Split('.')[0];
         var folder = DbContextFolderOf(model, target, root, ordered[0].Module);
         var typeName = root + "DbContext";
-
-        if (HasHandWrittenProductDbContext(model.Config.Root, root, typeName))
-        {
-            return null;
-        }
-
         var path = Path.Combine(folder, $"{typeName}.generated.cs");
+
+        if (HandWrittenProductDbContextOf(model.Config.Root, root, typeName) is { } suppressor)
+        {
+            if (IsPlatformInfrastructureDbContext(suppressor.Path))
+            {
+                return null;
+            }
+
+            if (!SyncPlan.CurrentOptions.BypassSuppression)
+            {
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    target.Kind,
+                    ordered[0].Module,
+                    firstRecordId ?? "",
+                    PathText.Relative(model.Config.Root, path),
+                    "suppressed",
+                    PathText.Relative(model.Config.Root, suppressor.Path),
+                    suppressor.Trigger,
+                    $"Hand-written product DbContext '{typeName}' suppresses the generated DbContext file."));
+                return null;
+            }
+        }
         var wiring = new DbContextWiring(typeName, root + ".Platform.Persistence", ordered);
 
         return (path, wiring);
@@ -555,12 +574,29 @@ static class PersistenceRegistryRenderer
             "Persistence");
     }
 
-    /// <summary>Whether a hand-written product DbContext already stands under the Platform or Hosts folder: a non-generated C# file named for the context type, or a non-generated C# file declaring the context class.</summary>
+    /// <summary>Whether one hand-written product DbContext is a Platform infrastructure context implementing the host's outbox or read-context contracts (<c>IOutboxDbContext</c> or <c>IReadDbContext</c>), which owns modular <c>Action&lt;ModelBuilder&gt;</c> registration rather than suppressing a standalone generated DbContext.</summary>
+    /// <param name="filePath">The absolute path of the hand-written DbContext file.</param>
+    /// <returns>True when the file declares a Platform infrastructure DbContext.</returns>
+    private static bool IsPlatformInfrastructureDbContext(string filePath)
+    {
+        try
+        {
+            var text = File.ReadAllText(filePath);
+            return text.Contains("IOutboxDbContext", StringComparison.Ordinal)
+                || text.Contains("IReadDbContext", StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The hand-written product DbContext suppressor standing under the Platform or Hosts folder, if one stands: a non-generated C# file named for the context type, or a non-generated C# file declaring the context class. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
     /// <param name="root">The consumer repository root.</param>
     /// <param name="productRoot">The product root namespace stem, such as Library.</param>
     /// <param name="typeName">The product DbContext type name, such as LibraryDbContext.</param>
-    /// <returns>True when a hand-written product DbContext stands beside the generated wiring.</returns>
-    private static bool HasHandWrittenProductDbContext(string root, string productRoot, string typeName)
+    /// <returns>The suppressing file path and trigger, or null when no hand-written product DbContext stands beside the generated wiring.</returns>
+    private static (string Path, string Trigger)? HandWrittenProductDbContextOf(string root, string productRoot, string typeName)
     {
         var probeFolders = new[]
         {
@@ -591,14 +627,15 @@ static class PersistenceRegistryRenderer
             {
                 var candidateName = Path.GetFileName(file);
 
-                if (candidateName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                if (candidateName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
                 {
                     continue;
                 }
 
                 if (string.Equals(candidateName, fileName, StringComparison.OrdinalIgnoreCase))
                 {
-                    return true;
+                    return (file, "file-name");
                 }
 
                 string text;
@@ -628,13 +665,13 @@ static class PersistenceRegistryRenderer
 
                     if (string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
                     {
-                        return true;
+                        return (file, "non-partial-type");
                     }
                 }
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>Rewrites the using block of one rendered file in place, keeping only the namespaces <see cref="SyncNaming.TrimUsings" /> retains for the rendered body beyond the using block.</summary>
@@ -820,6 +857,23 @@ static class PersistenceRegistryRenderer
                 "Persistence");
 
             var emitStoreJson = ShouldEmitStoreJsonConfiguration(model, isMarten, persistenceFolder, registry.ModulePascal, moduleNamespace);
+
+            if (!emitStoreJson
+                && !isMarten
+                && !SyncPlan.CurrentOptions.BypassSuppression
+                && StoreJsonSuppressorOf(persistenceFolder, registry.ModulePascal) is { } storeJsonSuppressor)
+            {
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    entries.FirstOrDefault()?.Id ?? "",
+                    PathText.Relative(model.Config.Root, Path.Combine(persistenceFolder, $"{registry.ModulePascal}StoreJsonConfiguration.generated.cs")),
+                    "suppressed",
+                    PathText.Relative(model.Config.Root, storeJsonSuppressor.Path),
+                    storeJsonSuppressor.Trigger,
+                    $"Hand-written store configuration suppresses the generated '{registry.ModulePascal}StoreJsonConfiguration' file."));
+            }
+
             var persistenceNamespace = moduleNamespace + ".Infrastructure.Persistence";
 
             files.Add(new SyncPlan.SyncedFile(
@@ -861,25 +915,37 @@ static class PersistenceRegistryRenderer
             return false;
         }
 
-        if (!SyncPlan.CurrentOptions.BypassSuppression)
+        if (!SyncPlan.CurrentOptions.BypassSuppression
+            && StoreJsonSuppressorOf(persistenceFolder, modulePascal) is not null)
         {
-            var storeConfigurationPath = Path.Combine(persistenceFolder, $"{modulePascal}StoreConfiguration.cs");
-
-            if (File.Exists(storeConfigurationPath) && !SyncPlan.IsDeletedPath(storeConfigurationPath))
-            {
-                return false;
-            }
-
-            var handWrittenPath = Path.Combine(persistenceFolder, $"{modulePascal}StoreJsonConfiguration.cs");
-
-            if (File.Exists(handWrittenPath) && !SyncPlan.IsDeletedPath(handWrittenPath))
-            {
-                return false;
-            }
+            return false;
         }
 
         return !HasPlatformProject(model, moduleNamespace)
             || PlatformTypeLocator.InspectTypeMember(model, "IStoreJsonConfiguration", "Configure").FoundType;
+    }
+
+    /// <summary>The hand-written file suppressing the executable store JSON configuration of one module, if one stands: the hand-written store configuration file, or the hand-written store JSON configuration file, each unless deleted in the active adoption pass.</summary>
+    /// <param name="persistenceFolder">The module Infrastructure Persistence folder holding a hand-written store configuration when one exists.</param>
+    /// <param name="modulePascal">The module name in PascalCase, naming the hand-written store configuration files.</param>
+    /// <returns>The suppressing file path and trigger, or null when no hand-written file owns the store configuration.</returns>
+    private static (string Path, string Trigger)? StoreJsonSuppressorOf(string persistenceFolder, string modulePascal)
+    {
+        var storeConfigurationPath = Path.Combine(persistenceFolder, $"{modulePascal}StoreConfiguration.cs");
+
+        if (File.Exists(storeConfigurationPath) && !SyncPlan.IsDeletedPath(storeConfigurationPath))
+        {
+            return (storeConfigurationPath, "non-partial-type");
+        }
+
+        var handWrittenPath = Path.Combine(persistenceFolder, $"{modulePascal}StoreJsonConfiguration.cs");
+
+        if (File.Exists(handWrittenPath) && !SyncPlan.IsDeletedPath(handWrittenPath))
+        {
+            return (handWrittenPath, "file-name");
+        }
+
+        return null;
     }
 
     /// <summary>Whether the resolved persistence dialect of a persistence-registry target is marten: the declared target dialect when one is stated, otherwise the dialect the configured .NET persistence pairing implies, with efcore or sqlite resolving to efcore and every other pairing to marten.</summary>

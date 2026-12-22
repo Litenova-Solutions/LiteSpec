@@ -71,7 +71,7 @@ public sealed class DomainExceptionAnalyzerTests
                         }
                     }
                     """),
-                ("Shop.Spending/Domain/Orders/Exceptions/OrderAlreadyPlacedException.cs", """
+                ("Shop.Spending/Domain/Orders/Exceptions/OrderAlreadyPlacedException.generated.cs", """
                     using System;
 
                     namespace Shop.Orders;
@@ -230,7 +230,7 @@ public sealed class DomainExceptionAnalyzerTests
 
                 public override string Code => "order-rule-broken";
             }
-            """, path: "Shop.Spending/Domain/Orders/Exceptions/OrderRuleDomainException.cs");
+            """, path: "Shop.Spending/Domain/Orders/Exceptions/OrderRuleDomainException.generated.cs");
 
     /// <summary>LS1006 accepts a sealed exception and an abstract intermediate.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -247,7 +247,7 @@ public sealed class DomainExceptionAnalyzerTests
             public abstract class OrderException(string message) : DomainException(message);
 
             public sealed class OrderAlreadyPlacedException() : OrderException("The order is already placed.");
-            """, path: "Shop.Spending/Domain/Orders/Exceptions/OrderAlreadyPlacedException.cs");
+            """, path: "Shop.Spending/Domain/Orders/Exceptions/OrderAlreadyPlacedException.generated.cs");
 
 
     /// <summary>LS1006 reports an unsealed exception once.</summary>
@@ -385,14 +385,14 @@ public sealed class DomainExceptionAnalyzerTests
                         }
                     }
                     """),
-                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeRetiredException.cs", """
+                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeRetiredException.generated.cs", """
                     using System;
 
                     namespace Shop.Access;
 
                     public sealed class AccessCodeRetiredException() : DomainException("The access code is retired.");
                     """),
-                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeExhaustedException.cs", """
+                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeExhaustedException.generated.cs", """
                     using System;
 
                     namespace Shop.Access;
@@ -423,7 +423,7 @@ public sealed class DomainExceptionAnalyzerTests
                         }
                     }
                     """),
-                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeRetiredException.cs", """
+                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeRetiredException.generated.cs", """
                     using System;
 
                     namespace Shop.Access;
@@ -458,14 +458,14 @@ public sealed class DomainExceptionAnalyzerTests
                         }
                     }
                     """),
-                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeRetiredException.cs", """
+                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeRetiredException.generated.cs", """
                     using System;
 
                     namespace Shop.Access;
 
                     public sealed class AccessCodeRetiredException() : DomainException("The access code is retired.");
                     """),
-                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeExhaustedException.cs", """
+                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeExhaustedException.generated.cs", """
                     using System;
 
                     namespace Shop.Access;
@@ -496,7 +496,7 @@ public sealed class DomainExceptionAnalyzerTests
                         }
                     }
                     """),
-                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeExhaustedException.cs", """
+                ("Shop.Spending/Domain/AccessCodes/Exceptions/AccessCodeExhaustedException.generated.cs", """
                     using System;
 
                     namespace Shop.Access;

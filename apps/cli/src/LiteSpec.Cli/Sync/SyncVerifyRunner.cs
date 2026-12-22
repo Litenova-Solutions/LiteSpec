@@ -75,7 +75,7 @@ internal static class SyncVerifyRunner
     /// <summary>Matches one XML tag inside a documentation comment summary body.</summary>
     private static readonly Regex SummaryTagRegex = new("<[^>]+>", RegexOptions.Compiled);
 
-    /// <summary>Runs the self-check over every rendered file and returns one error per violation, in file order.</summary>
+    /// <summary>Runs the self-check over every rendered file and returns one error per violation, in file order. Files check in parallel into per-file slots and merge in file order, so the result matches the sequential pass exactly.</summary>
     /// <param name="files">The rendered files of one sync plan.</param>
     /// <param name="root">The optional consumer root used to report file paths relative to it.</param>
     /// <returns>The self-check errors, empty when every rendered generated file passes.</returns>
@@ -83,11 +83,22 @@ internal static class SyncVerifyRunner
     {
         ArgumentNullException.ThrowIfNull(files);
 
+        var perFile = new IReadOnlyList<string>[files.Count];
+
+        Parallel.For(
+            0,
+            files.Count,
+            index =>
+            {
+                var file = files[index];
+                perFile[index] = SelfCheckFile(DisplayPath(file.AbsolutePath, root), file.Content);
+            });
+
         var errors = new List<string>();
 
-        foreach (var file in files)
+        foreach (var fileErrors in perFile)
         {
-            errors.AddRange(SelfCheckFile(DisplayPath(file.AbsolutePath, root), file.Content));
+            errors.AddRange(fileErrors);
         }
 
         return errors;

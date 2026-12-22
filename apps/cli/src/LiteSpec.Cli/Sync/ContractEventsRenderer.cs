@@ -1465,12 +1465,14 @@ static partial class SyncPlan
         CollectIntegrationEvents(model, target, files, emittedWireNames);
     }
 
-    /// <summary>Adds the standalone payload record files of one contract event beside its event file, in traversal order, skipping a payload record a hand-written file in the same folder already defines, by file name of its type or by a top-level type declaration of its name in any non-generated file there, unless suppression is bypassed or that file was deleted in the active adoption pass.</summary>
+    /// <summary>Adds the standalone payload record files of one contract event beside its event file, in traversal order, skipping a payload record a hand-written file in the same folder already defines, by file name of its type or by a top-level type declaration of its name in any non-generated file there, unless suppression is bypassed or that file was deleted in the active adoption pass. A skipped payload records a suppressed audit entry naming its hand-written suppressor.</summary>
     /// <param name="contractEvent">The contract event whose nested payload records are added.</param>
     /// <param name="folder">The Contracts Events folder holding the event file and its payload files.</param>
     /// <param name="eventNamespace">The C# namespace of the event record and its payload records.</param>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
+    /// <param name="module">The kebab-case module of the contract event record.</param>
+    /// <param name="recordId">The contract event record identifier.</param>
     /// <param name="files">The output list to append generated files to.</param>
     private static void AddPayloadFiles(
         ContractEventsRenderer.ContractEvent contractEvent,
@@ -1478,37 +1480,61 @@ static partial class SyncPlan
         string eventNamespace,
         ProjectModel model,
         SyncTarget target,
+        string module,
+        string recordId,
         List<SyncedFile> files)
     {
         var payloads = ContractEventsRenderer.PayloadFilesOf(contractEvent, eventNamespace, model, target);
         var suppressedPayloads = CurrentOptions.BypassSuppression
-            ? new HashSet<string>(StringComparer.Ordinal)
+            ? new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal)
             : HandWrittenContractPayloadSuppressorsOf(folder, payloads.Select(payload => payload.TypeName));
 
         foreach (var payload in payloads)
         {
             var handWrittenPath = Path.Combine(folder, payload.TypeName + ".cs");
+            var targetPath = Path.Combine(folder, payload.TypeName + ".generated.cs");
 
-            if (!CurrentOptions.BypassSuppression
-                && ((File.Exists(handWrittenPath) && !IsDeletedPath(handWrittenPath))
-                    || suppressedPayloads.Contains(payload.TypeName)))
+            if (!CurrentOptions.BypassSuppression)
             {
-                continue;
+                string? suppressorPath = null;
+                var trigger = "file-name";
+
+                if (File.Exists(handWrittenPath) && !IsDeletedPath(handWrittenPath))
+                {
+                    suppressorPath = handWrittenPath;
+                }
+                else if (suppressedPayloads.TryGetValue(payload.TypeName, out var payloadSuppressor))
+                {
+                    suppressorPath = payloadSuppressor.Path;
+                    trigger = payloadSuppressor.Trigger;
+                }
+
+                if (suppressorPath is not null)
+                {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        recordId,
+                        RelativeTo(model.Config.Root, targetPath),
+                        "suppressed",
+                        RelativeTo(model.Config.Root, suppressorPath),
+                        trigger,
+                        $"Hand-written payload '{payload.TypeName}' suppresses the generated payload file."));
+                    continue;
+                }
             }
 
-            files.Add(new SyncedFile(
-                Path.Combine(folder, payload.TypeName + ".generated.cs"),
-                payload.Content));
+            files.Add(new SyncedFile(targetPath, payload.Content));
         }
     }
 
-    /// <summary>The standalone payload type names a hand-written non-generated file in the folder declares, keyed by type name: generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <summary>The hand-written suppressor of each standalone payload type a non-generated file in the folder declares, keyed by type name: generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
     /// <param name="folder">The Contracts Events folder holding the event file and its payload files.</param>
     /// <param name="payloadTypeNames">The standalone payload type names the generated files declare.</param>
-    /// <returns>The payload type names a hand-written file in the folder declares; empty when no hand-written file declares a watched payload type.</returns>
-    private static HashSet<string> HandWrittenContractPayloadSuppressorsOf(string folder, IEnumerable<string> payloadTypeNames)
+    /// <returns>The suppressing file path and trigger per suppressed payload type name; empty when no hand-written file declares a watched payload type.</returns>
+    private static Dictionary<string, (string Path, string Trigger)> HandWrittenContractPayloadSuppressorsOf(string folder, IEnumerable<string> payloadTypeNames)
     {
-        var suppressed = new HashSet<string>(StringComparer.Ordinal);
+        var suppressed = new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal);
 
         if (!Directory.Exists(folder))
         {
@@ -1528,15 +1554,89 @@ static partial class SyncPlan
                     continue;
                 }
 
-                suppressed.UnionWith(DeclaredContractPayloadTypesOf(file, watched));
+                foreach (var declared in DeclaredContractPayloadTypesOf(file, watched))
+                {
+                    var stem = Path.GetFileNameWithoutExtension(file);
+                    var trigger = string.Equals(stem, declared, StringComparison.OrdinalIgnoreCase) ? "file-name" : "non-partial-type";
+                    suppressed.TryAdd(declared, (file, trigger));
+                }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return new HashSet<string>(StringComparer.Ordinal);
+            return new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal);
         }
 
         return suppressed;
+    }
+
+    /// <summary>The hand-written file declaring one contract event type under the module or Contracts folder, when one stands: the first non-generated file in path order declaring the type at its top level. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The resolved Contracts directory.</param>
+    /// <param name="typeName">The declared hand-written contract event type name.</param>
+    /// <returns>The suppressing file path, or null when no readable non-generated file declares the type.</returns>
+    private static string? HandWrittenContractEventPathOf(string moduleFolder, string contractsFolder, string typeName)
+    {
+        var roots = new List<string>();
+        var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddRoot(string candidate)
+        {
+            if (candidate.Length > 0 && seenRoots.Add(Path.GetFullPath(candidate)))
+            {
+                roots.Add(candidate);
+            }
+        }
+
+        AddRoot(contractsFolder);
+        AddRoot(moduleFolder);
+
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+                             .OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                        || IsDeletedPath(file))
+                    {
+                        continue;
+                    }
+
+                    string text;
+
+                    try
+                    {
+                        text = File.ReadAllText(file);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    var declares = CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()
+                        .Any(declaration => declaration.Parent is not TypeDeclarationSyntax
+                            && string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal));
+
+                    if (declares)
+                    {
+                        return file;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Every watched top-level payload type one hand-written file declares, or an empty set when the file declares no watched payload type or cannot be read.</summary>
@@ -1665,15 +1765,44 @@ static partial class SyncPlan
             }
 
             if (!CurrentOptions.BypassSuppression
-                && FindDeclaredContractEvent(model, moduleFolder, contractsFolder, record.Id) is not null)
+                && FindDeclaredContractEvent(model, moduleFolder, contractsFolder, record.Id) is { } declaredEvent)
             {
+                var suppressorPath = HandWrittenContractEventPathOf(moduleFolder, contractsFolder, declaredEvent.TypeName);
+                var trigger = suppressorPath is not null
+                    && string.Equals(Path.GetFileNameWithoutExtension(suppressorPath), declaredEvent.TypeName, StringComparison.OrdinalIgnoreCase)
+                        ? "file-name"
+                        : "non-partial-type";
+
+                RecordAudit(new SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    record.Id,
+                    RelativeTo(model.Config.Root, Path.Combine(folder, $"{typeName}.generated.cs")),
+                    "suppressed",
+                    suppressorPath is not null ? RelativeTo(model.Config.Root, suppressorPath) : null,
+                    trigger,
+                    $"Hand-written contract event '{declaredEvent.TypeName}' suppresses the generated contract event file."));
+
+                foreach (var payload in ContractEventsRenderer.PayloadFilesOf(contractEvent, eventNamespace, model, target))
+                {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        record.Id,
+                        RelativeTo(model.Config.Root, Path.Combine(folder, payload.TypeName + ".generated.cs")),
+                        "suppressed",
+                        suppressorPath is not null ? RelativeTo(model.Config.Root, suppressorPath) : null,
+                        trigger,
+                        $"Hand-written contract event '{declaredEvent.TypeName}' suppresses the generated payload file '{payload.TypeName}'."));
+                }
+
                 continue;
             }
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),
                 ContractEventsRenderer.RenderDotnet(contractEvent, eventNamespace, model, target)));
-            AddPayloadFiles(contractEvent, folder, eventNamespace, model, target, files);
+            AddPayloadFiles(contractEvent, folder, eventNamespace, model, target, module, record.Id, files);
         }
     }
 
@@ -1776,15 +1905,44 @@ static partial class SyncPlan
             }
 
             if (!CurrentOptions.BypassSuppression
-                && FindDeclaredContractEvent(model, moduleFolder, contractsFolder, record.Id) is not null)
+                && FindDeclaredContractEvent(model, moduleFolder, contractsFolder, record.Id) is { } declaredEvent)
             {
+                var suppressorPath = HandWrittenContractEventPathOf(moduleFolder, contractsFolder, declaredEvent.TypeName);
+                var trigger = suppressorPath is not null
+                    && string.Equals(Path.GetFileNameWithoutExtension(suppressorPath), declaredEvent.TypeName, StringComparison.OrdinalIgnoreCase)
+                        ? "file-name"
+                        : "non-partial-type";
+
+                RecordAudit(new SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    record.Id,
+                    RelativeTo(model.Config.Root, Path.Combine(folder, $"{typeName}.generated.cs")),
+                    "suppressed",
+                    suppressorPath is not null ? RelativeTo(model.Config.Root, suppressorPath) : null,
+                    trigger,
+                    $"Hand-written contract event '{declaredEvent.TypeName}' suppresses the generated contract event file."));
+
+                foreach (var payload in ContractEventsRenderer.PayloadFilesOf(contractEvent, eventNamespace, model, target))
+                {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        record.Id,
+                        RelativeTo(model.Config.Root, Path.Combine(folder, payload.TypeName + ".generated.cs")),
+                        "suppressed",
+                        suppressorPath is not null ? RelativeTo(model.Config.Root, suppressorPath) : null,
+                        trigger,
+                        $"Hand-written contract event '{declaredEvent.TypeName}' suppresses the generated payload file '{payload.TypeName}'."));
+                }
+
                 continue;
             }
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),
                 ContractEventsRenderer.RenderDotnet(contractEvent, eventNamespace, model, target)));
-            AddPayloadFiles(contractEvent, folder, eventNamespace, model, target, files);
+            AddPayloadFiles(contractEvent, folder, eventNamespace, model, target, module, record.Id, files);
         }
     }
 

@@ -1152,7 +1152,8 @@ static class RecurringJobsRenderer
                         }
                     }
 
-                    return new SuppressInspection(true, file, "partial-companion", typeName, fileNamespace);
+                    // A partial declaration without a generated member does not suppress
+                    // the sealed generated type; generation proceeds beside it.
                 }
             }
         }

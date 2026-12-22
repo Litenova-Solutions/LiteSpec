@@ -253,8 +253,8 @@ public sealed class ContractFolderChecksTests
         Directory.CreateDirectory(loans);
         File.WriteAllText(Path.Combine(loans, "ILoanReader.cs"), "namespace Library.Lending.Contracts.Loans;\n\npublic interface ILoanReader\n{\n}\n");
 
-        var finding = Assert.Single(Run(model));
-        Assert.Contains("sits in Contracts, which publishes data only", finding.Message);
+        var findings = Run(model);
+        var finding = Assert.Single(findings, candidate => candidate.Message.Contains("sits in Contracts, which publishes data only", StringComparison.Ordinal));
         Assert.Null(finding.Subject);
     }
 

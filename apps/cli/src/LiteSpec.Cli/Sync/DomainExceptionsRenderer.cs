@@ -10,8 +10,9 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the refusal exceptions the records declare: one sealed exception
-///     class per rule that names a refusal an aggregate declares, in the Domain folder of that
-///     aggregate under its Exceptions subfolder. Each exception carries the rule mark, the
+///     class per refusal an aggregate declares, cited by a rule or not, in the Domain folder of that
+///     aggregate under its Exceptions subfolder. Each exception carries the rule mark of the rule
+///     that cites it (or its refusal identifier when no rule does), the
 ///     refusal meaning on its constructors, and its refusal code as a direct override.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -647,10 +648,13 @@ static class DomainExceptionsRenderer
     }
 
     /// <summary>
-    ///     Collects one shell file for each rule that names a refusal its aggregate declares:
-    ///     one shell per refusal code, in the declaring aggregate's Exceptions folder under the
-    ///     module folder the target resolves. Rules naming no refusal, a refusal no set records,
-    ///     or a module-level refusal with no aggregate folder write no shell.
+    ///     Collects one shell file for each rule that names a refusal its aggregate declares,
+    ///     and one shell for every remaining refusal an aggregate set declares, whether or not
+    ///     a rule cites it: one shell per refusal code, in the declaring aggregate's Exceptions
+    ///     folder under the module folder the target resolves. Rules naming no refusal or a
+    ///     refusal no set records, and module-level refusals with no aggregate folder, write no
+    ///     shell. A refusal no rule cites carries its refusal identifier as its mark instead of
+    ///     a rule identifier.
     /// </summary>
     /// <param name="model">The built project model holding the rule records and the refusal sets.</param>
     /// <param name="target">The validated sync target.</param>
@@ -698,6 +702,30 @@ static class DomainExceptionsRenderer
             shells.Add((entry.Module, Naming.PluralPascal(singular), new DomainExceptionShell(
                 record.Id,
                 code,
+                entry.Meaning,
+                NameOf(singular, refusalName),
+                ResolveParameters(entry),
+                entry.Message,
+                entry.MessageWhenAbsent)));
+        }
+
+        foreach (var entry in model.RefusalSets
+            .Where(candidate => candidate.Aggregate is { Length: > 0 } && SyncPlan.MatchesModuleFilter(candidate.Module))
+            .OrderBy(candidate => candidate.Code, StringComparer.Ordinal))
+        {
+            if (!seenCodes.Add(entry.Code))
+            {
+                continue;
+            }
+
+            var singular = AggregateRootKebab(model, entry.Module, entry.Aggregate!);
+            var refusalName = entry.Code.Contains('.', StringComparison.Ordinal)
+                ? entry.Code[(entry.Code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+                : entry.Code;
+
+            shells.Add((entry.Module, Naming.PluralPascal(singular), new DomainExceptionShell(
+                "refusal/" + entry.Code,
+                entry.Code,
                 entry.Meaning,
                 NameOf(singular, refusalName),
                 ResolveParameters(entry),

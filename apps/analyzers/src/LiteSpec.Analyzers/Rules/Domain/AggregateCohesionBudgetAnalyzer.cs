@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1028: an aggregate root stays within 500 executable lines and 25 public methods summed across all partial declarations.</summary>
+/// <summary>LS1028: an aggregate root stays within 500 executable lines and 25 public or internal methods summed across all partial declarations.</summary>
 /// <follows>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateCohesionBudgetAnalyzer : LayerAnalyzer
@@ -18,8 +18,8 @@ public sealed class AggregateCohesionBudgetAnalyzer : LayerAnalyzer
     /// <summary>The maximum executable lines an aggregate root may declare across its partial declarations.</summary>
     private const int MaxExecutableLines = 500;
 
-    /// <summary>The maximum public methods an aggregate root may declare across its partial declarations.</summary>
-    private const int MaxPublicMethods = 25;
+    /// <summary>The maximum public or internal methods an aggregate root may declare across its partial declarations.</summary>
+    private const int MaxMethods = 25;
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
@@ -77,12 +77,12 @@ public sealed class AggregateCohesionBudgetAnalyzer : LayerAnalyzer
                     "declares " + lines + " executable lines across its partial declarations, exceeding the maximum of " + MaxExecutableLines));
             }
 
-            var methods = CountPublicMethods(type);
-            if (methods > MaxPublicMethods)
+            var methods = CountBudgetMethods(type);
+            if (methods > MaxMethods)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.LS1028, location, type.Name,
-                    "declares " + methods + " public methods across its partial declarations, exceeding the maximum of " + MaxPublicMethods));
+                    "declares " + methods + " public or internal methods across its partial declarations, exceeding the maximum of " + MaxMethods));
             }
         }
     }
@@ -162,17 +162,17 @@ public sealed class AggregateCohesionBudgetAnalyzer : LayerAnalyzer
         return declarations;
     }
 
-    /// <summary>Counts the public methods the aggregate root declares itself across its partial declarations.</summary>
+    /// <summary>Counts the public and internal methods the aggregate root declares itself across its partial declarations.</summary>
     /// <param name="type">The aggregate root under inspection.</param>
-    /// <returns>The count of public ordinary methods and user-defined operators declared on the root; constructors, properties including auto-properties and data getters, events, fields, nested types, accessors and inherited members never count.</returns>
-    private static int CountPublicMethods(INamedTypeSymbol type)
+    /// <returns>The count of public or internal ordinary methods and user-defined operators declared on the root; constructors, properties including auto-properties and data getters, events, fields, nested types, accessors and inherited members never count.</returns>
+    private static int CountBudgetMethods(INamedTypeSymbol type)
     {
         var count = 0;
         foreach (var member in type.GetMembers())
         {
             if (member is not IMethodSymbol method
                 || method.IsImplicitlyDeclared
-                || method.DeclaredAccessibility != Accessibility.Public
+                || (method.DeclaredAccessibility != Accessibility.Public && method.DeclaredAccessibility != Accessibility.Internal)
                 || method.AssociatedSymbol != null
                 || method.MethodKind is not (MethodKind.Ordinary or MethodKind.UserDefinedOperator))
             {

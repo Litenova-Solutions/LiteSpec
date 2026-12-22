@@ -1,6 +1,9 @@
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -266,19 +269,30 @@ static partial class SyncPlan
                 {
                     var plural = Naming.PluralPascal(item.Name);
                     var pascal = SyncNaming.ModulePascal(item.Name);
+                    var targetPath = Path.Combine(contractsFolder, plural, $"{pascal}Id.generated.cs");
 
-                    if (HasHandWrittenTypedIdDeclaration(
-                        model,
-                        contractsFolder,
-                        pascal + "Id",
-                        Path.Combine(contractsFolder, plural, $"{pascal}Id.cs"),
-                        Path.Combine(contractsFolder, plural, "Identifiers", $"{pascal}Id.cs")))
+                    if (!CurrentOptions.BypassSuppression
+                        && HandWrittenTypedIdSuppressorOf(
+                            model,
+                            contractsFolder,
+                            pascal + "Id",
+                            Path.Combine(contractsFolder, plural, $"{pascal}Id.cs"),
+                            Path.Combine(contractsFolder, plural, "Identifiers", $"{pascal}Id.cs")) is { } suppressor)
                     {
+                        RecordAudit(new SyncAuditEntry(
+                            target.Kind,
+                            module,
+                            item.RecordId,
+                            RelativeTo(model.Config.Root, targetPath),
+                            "suppressed",
+                            suppressor.Path is { } suppressorPath ? RelativeTo(model.Config.Root, suppressorPath) : null,
+                            suppressor.Trigger,
+                            $"Hand-written typed identifier '{pascal}Id' suppresses the generated identifier file."));
                         continue;
                     }
 
                     files.Add(new SyncedFile(
-                        Path.Combine(contractsFolder, plural, $"{pascal}Id.generated.cs"),
+                        targetPath,
                         TypedIdsRenderer.RenderDotnet(item.RecordId, item.Name, resolvedModule + ".Contracts")));
                 }
 
@@ -289,49 +303,115 @@ static partial class SyncPlan
             {
                 var plural = Naming.PluralPascal(item.Name);
                 var pascal = SyncNaming.ModulePascal(item.Name);
+                var folder = Path.Combine(moduleFolder, segment, plural, "Identifiers");
+                var targetPath = Path.Combine(folder, $"{pascal}Id.generated.cs");
 
-                if (HasHandWrittenTypedIdDeclaration(
-                    model,
-                    Path.Combine(moduleFolder, segment),
-                    pascal + "Id",
-                    Path.Combine(moduleFolder, segment, plural, "Identifiers", $"{pascal}Id.cs"),
-                    Path.Combine(moduleFolder, segment, plural, $"{pascal}Id.cs")))
+                if (!CurrentOptions.BypassSuppression
+                    && HandWrittenTypedIdSuppressorOf(
+                        model,
+                        Path.Combine(moduleFolder, segment),
+                        pascal + "Id",
+                        Path.Combine(moduleFolder, segment, plural, "Identifiers", $"{pascal}Id.cs"),
+                        Path.Combine(moduleFolder, segment, plural, $"{pascal}Id.cs")) is { } suppressor)
                 {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        item.RecordId,
+                        RelativeTo(model.Config.Root, targetPath),
+                        "suppressed",
+                        suppressor.Path is { } suppressorPath ? RelativeTo(model.Config.Root, suppressorPath) : null,
+                        suppressor.Trigger,
+                        $"Hand-written typed identifier '{pascal}Id' suppresses the generated identifier file."));
                     continue;
                 }
 
-                var folder = Path.Combine(moduleFolder, segment, plural, "Identifiers");
                 var identifierNamespace = $"{resolvedModule}.{segment}.{plural}.Identifiers";
 
                 files.Add(new SyncedFile(
-                    Path.Combine(folder, $"{pascal}Id.generated.cs"),
+                    targetPath,
                     TypedIdsRenderer.RenderDotnet(item.RecordId, item.Name, identifierNamespace)));
             }
         }
     }
 
-    /// <summary>Whether a hand-written source file declares one typed identifier, so sync leaves that aggregate to hand-written code: a non-generated declaration of the type under the search root, or a hand-written file at one candidate path.</summary>
+    /// <summary>The hand-written suppressor of one generated typed identifier, if one stands: a hand-written file at one candidate path, or a non-generated declaration of the type under the search root. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="searchRoot">The folder scanned for a hand-written declaration: the Contracts project folder, or the Domain segment folder of the module.</param>
     /// <param name="typeName">The typed identifier type name, such as LoanId.</param>
     /// <param name="candidatePaths">The hand-written candidate file paths of this one aggregate.</param>
-    /// <returns>True when a hand-written declaration of the type stands; otherwise false.</returns>
-    private static bool HasHandWrittenTypedIdDeclaration(ProjectModel model, string searchRoot, string typeName, params string[] candidatePaths)
+    /// <returns>The suppressing file path and trigger, or null when no hand-written file suppresses the identifier.</returns>
+    private static (string? Path, string Trigger)? HandWrittenTypedIdSuppressorOf(ProjectModel model, string searchRoot, string typeName, params string[] candidatePaths)
     {
-        if (FindDeclaredTypeNamespace(model, searchRoot, null, typeName) is { Length: > 0 })
-        {
-            return true;
-        }
-
         foreach (var candidate in candidatePaths)
         {
-            if (File.Exists(candidate))
+            if (File.Exists(candidate) && !IsDeletedPath(candidate))
             {
-                return true;
+                return (candidate, "file-name");
             }
         }
 
-        return false;
+        if (FindDeclaredTypeNamespace(model, searchRoot, null, typeName) is { Length: > 0 })
+        {
+            return DeclaredTypedIdSuppressorOf(searchRoot, typeName);
+        }
+
+        return null;
+    }
+
+    /// <summary>The suppressor of one declared typed identifier when a non-generated file under the search root declares its type: the declaring file, partial when any declaration of the type carries <c>partial</c>.</summary>
+    /// <param name="searchRoot">The folder scanned for the declaration.</param>
+    /// <param name="typeName">The typed identifier type name.</param>
+    /// <returns>The declaring file path and trigger; a null path with a non-partial trigger when the index saw the declaration but no readable file stands.</returns>
+    private static (string? Path, string Trigger) DeclaredTypedIdSuppressorOf(string searchRoot, string typeName)
+    {
+        string? foundPath = null;
+        var partial = false;
+
+        if (Directory.Exists(searchRoot))
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(searchRoot, "*.cs", SearchOption.AllDirectories)
+                             .OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                        || IsDeletedPath(file))
+                    {
+                        continue;
+                    }
+
+                    string text;
+
+                    try
+                    {
+                        text = File.ReadAllText(file);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                    {
+                        if (declaration.Parent is TypeDeclarationSyntax
+                            || !string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        foundPath ??= file;
+                        partial |= declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return (foundPath, partial ? "partial-companion" : "non-partial-type");
+            }
+        }
+
+        return (foundPath, partial ? "partial-companion" : "non-partial-type");
     }
 }
 #pragma warning restore SA1402

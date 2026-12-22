@@ -255,9 +255,10 @@ public sealed class PlacementDriftModuleLayoutTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
-        var file = ProductFile(temp.Path, "Lending", "Contracts", "Loans", "LoanBorrowed.cs");
-        WriteCode(file, "Library.Lending.Contracts.Loans", "LoanBorrowed");
-        model.Code.Elements.Add(Element(CodeKind.DomainEvent, "LoanBorrowed", file, "domain-event/loan.loan-borrowed"));
+        model.Records.Add(Rec(RecordTypes.ModuleEvent, "module-event/lending.loan-borrowed", "lending/loans/loan-borrowed", temp.Path));
+        var file = ProductFile(temp.Path, "Lending", "Contracts", "Loans", "Events", "LoanBorrowedModuleEvent.cs");
+        WriteCode(file, "Library.Lending.Contracts.Loans.Events", "LoanBorrowedModuleEvent");
+        model.Code.Elements.Add(Element(CodeKind.DomainEvent, "LoanBorrowedModuleEvent", file, "domain-event/loan.loan-borrowed"));
 
         Assert.Empty(Run(model));
     }

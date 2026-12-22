@@ -469,6 +469,30 @@ static class QueryHandlersRenderer
                     out var error,
                     out var isWarning))
             {
+                var absorbedByHandWrittenHandler = !isWarning
+                    && customHandler
+                    && inspection.HasCustomExecute
+                    && !inspection.HasHardSuppressor
+                    && !SyncPlan.CurrentOptions.BypassSuppression
+                    && error is not null
+                    && error.Contains("input '", StringComparison.Ordinal)
+                    && error.Contains("maps to no member of its source", StringComparison.Ordinal);
+
+                if (customHandler && !absorbedByHandWrittenHandler && (!inspection.HasHardSuppressor || SyncPlan.CurrentOptions.BypassSuppression))
+                {
+                    var summary = record.Field(RecordFields.Summary) ?? record.Title ?? record.Id;
+                    files.Add(new SyncPlan.SyncedFile(
+                        targetPath,
+                        RenderCustomShellDotnet(record.Id, summary, appNamespace, inputsNamespace, outputsNamespace, handlerName, messageName, resultName)));
+                    SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                        "query-handlers",
+                        module,
+                        record.Id,
+                        targetRelative,
+                        "generated"));
+                    continue;
+                }
+
                 SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
                     "query-handlers",
                     module,
@@ -479,19 +503,6 @@ static class QueryHandlersRenderer
                     "shape-gate",
                     error));
 
-                // A hand-written custom handler companion owns the query, including
-                // filter inputs the generated shape cannot map to a source member,
-                // such as a minimum-value range filter. Generation is skipped for
-                // this query and the refusal stays a non-blocking warning, so sync
-                // exits cleanly instead of failing on the unmapped input.
-                var absorbedByHandWrittenHandler = !isWarning
-                    && customHandler
-                    && inspection.HasCustomExecute
-                    && !inspection.HasHardSuppressor
-                    && !SyncPlan.CurrentOptions.BypassSuppression
-                    && error is not null
-                    && error.Contains("input '", StringComparison.Ordinal)
-                    && error.Contains("maps to no member of its source", StringComparison.Ordinal);
                 (isWarning || absorbedByHandWrittenHandler ? shapeWarnings : errors).Add(error!);
                 continue;
             }
@@ -3276,6 +3287,97 @@ static class QueryHandlersRenderer
         type is GenericNameSyntax generic && generic.TypeArgumentList.Arguments.Count > 0
             ? generic.TypeArgumentList.Arguments[0].ToString()
             : null;
+
+    /// <summary>Renders the minimal partial handler shell for a <c>customHandler: true</c> query whose shape is non-declarative: the shell implements <c>IQueryHandler</c>, forwards <c>HandleAsync</c> to <c>ExecuteAsync</c>, and leaves constructor dependencies and <c>ExecuteAsync</c> to the hand-written companion.</summary>
+    /// <param name="recordId">The use-case record identifier.</param>
+    /// <param name="summary">The XML summary text for the generated handler.</param>
+    /// <param name="appNamespace">The C# namespace of the handler.</param>
+    /// <param name="inputsNamespace">The C# namespace declaring the query message.</param>
+    /// <param name="outputsNamespace">The C# namespace declaring the query result.</param>
+    /// <param name="handlerName">The handler type name.</param>
+    /// <param name="messageName">The query message type name.</param>
+    /// <param name="resultName">The query result type name.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    private static string RenderCustomShellDotnet(
+        string recordId,
+        string summary,
+        string appNamespace,
+        string inputsNamespace,
+        string outputsNamespace,
+        string handlerName,
+        string messageName,
+        string resultName)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "LiteBus.Queries.Abstractions",
+            "System.Threading",
+            "System.Threading.Tasks",
+        };
+        if (!string.IsNullOrWhiteSpace(inputsNamespace))
+        {
+            usings.Add(inputsNamespace);
+        }
+
+        if (!string.IsNullOrWhiteSpace(outputsNamespace))
+        {
+            usings.Add(outputsNamespace);
+        }
+
+        usings.Remove(appNamespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {appNamespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(summary.Length > 0 ? summary : recordId, ""));
+        lines.Add(SyncNaming.ImplementsLine(recordId));
+        var classDeclaration = $"internal sealed partial class {handlerName} : IQueryHandler<{messageName}, {resultName}>";
+        if (classDeclaration.Length <= 140)
+        {
+            lines.Add(classDeclaration);
+        }
+        else
+        {
+            lines.Add($"internal sealed partial class {handlerName}");
+            lines.Add($"    : IQueryHandler<{messageName}, {resultName}>");
+        }
+
+        lines.Add("{");
+        lines.Add("    /// <inheritdoc />");
+        var handleDeclaration = $"    public Task<{resultName}> HandleAsync({messageName} query, CancellationToken cancellationToken = default) =>";
+        if (handleDeclaration.Length <= 140)
+        {
+            lines.Add(handleDeclaration);
+        }
+        else
+        {
+            lines.Add($"    public Task<{resultName}> HandleAsync(");
+            lines.Add($"        {messageName} query,");
+            lines.Add("        CancellationToken cancellationToken = default) =>");
+        }
+
+        lines.Add("        ExecuteAsync(query, cancellationToken);");
+        lines.Add("");
+        lines.Add("    /// <summary>");
+        lines.Add("    ///     Executes the query; implemented by the hand-written handler companion");
+        lines.Add("    ///     because the record sets <c>customHandler: true</c>.");
+        lines.Add("    /// </summary>");
+        lines.Add("    /// <param name=\"query\">The query to handle.</param>");
+        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+        lines.Add("    /// <returns>The query result.</returns>");
+        lines.AddRange(SyncNaming.WrapArguments(
+            $"private partial Task<{resultName}> ExecuteAsync(",
+            [$"{messageName} query", "CancellationToken cancellationToken"],
+            ");",
+            "    "));
+        lines.Add("}");
+        return SyncNaming.JoinLines(lines);
+    }
 
     /// <summary>
     ///     Renders one query handler as C#: the header, the dialect usings, and one

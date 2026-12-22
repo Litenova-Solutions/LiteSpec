@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
@@ -32,6 +33,7 @@ static class MartenConfigurationsRenderer
     /// <param name="IdentityProperty">The name of the property the store registers as the document identity.</param>
     /// <param name="Indexes">The index entries the record declares, in declaration order.</param>
     /// <param name="NullableFields">Optional PascalCase field names declared nullable on the document, so index expressions suppress nullable-to-object CS8603 warnings.</param>
+    /// <param name="IsSummaryProjection">Whether the record declares the document a summary projection through its projection metadata, so its registration renders inside the generated projections method even when the type name carries no Summary suffix.</param>
     public sealed record MartenConfiguration(
         string RecordId,
         string Module,
@@ -40,7 +42,8 @@ static class MartenConfigurationsRenderer
         bool HasIdentity,
         string IdentityProperty,
         IReadOnlyList<SyncPlan.IndexEntry> Indexes,
-        IReadOnlyList<string>? NullableFields = null);
+        IReadOnlyList<string>? NullableFields = null,
+        bool IsSummaryProjection = false);
 
     /// <summary>
     ///     Renders one store configuration as C#: an internal sealed non-partial class whose
@@ -67,6 +70,9 @@ static class MartenConfigurationsRenderer
         }
 
         var currentNamespace = $"{@namespace}.Infrastructure.Persistence.{Naming.PluralPascal(kebab)}";
+        var entityReference = CollidesWithNamespace(currentNamespace, configuration.EntityType)
+            ? $"global::{configuration.EntityNamespace}.{configuration.EntityType}"
+            : configuration.EntityType;
         var lines = new List<string>
         {
             $"namespace {currentNamespace};",
@@ -77,7 +83,8 @@ static class MartenConfigurationsRenderer
             "{",
         };
         AddRefusalConstants(lines, [configuration]);
-        var isSummaryProjection = configuration.EntityType.EndsWith("Summary", StringComparison.Ordinal);
+        var isSummaryProjection = configuration.EntityType.EndsWith("Summary", StringComparison.Ordinal)
+            || configuration.IsSummaryProjection;
         lines.Add("    /// <summary>Registers the document on the store options.</summary>");
         lines.Add("    /// <param name=\"options\">The store options.</param>");
         lines.Add("    internal static void Configure(StoreOptions options)");
@@ -90,7 +97,7 @@ static class MartenConfigurationsRenderer
         }
         else
         {
-            AddMappingOf(lines, configuration, "        ");
+            AddMappingOf(lines, configuration, "        ", entityReference);
         }
 
         lines.Add("    }");
@@ -103,7 +110,7 @@ static class MartenConfigurationsRenderer
             lines.Add("    internal static void ConfigureGeneratedProjections(StoreOptions options)");
             lines.Add("    {");
             lines.Add("        ArgumentNullException.ThrowIfNull(options);");
-            AddMappingOf(lines, configuration, "        ");
+            AddMappingOf(lines, configuration, "        ", entityReference);
             lines.Add("    }");
         }
 
@@ -158,13 +165,14 @@ static class MartenConfigurationsRenderer
     /// <param name="lines">The output lines to append the mapping to.</param>
     /// <param name="configuration">The document configuration being rendered.</param>
     /// <param name="indent">The indentation of the mapping lines.</param>
+    /// <param name="entityReference">The document type reference as written: the simple type name, or its global-qualified full name when the simple name collides with a segment of the configuration namespace.</param>
     /// <param name="variable">The mapping variable name.</param>
-    private static void AddMappingOf(List<string> lines, MartenConfiguration configuration, string indent, string variable = "mapping")
+    private static void AddMappingOf(List<string> lines, MartenConfiguration configuration, string indent, string entityReference, string variable = "mapping")
     {
         var schema = Naming.Snake(Naming.Kebab(configuration.Module));
         var alias = Naming.Snake(Naming.Plural(Naming.Kebab(configuration.EntityType)));
 
-        lines.Add($"{indent}var {variable} = options.Schema.For<{configuration.EntityType}>();");
+        lines.Add($"{indent}var {variable} = options.Schema.For<{entityReference}>();");
         lines.Add($"{indent}{variable}.DatabaseSchemaName(\"{SyncNaming.EscapeLiteral(schema)}\");");
         lines.Add($"{indent}{variable}.DocumentAlias(\"{SyncNaming.EscapeLiteral(alias)}\");");
 
@@ -177,7 +185,7 @@ static class MartenConfigurationsRenderer
 
         foreach (var index in configuration.Indexes)
         {
-            AddIndexOf(lines, configuration, index, indent, variable);
+            AddIndexOf(lines, configuration, index, indent, variable, entityReference);
         }
     }
 
@@ -187,7 +195,8 @@ static class MartenConfigurationsRenderer
     /// <param name="index">The declared index entry.</param>
     /// <param name="indent">The indentation of the index lines.</param>
     /// <param name="variable">The mapping variable name the index lines configure.</param>
-    private static void AddIndexOf(List<string> lines, MartenConfiguration configuration, SyncPlan.IndexEntry index, string indent, string variable)
+    /// <param name="entityReference">The document type reference the composite index expressions are typed over.</param>
+    private static void AddIndexOf(List<string> lines, MartenConfiguration configuration, SyncPlan.IndexEntry index, string indent, string variable, string entityReference)
     {
         var nullableNames = new HashSet<string>(
             configuration.NullableFields ?? [],
@@ -209,13 +218,13 @@ static class MartenConfigurationsRenderer
 
         if (index.Unique)
         {
-            AddUniqueIndexOf(lines, configuration.EntityType, index, composite, sortOrder, indent, variable);
+            AddUniqueIndexOf(lines, entityReference, index, composite, sortOrder, indent, variable);
             return;
         }
 
         lines.Add(sortOrder is null
-            ? $"{indent}{variable}.Index({IndexFieldsOf(composite, configuration.EntityType)});"
-            : $"{indent}{variable}.Index({IndexFieldsOf(composite, configuration.EntityType)}, index => index.SortOrder = Weasel.Postgresql.Tables.SortOrder.{sortOrder});");
+            ? $"{indent}{variable}.Index({IndexFieldsOf(composite, entityReference)});"
+            : $"{indent}{variable}.Index({IndexFieldsOf(composite, entityReference)}, index => index.SortOrder = Weasel.Postgresql.Tables.SortOrder.{sortOrder});");
     }
 
     /// <summary>Adds the mapping of one unique index: a computed index carrying uniqueness and the declared sort order when the index states an order, or a plain unique index over its fields.</summary>
@@ -241,6 +250,23 @@ static class MartenConfigurationsRenderer
 
         lines.Add($"{indent}{variable}.UniqueIndex({string.Join(", ", composite)});");
     }
+
+    /// <summary>Whether the simple document type name equals any segment of the namespace the generated configuration class sits in, so an unqualified reference would bind to the namespace instead of the type.</summary>
+    /// <param name="namespace">The namespace of the generated configuration class.</param>
+    /// <param name="entityType">The stored document type name.</param>
+    /// <returns>True when the type name collides with a namespace segment.</returns>
+    private static bool CollidesWithNamespace(string @namespace, string entityType) =>
+        @namespace.Split('.').Any(segment => string.Equals(segment, entityType, StringComparison.Ordinal));
+
+    /// <summary>Whether a read-model record declares a summary projection through its projection metadata: a projection value of summary, or a true projection flag.</summary>
+    /// <param name="record">The read-model record.</param>
+    /// <returns>True when the record declares a summary projection.</returns>
+    internal static bool DeclaresSummaryProjectionOf(Record record) =>
+        (record.Field("projection") is { } projection
+            && string.Equals(projection.Trim(), "summary", StringComparison.OrdinalIgnoreCase))
+        || (record.Raw.ValueKind == JsonValueKind.Object
+            && record.Raw.TryGetProperty("projection", out var value)
+            && value.ValueKind == JsonValueKind.True);
 
     /// <summary>The number of field expressions a composite index carries: its declared fields plus the tenant field of a tenant-scoped index.</summary>
     /// <param name="index">The declared index entry.</param>
@@ -273,7 +299,8 @@ static class MartenConfigurationsRenderer
             foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly)
                 .OrderBy(path => path, StringComparer.Ordinal))
             {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
                 {
                     continue;
                 }
@@ -429,7 +456,8 @@ static partial class SyncPlan
                 identityType is not null,
                 identityProperty,
                 readModelIndexes,
-                nullableFields);
+                nullableFields,
+                IsSummaryProjection: MartenConfigurationsRenderer.DeclaresSummaryProjectionOf(record));
             entries.Add((module, plural, pascal, configuration));
         }
 

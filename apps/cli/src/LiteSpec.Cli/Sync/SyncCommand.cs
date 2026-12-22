@@ -60,7 +60,7 @@ static class SyncCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--check", "--clients", "--verify", "--diff", "--no-tests"],
+            ["--check", "--clients", "--verify", "--diff", "--no-tests", "--verbose"],
             ["--root", "--scaffold"],
             maxPositionals: 0);
 
@@ -139,7 +139,14 @@ static class SyncCommand
         }
 
         var check = parsed.Has("--check");
+        var verbose = parsed.Has("--verbose");
+        var syncWatch = System.Diagnostics.Stopwatch.StartNew();
+        var phaseStartMs = 0L;
+        var modelPhaseMs = 0L;
+        var planPhaseMs = 0L;
+        var writePhaseMs = 0L;
         var (formattedFiles, formatInvalid) = RecordFormatter.Format(config, check);
+        phaseStartMs = syncWatch.ElapsedMilliseconds;
 
         if (formatInvalid.Count > 0)
         {
@@ -174,7 +181,11 @@ static class SyncCommand
             return 2;
         }
 
+        modelPhaseMs = syncWatch.ElapsedMilliseconds - phaseStartMs;
+        phaseStartMs = syncWatch.ElapsedMilliseconds;
         var plan = SyncPlan.Build(model);
+        planPhaseMs = syncWatch.ElapsedMilliseconds - phaseStartMs;
+        phaseStartMs = syncWatch.ElapsedMilliseconds;
 
         // A target error stops only that target: every file that rendered
         // cleanly is still written or reported, and the command exits 1.
@@ -231,6 +242,7 @@ static class SyncCommand
 
         var renderedRegions = GeneratedRegions.Render(model, check);
         var renderedFrontend = FrontendRecords.Write(model, check);
+        writePhaseMs = syncWatch.ElapsedMilliseconds - phaseStartMs;
         var reported = new List<string>();
         reported.AddRange(formattedFiles);
         reported.AddRange(changed.Select(file => PathText.Relative(config.Root, file.AbsolutePath)));
@@ -292,6 +304,12 @@ static class SyncCommand
             {
                 exit = 1;
             }
+        }
+
+        if (verbose)
+        {
+            CliHost.Error.WriteLine(
+                $"[sync] model: {modelPhaseMs}ms, plan: {planPhaseMs}ms, write: {writePhaseMs}ms, total: {syncWatch.ElapsedMilliseconds}ms");
         }
 
         return exit;

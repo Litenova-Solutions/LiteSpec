@@ -3,6 +3,7 @@ id: use-case/health.record-check-in
 title: Record Check-in
 summary: A visitor records a check-in with an optional note so the list shows it.
 kind: command
+customHandler: true
 access:
   grant: signed-in
   tenant: none

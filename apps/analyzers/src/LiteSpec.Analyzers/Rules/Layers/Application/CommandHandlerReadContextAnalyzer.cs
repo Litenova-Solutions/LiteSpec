@@ -15,7 +15,7 @@ namespace LiteSpec.Analyzers.Rules.Layers.Application;
 public sealed class CommandHandlerReadContextAnalyzer : LayerAnalyzer
 {
     /// <summary>Type names of the read contexts a command handler must not take.</summary>
-    private static readonly ImmutableArray<string> ReadContextNames = ImmutableArray.Create("IReadDbContext", "IQuerySession");
+    private static readonly ImmutableArray<string> ReadContextNames = ImmutableArray.Create("IReadDbContext", "IQuerySession", "IDocumentStore", "ICommandSession");
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =

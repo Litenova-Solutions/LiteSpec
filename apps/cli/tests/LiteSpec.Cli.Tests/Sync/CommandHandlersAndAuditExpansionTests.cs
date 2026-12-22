@@ -32,6 +32,15 @@ public sealed class CommandHandlersAndAuditExpansionTests
             }
         }
 
+        foreach (var yamlFile in Directory.EnumerateFiles(Path.Combine(temp.Path, ".litespec", "behavior"), "*.yaml", SearchOption.AllDirectories))
+        {
+            var content = File.ReadAllText(yamlFile);
+            if (content.Contains("customHandler: true\n", StringComparison.Ordinal))
+            {
+                File.WriteAllText(yamlFile, content.Replace("customHandler: true\n", string.Empty, StringComparison.Ordinal));
+            }
+        }
+
         PatchExtendOutputs(temp.Path);
         File.AppendAllText(
             Path.Combine(temp.Path, ".litespec", "project.yaml"),
@@ -833,7 +842,7 @@ public sealed class CommandHandlersAndAuditExpansionTests
 
     /// <summary>A hand-written context loader for a complex load skips generation cleanly with no suppressed audit entry, even under suppression bypass.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Hand-written context loader skips generation without a suppressed finding")]
+    [Fact(DisplayName = "Hand-written context loader records suppression and yields under bypass")]
     public void HandWrittenContextLoaderSkipsCleanlyWithoutSuppressedFinding()
     {
         using var temp = PrepareHandlers();
@@ -865,13 +874,13 @@ public sealed class CommandHandlersAndAuditExpansionTests
         Assert.Empty(plan.Errors);
         Assert.True(NoFile(plan, "ExtendLoanContext.generated.cs"));
         Assert.True(NoFile(plan, "ExtendLoanContextLoader.generated.cs"));
-        Assert.DoesNotContain(sink, entry =>
+        Assert.Contains(sink, entry =>
             string.Equals(entry.Kind, "context-loaders", StringComparison.Ordinal)
             && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
             && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal));
 
         var bypassPlan = BuildContextLoaderPlan(temp.Path, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
-        Assert.True(NoFile(bypassPlan, "ExtendLoanContextLoader.generated.cs"));
+        Assert.False(NoFile(bypassPlan, "ExtendLoanContextLoader.generated.cs"));
     }
 }
 

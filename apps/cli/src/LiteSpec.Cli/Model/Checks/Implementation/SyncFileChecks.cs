@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -20,6 +21,11 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class SyncFileChecks
 {
+    /// <summary>The generated module wiring methods a hand-written module companion must never declare: only the <c>ConfigureCustomAdapters</c> hook implementation and private helpers may stand in that file.</summary>
+    static readonly HashSet<string> ModuleGeneratedMethods = new(StringComparer.Ordinal)
+    {
+        "AddServices", "ConfigureStore", "ContributeCommands", "ContributeRefusals", "ContributeRefusalProblems", "ContributeOutbox",
+    };
     /// <summary>Reports each synced file that is missing, differs from what the records render, is replaced and still present, and each hand-written file that suppresses a cleanly rendered sync output.</summary>
     /// <param name="model">The loaded project model holding the targets and frontend clients.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -189,6 +195,8 @@ internal static class SyncFileChecks
         }
 
         var pairedSuppressors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reportedSuppressorPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var customHandlerIndex = BuildCustomHandlerIndex(model);
 
         foreach (var entry in sink
             .Where(candidate => candidate.Status == "suppressed" && candidate.TargetPath.Length > 0)
@@ -197,30 +205,62 @@ internal static class SyncFileChecks
             .OrderBy(candidate => candidate.TargetPath, StringComparer.Ordinal))
         {
             var target = AbsoluteOf(root, entry.TargetPath);
+            var stem = StemOf(target);
+            SyncPlan.SyncedFile? bypassFile = null;
 
-            if (refusedTargets.Contains(target)
-                || (entry.Kind.Length > 0 && entry.RecordId.Length > 0 && refusedRecords.Contains((entry.Kind, entry.RecordId)))
-                || !bypassPaths.Contains(target))
+            if (bypassByPath.TryGetValue(target, out var renderedBypassFile))
             {
-                continue;
+                bypassFile = renderedBypassFile;
             }
 
-            var suppressor = bypassByPath.TryGetValue(target, out var bypassFile)
-                ? SyncAudit.BestSuppressor(bypassFile, candidateIndex, pairedSuppressors, recordedSuppressors)
-                : null;
+            string? suppressor = null;
+
+            if (bypassFile is not null)
+            {
+                suppressor = SyncAudit.BestSuppressor(bypassFile, candidateIndex, pairedSuppressors, recordedSuppressors);
+            }
+            else if (recordedSuppressors.TryGetValue(target, out var recordedSuppressor))
+            {
+                suppressor = recordedSuppressor;
+            }
+            else
+            {
+                suppressor = CandidateSuppressorOf(target, stem, candidateIndex, pairedSuppressors);
+            }
+
+            var isRefused = refusedTargets.Contains(target)
+                || (entry.Kind.Length > 0 && entry.RecordId.Length > 0 && refusedRecords.Contains((entry.Kind, entry.RecordId)));
+            var inBypass = bypassPaths.Contains(target);
+
+            if (!inBypass)
+            {
+                // The bypass build did not render this target cleanly (for
+                // example, a genuine spec shape refusal or a scope filter), so
+                // removing the hand-written file would not produce a generated
+                // replacement. Renderers must not launder hand-written overrides
+                // as shape refusals: they render cleanly under BypassSuppression.
+                continue;
+            }
 
             if (suppressor is not null)
             {
                 pairedSuppressors.Add(suppressor);
             }
 
-            if (suppressor is not null && SyncAudit.IsPartialCompanion(suppressor, StemOf(target)))
+            if (suppressor is not null && SyncAudit.IsPartialCompanion(suppressor, stem))
             {
-                if (!IsSanctionedPartial(model, suppressor, target, GeneratedContentOf(generatedContent, target)))
+                if (!IsSanctionedPartial(model, suppressor, target, GeneratedContentOf(generatedContent, target), customHandlerIndex)
+                    && !IsCleanCustomHandlerSlot(model, suppressor, stem, customHandlerIndex))
                 {
                     ReportUnauthorized(model, target, suppressor, findings, reportedUnauthorized);
                 }
 
+                continue;
+            }
+
+            if (suppressor is not null
+                && !reportedSuppressorPairs.Add(SuppressorPairKey(target, suppressor)))
+            {
                 continue;
             }
 
@@ -242,23 +282,40 @@ internal static class SyncFileChecks
         {
             var fullTarget = Path.GetFullPath(file.AbsolutePath);
 
-            if (reported.Contains(fullTarget) || refusedTargets.Contains(fullTarget))
+            if (reported.Contains(fullTarget))
             {
                 continue;
             }
 
+            var stem = StemOf(file.AbsolutePath);
             var suppressor = SyncAudit.BestSuppressor(file, candidateIndex, pairedSuppressors, recordedSuppressors);
 
             if (suppressor is null)
             {
+                // No suppressor file is identified, but the file renders with
+                // suppression bypassed and vanished in the normal build:
+                // report it unless a shape refusal alone explains why it
+                // vanished. A refusal with no standing suppressor still
+                // skips, so a pure spec-shape refusal reports nothing here.
+                if (refusedTargets.Contains(fullTarget))
+                {
+                    continue;
+                }
+
+                reported.Add(fullTarget);
+                findings.Add(SuppressedFinding(model, file.AbsolutePath, null));
                 continue;
             }
 
+            // A suppressor stands for the target, so a shape refusal of the
+            // same target never hides the suppression in this loop either.
+
             pairedSuppressors.Add(suppressor);
 
-            if (SyncAudit.IsPartialCompanion(suppressor, StemOf(file.AbsolutePath)))
+            if (SyncAudit.IsPartialCompanion(suppressor, stem))
             {
-                if (!IsSanctionedPartial(model, suppressor, file.AbsolutePath, file.Content))
+                if (!IsSanctionedPartial(model, suppressor, file.AbsolutePath, file.Content, customHandlerIndex)
+                    && !IsCleanCustomHandlerSlot(model, suppressor, stem, customHandlerIndex))
                 {
                     ReportUnauthorized(model, file.AbsolutePath, suppressor, findings, reportedUnauthorized);
                 }
@@ -266,12 +323,17 @@ internal static class SyncFileChecks
                 continue;
             }
 
+            if (!reportedSuppressorPairs.Add(SuppressorPairKey(fullTarget, suppressor)))
+            {
+                continue;
+            }
+
             reported.Add(fullTarget);
             findings.Add(SuppressedFinding(model, file.AbsolutePath, suppressor));
         }
 
-        ReportUnauthorizedCompanions(model, plan, candidateIndex, generatedContent, recordedSuppressors, refusedTargets, findings, reportedUnauthorized);
-        ReportOrphanPartials(model, plan, bypass, candidates, refusedTargets, reportedUnauthorized, findings);
+        ReportUnauthorizedCompanions(model, plan, candidateIndex, generatedContent, recordedSuppressors, customHandlerIndex, findings, reportedUnauthorized);
+        ReportOrphanPartials(model, plan, bypass, candidates, refusedTargets, customHandlerIndex, reportedUnauthorized, findings);
     }
 
     /// <summary>The suppressed-output finding for one generatable file and the hand-written file that suppresses it, when known.</summary>
@@ -323,22 +385,15 @@ internal static class SyncFileChecks
     /// <param name="candidateIndex">The pre-indexed candidate hand-written files in scope.</param>
     /// <param name="generatedContent">The rendered content of each generated file by full path.</param>
     /// <param name="recordedSuppressors">Suppressors recorded by target path during the normal build.</param>
-    /// <param name="refusedTargets">The generated targets a shape-refused slice refuses.</param>
+    /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="reportedUnauthorized">The companion and generated file pairs already reported.</param>
-    private static void ReportUnauthorizedCompanions(ProjectModel model, SyncPlan.Plan plan, SyncAudit.CandidateIndex candidateIndex, Dictionary<string, string> generatedContent, Dictionary<string, string> recordedSuppressors, HashSet<string> refusedTargets, List<Finding> findings, HashSet<string> reportedUnauthorized)
+    private static void ReportUnauthorizedCompanions(ProjectModel model, SyncPlan.Plan plan, SyncAudit.CandidateIndex candidateIndex, Dictionary<string, string> generatedContent, Dictionary<string, string> recordedSuppressors, Dictionary<string, List<Record>> customHandlerIndex, List<Finding> findings, HashSet<string> reportedUnauthorized)
     {
         foreach (var file in plan.Files
             .Where(candidate => candidate.AbsolutePath.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
             .OrderBy(candidate => candidate.AbsolutePath, StringComparer.Ordinal))
         {
-            var target = Path.GetFullPath(file.AbsolutePath);
-
-            if (refusedTargets.Contains(target))
-            {
-                continue;
-            }
-
             var stem = StemOf(file.AbsolutePath);
             var paired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -350,7 +405,7 @@ internal static class SyncFileChecks
                 }
 
                 if (!SyncAudit.IsPartialCompanion(companion, stem)
-                    || IsSanctionedPartial(model, companion, file.AbsolutePath, GeneratedContentOf(generatedContent, file.AbsolutePath)))
+                    || IsSanctionedPartial(model, companion, file.AbsolutePath, GeneratedContentOf(generatedContent, file.AbsolutePath), customHandlerIndex))
                 {
                     continue;
                 }
@@ -366,15 +421,46 @@ internal static class SyncFileChecks
     /// <param name="bypass">The plan rendered with suppression bypassed.</param>
     /// <param name="candidates">The candidate hand-written files in scope.</param>
     /// <param name="refusedTargets">The generated targets a shape-refused slice refuses.</param>
+    /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
     /// <param name="reportedUnauthorized">The companion and generated file pairs already reported.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void ReportOrphanPartials(ProjectModel model, SyncPlan.Plan plan, SyncPlan.Plan bypass, List<string> candidates, HashSet<string> refusedTargets, HashSet<string> reportedUnauthorized, List<Finding> findings)
+    private static void ReportOrphanPartials(ProjectModel model, SyncPlan.Plan plan, SyncPlan.Plan bypass, List<string> candidates, HashSet<string> refusedTargets, Dictionary<string, List<Record>> customHandlerIndex, HashSet<string> reportedUnauthorized, List<Finding> findings)
     {
         var generated = plan.Files
             .Concat(bypass.Files)
             .Where(file => file.AbsolutePath.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
                 && !refusedTargets.Contains(Path.GetFullPath(file.AbsolutePath)))
             .ToList();
+
+        // Index the rendered generated files by stem and full folder, and by
+        // stem alone for the aggregate root use-case companion relation, so
+        // each hand-written partial type resolves its counterpart in one
+        // lookup instead of scanning every generated file.
+        var generatedByStemAndFolder = new Dictionary<(string Stem, string Folder), List<SyncPlan.SyncedFile>>();
+        var generatedByStem = new Dictionary<string, List<SyncPlan.SyncedFile>>(StringComparer.Ordinal);
+
+        foreach (var file in generated)
+        {
+            var stem = StemOf(file.AbsolutePath);
+            var folder = Path.GetFullPath(Path.GetDirectoryName(file.AbsolutePath) ?? "");
+            var folderKey = (stem, folder.ToUpperInvariant());
+
+            if (!generatedByStemAndFolder.TryGetValue(folderKey, out var folderBucket))
+            {
+                folderBucket = [];
+                generatedByStemAndFolder[folderKey] = folderBucket;
+            }
+
+            folderBucket.Add(file);
+
+            if (!generatedByStem.TryGetValue(stem, out var stemBucket))
+            {
+                stemBucket = [];
+                generatedByStem[stem] = stemBucket;
+            }
+
+            stemBucket.Add(file);
+        }
 
         foreach (var candidate in candidates
             .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
@@ -394,12 +480,13 @@ internal static class SyncFileChecks
                 }
             }
 
-            foreach (var typeName in PartialTypeNamesOf(candidate))
+            foreach (var typeName in PartialTypeNamesOf(model, candidate))
             {
                 if (reportedStems.Contains(typeName)
-                    || HasRenderedCounterpart(candidate, typeName, generated)
+                    || HasRenderedCounterpart(candidate, typeName, generatedByStemAndFolder, generatedByStem)
                     || HasGeneratedCounterpartOnDisk(candidate, typeName)
-                    || IsCustomHandlerSlot(model, candidate, typeName))
+                    || IsCustomHandlerSlot(candidate, typeName, customHandlerIndex)
+                    || IsPlatformMigrationFile(candidate))
                 {
                     continue;
                 }
@@ -415,12 +502,13 @@ internal static class SyncFileChecks
         }
     }
 
-    /// <summary>Whether a rendered generated file of the same type name stands in the folder relation of one hand-written file: the same folder, the module <c>Generated</c> folder pair, or the aggregate root use-case companion folder.</summary>
+    /// <summary>Whether a rendered generated file of the same type name stands in the folder relation of one hand-written file: the same folder or the aggregate root use-case companion folder.</summary>
     /// <param name="companion">The absolute hand-written file path.</param>
     /// <param name="typeName">The declared partial type name.</param>
-    /// <param name="generated">The rendered non-refused generated files in scope.</param>
+    /// <param name="generatedByStemAndFolder">The rendered non-refused generated files indexed by stem and full folder.</param>
+    /// <param name="generatedByStem">The rendered non-refused generated files indexed by stem.</param>
     /// <returns>True when a rendered counterpart stands in the folder relation.</returns>
-    private static bool HasRenderedCounterpart(string companion, string typeName, List<SyncPlan.SyncedFile> generated)
+    private static bool HasRenderedCounterpart(string companion, string typeName, Dictionary<(string Stem, string Folder), List<SyncPlan.SyncedFile>> generatedByStemAndFolder, Dictionary<string, List<SyncPlan.SyncedFile>> generatedByStem)
     {
         var companionFolder = Path.GetDirectoryName(companion);
 
@@ -431,41 +519,18 @@ internal static class SyncFileChecks
 
         var companionFullFolder = Path.GetFullPath(companionFolder);
 
-        foreach (var file in generated)
+        if (generatedByStemAndFolder.ContainsKey((typeName, companionFullFolder.ToUpperInvariant())))
         {
-            if (!string.Equals(StemOf(file.AbsolutePath), typeName, StringComparison.Ordinal))
-            {
-                continue;
-            }
+            return true;
+        }
 
-            var targetFolder = Path.GetDirectoryName(file.AbsolutePath);
+        if (!generatedByStem.TryGetValue(typeName, out var sameStem))
+        {
+            return false;
+        }
 
-            if (targetFolder is null)
-            {
-                continue;
-            }
-
-            var targetFullFolder = Path.GetFullPath(targetFolder);
-
-            if (string.Equals(targetFullFolder, companionFullFolder, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            if (string.Equals(Path.GetFileName(targetFullFolder), "Generated", StringComparison.OrdinalIgnoreCase)
-                && Path.GetDirectoryName(targetFullFolder) is { } targetParent
-                && string.Equals(Path.GetFullPath(targetParent), companionFullFolder, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            if (string.Equals(Path.GetFileName(companionFullFolder), "Generated", StringComparison.OrdinalIgnoreCase)
-                && Path.GetDirectoryName(companionFullFolder) is { } companionParent
-                && string.Equals(Path.GetFullPath(companionParent), targetFullFolder, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
+        foreach (var file in sameStem)
+        {
             if (IsRootUseCaseCompanion(companion, file.AbsolutePath, typeName))
             {
                 return true;
@@ -476,11 +541,11 @@ internal static class SyncFileChecks
     }
 
     /// <summary>Whether one hand-written handler file stands in the custom handler slot: named for its type, ending in <c>Handler</c>, under <c>customHandler: true</c>, in the use-case folder its record names.</summary>
-    /// <param name="model">The loaded project model holding the use-case records.</param>
     /// <param name="companion">The absolute hand-written file path.</param>
     /// <param name="typeName">The declared partial type name.</param>
+    /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
     /// <returns>True when the file stands in the custom handler slot folder.</returns>
-    private static bool IsCustomHandlerSlot(ProjectModel model, string companion, string typeName)
+    private static bool IsCustomHandlerSlot(string companion, string typeName, Dictionary<string, List<Record>> customHandlerIndex)
     {
         if (!typeName.EndsWith("Handler", StringComparison.Ordinal)
             || !string.Equals(Path.GetFileName(companion), typeName + ".cs", StringComparison.OrdinalIgnoreCase))
@@ -488,23 +553,12 @@ internal static class SyncFileChecks
             return false;
         }
 
-        var message = typeName[..^"Handler".Length];
+        var suffix = CustomHandlerSuffixOf(typeName);
 
-        if (message.EndsWith("Command", StringComparison.Ordinal))
-        {
-            message = message[..^"Command".Length];
-        }
-        else if (message.EndsWith("Query", StringComparison.Ordinal))
-        {
-            message = message[..^"Query".Length];
-        }
-
-        if (message.Length == 0)
+        if (suffix.Length <= 1)
         {
             return false;
         }
-
-        var suffix = "." + KebabOf(message);
         var companionFolder = Path.GetDirectoryName(companion);
 
         if (companionFolder is null)
@@ -514,12 +568,13 @@ internal static class SyncFileChecks
 
         var companionSegments = SegmentsOf(Path.GetFullPath(companionFolder));
 
-        foreach (var record in model.Records)
+        if (!customHandlerIndex.TryGetValue(suffix, out var matchingRecords))
         {
-            if (!record.Id.EndsWith(suffix, StringComparison.Ordinal) || !CustomHandlerFlag(record.Raw))
-            {
-                continue;
-            }
+            return false;
+        }
+
+        foreach (var record in matchingRecords)
+        {
 
             var folderSegments = record.Folder.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, '/', '\\'], StringSplitOptions.RemoveEmptyEntries);
 
@@ -599,11 +654,12 @@ internal static class SyncFileChecks
             || (value.ValueKind == JsonValueKind.String && string.Equals(value.GetString(), "true", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>The distinct partial type names one hand-written file declares.</summary>
+    /// <param name="model">The loaded project model holding the shared syntax trees.</param>
     /// <param name="file">The absolute hand-written file path.</param>
     /// <returns>The partial type names in declaration order.</returns>
-    private static List<string> PartialTypeNamesOf(string file)
+    private static List<string> PartialTypeNamesOf(ProjectModel model, string file)
     {
-        if (!TryReadRoot(file, out var root) || root is null)
+        if (!TryReadRoot(model, file, out var root) || root is null)
         {
             return [];
         }
@@ -622,7 +678,7 @@ internal static class SyncFileChecks
         return names;
     }
 
-    /// <summary>Whether a generated file for one type stands beside one hand-written file on disk, in the same folder or its <c>Generated</c> subfolder.</summary>
+    /// <summary>Whether a generated file for one type stands beside one hand-written file on disk, in the same folder.</summary>
     /// <param name="companion">The absolute hand-written file path.</param>
     /// <param name="typeName">The declared partial type name.</param>
     /// <returns>True when a generated counterpart file stands on disk.</returns>
@@ -631,8 +687,7 @@ internal static class SyncFileChecks
         var folder = Path.GetDirectoryName(companion);
 
         return folder is not null
-            && (File.Exists(Path.Combine(folder, typeName + ".generated.cs"))
-                || File.Exists(Path.Combine(folder, "Generated", typeName + ".generated.cs")));
+            && File.Exists(Path.Combine(folder, typeName + ".generated.cs"));
     }
 
     /// <summary>The rendered content of one generated file, from the rendered plans when known and else from the file on disk.</summary>
@@ -656,13 +711,14 @@ internal static class SyncFileChecks
         }
     }
 
-    /// <summary>Whether one hand-written partial companion stands in one of the four sanctioned partial hook slots for its generated file and the generated file declares that slot's hook: the aggregate root behavior slot (<c>partial void {Act}Body</c>), the cross-field validation slot (<c>partial void ValidateCrossFieldRules</c>), the custom handler slot (<c>partial Task ExecuteAsync</c> under <c>customHandler: true</c>), or the custom module adapter wiring slot (<c>partial void ConfigureCustomAdapters</c>).</summary>
-    /// <param name="model">The loaded project model holding the use-case records.</param>
+    /// <summary>Whether one hand-written partial companion stands in one of the four sanctioned partial hook slots for its generated file, the generated file declares that slot's hook, and the companion itself declares no sealed generated member beyond the slot hook: the aggregate root behavior slot (<c>partial void {Act}Body</c>), the cross-field validation slot (<c>partial void ValidateCrossFieldRules</c>, never <c>ValidateAsync</c>), the custom handler slot (<c>partial Task ExecuteAsync</c> under <c>customHandler: true</c>, never <c>HandleAsync</c>), or the custom module adapter wiring slot (<c>partial void ConfigureCustomAdapters</c>, never a generated wiring method). Outside the hook method named for each slot, only private helper methods may stand in the companion.</summary>
+    /// <param name="model">The loaded project model holding the use-case records and the shared syntax trees.</param>
     /// <param name="companion">The absolute hand-written partial companion path.</param>
     /// <param name="target">The absolute generated file path.</param>
     /// <param name="generatedContent">The rendered content of the generated file, or null when unknown.</param>
-    /// <returns>True when the companion stands in a sanctioned partial hook slot whose hook the generated file declares.</returns>
-    private static bool IsSanctionedPartial(ProjectModel model, string companion, string target, string? generatedContent)
+    /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
+    /// <returns>True when the companion stands in a sanctioned partial hook slot whose hook the generated file declares and the companion stays within the hook.</returns>
+    private static bool IsSanctionedPartial(ProjectModel model, string companion, string target, string? generatedContent, Dictionary<string, List<Record>> customHandlerIndex)
     {
         var stem = StemOf(target);
         var exactName = string.Equals(Path.GetFileName(companion), stem + ".cs", StringComparison.OrdinalIgnoreCase);
@@ -675,7 +731,8 @@ internal static class SyncFileChecks
         if (exactName
             && sameDirectory
             && stem.EndsWith("Validator", StringComparison.OrdinalIgnoreCase)
-            && HasPartialVoidMethod(generatedContent, "ValidateCrossFieldRules"))
+            && HasPartialVoidMethod(generatedContent, "ValidateCrossFieldRules")
+            && CompanionStaysWithinHook(model, companion, stem, "ValidateAsync", "ValidateCrossFieldRules"))
         {
             return true;
         }
@@ -683,25 +740,10 @@ internal static class SyncFileChecks
         if (exactName
             && sameDirectory
             && stem.EndsWith("Module", StringComparison.OrdinalIgnoreCase)
-            && HasPartialVoidMethod(generatedContent, "ConfigureCustomAdapters"))
+            && HasPartialVoidMethod(generatedContent, "ConfigureCustomAdapters")
+            && CompanionDeclaresNoGeneratedWiring(model, companion, stem))
         {
             return true;
-        }
-
-        if (exactName
-            && stem.EndsWith("Module", StringComparison.OrdinalIgnoreCase)
-            && targetDirectory is not null
-            && companionDirectory is not null
-            && string.Equals(Path.GetFileName(targetDirectory), "Generated", StringComparison.OrdinalIgnoreCase))
-        {
-            var moduleRoot = Path.GetDirectoryName(targetDirectory);
-
-            if (moduleRoot is not null
-                && string.Equals(Path.GetFullPath(companionDirectory), Path.GetFullPath(moduleRoot), StringComparison.OrdinalIgnoreCase)
-                && HasPartialVoidMethod(generatedContent, "ConfigureCustomAdapters"))
-            {
-                return true;
-            }
         }
 
         if (IsAggregateRootTarget(target, stem)
@@ -714,8 +756,9 @@ internal static class SyncFileChecks
         if (exactName
             && sameDirectory
             && stem.EndsWith("Handler", StringComparison.OrdinalIgnoreCase)
-            && HasCustomHandler(model, stem)
-            && HasPartialExecuteAsync(generatedContent))
+            && HasCustomHandler(stem, customHandlerIndex)
+            && HasPartialExecuteAsync(generatedContent)
+            && CompanionStaysWithinHook(model, companion, stem, "HandleAsync", "ExecuteAsync"))
         {
             return true;
         }
@@ -784,13 +827,41 @@ internal static class SyncFileChecks
         return false;
     }
 
-    /// <summary>Whether the use case of one generated handler stem declares <c>customHandler: true</c>.</summary>
+    /// <summary>Indexes the records that set <c>customHandler: true</c> by the dotted kebab suffix their handler name derives, so slot checks resolve in one lookup instead of scanning every record.</summary>
     /// <param name="model">The loaded project model holding the use-case records.</param>
-    /// <param name="stem">The generated handler stem name.</param>
-    /// <returns>True when the handler use-case record sets customHandler to true.</returns>
-    private static bool HasCustomHandler(ProjectModel model, string stem)
+    /// <returns>The custom handler records by dotted kebab suffix, including the dot.</returns>
+    private static Dictionary<string, List<Record>> BuildCustomHandlerIndex(ProjectModel model)
     {
-        var message = stem[..^"Handler".Length];
+        var index = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+        foreach (var record in model.Records)
+        {
+            if (!CustomHandlerFlag(record.Raw))
+            {
+                continue;
+            }
+
+            var dot = record.Id.LastIndexOf('.');
+            var suffix = dot >= 0 ? record.Id[dot..] : record.Id;
+
+            if (!index.TryGetValue(suffix, out var bucket))
+            {
+                bucket = [];
+                index[suffix] = bucket;
+            }
+
+            bucket.Add(record);
+        }
+
+        return index;
+    }
+
+    /// <summary>The dotted kebab suffix one handler name derives: its message name without the handler suffix and without a trailing command or query suffix, in kebab-case.</summary>
+    /// <param name="handlerName">The handler type or stem name, ending in Handler.</param>
+    /// <returns>The dotted kebab suffix, including the dot.</returns>
+    private static string CustomHandlerSuffixOf(string handlerName)
+    {
+        var message = handlerName[..^"Handler".Length];
 
         if (message.EndsWith("Command", StringComparison.Ordinal))
         {
@@ -801,18 +872,15 @@ internal static class SyncFileChecks
             message = message[..^"Query".Length];
         }
 
-        var suffix = "." + KebabOf(message);
-
-        foreach (var record in model.Records)
-        {
-            if (record.Id.EndsWith(suffix, StringComparison.Ordinal) && CustomHandlerFlag(record.Raw))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return "." + KebabOf(message);
     }
+
+    /// <summary>Whether the use case of one generated handler stem declares <c>customHandler: true</c>.</summary>
+    /// <param name="stem">The generated handler stem name.</param>
+    /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
+    /// <returns>True when the handler use-case record sets customHandler to true.</returns>
+    private static bool HasCustomHandler(string stem, Dictionary<string, List<Record>> customHandlerIndex) =>
+        customHandlerIndex.TryGetValue(CustomHandlerSuffixOf(stem), out var bucket) && bucket.Count > 0;
 
     /// <summary>The kebab-case form of one PascalCase name.</summary>
     /// <param name="pascal">The PascalCase name.</param>
@@ -904,6 +972,25 @@ internal static class SyncFileChecks
                 && declaration.Identifier.ValueText.EndsWith("Body", StringComparison.Ordinal));
     }
 
+    /// <summary>Whether one file stands inside a Platform <c>Persistence/Migrations</c> folder, where EF Core migrations pair partial migration classes with their designer and model snapshot companions (Slot 7).</summary>
+    /// <param name="path">The absolute file path.</param>
+    /// <returns>True when the path stands under Persistence/Migrations.</returns>
+    private static bool IsPlatformMigrationFile(string path)
+    {
+        var segments = SegmentsOf(path);
+
+        for (var at = 0; at + 2 < segments.Length; at++)
+        {
+            if (string.Equals(segments[at], "Persistence", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(segments[at + 1], "Migrations", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The non-empty path segments of one path.</summary>
     /// <param name="path">The path to split.</param>
     /// <returns>The path segments.</returns>
@@ -933,12 +1020,28 @@ internal static class SyncFileChecks
             : Path.GetFileNameWithoutExtension(name);
     }
 
-    /// <summary>The syntax root of one C# file, or null when the file cannot be read.</summary>
+    /// <summary>The syntax root of one C# file, from the model's shared syntax trees when the file stands there and else parsed from disk, or null when the file cannot be read.</summary>
+    /// <param name="model">The loaded project model holding the shared syntax trees.</param>
     /// <param name="file">The absolute file path.</param>
     /// <param name="root">The syntax root, or null when the file cannot be read.</param>
     /// <returns>True when a root was read; otherwise false.</returns>
-    private static bool TryReadRoot(string file, out SyntaxNode? root)
+    private static bool TryReadRoot(ProjectModel model, string file, out SyntaxNode? root)
     {
+        var fullPath = Path.GetFullPath(file);
+
+        if (model.SourceTrees.TryGetValue(fullPath, out var fullTree))
+        {
+            root = fullTree.GetRoot();
+            return true;
+        }
+
+        if (!string.Equals(fullPath, file, StringComparison.Ordinal)
+            && model.SourceTrees.TryGetValue(file, out var rawTree))
+        {
+            root = rawTree.GetRoot();
+            return true;
+        }
+
         try
         {
             root = File.Exists(file) ? CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot() : null;
@@ -950,4 +1053,134 @@ internal static class SyncFileChecks
 
         return root is not null;
     }
+
+    /// <summary>The methods the top-level partial type named <paramref name="stem" /> declares in one hand-written companion file, read through the model's shared syntax trees when available.</summary>
+    /// <param name="model">The loaded project model holding the shared syntax trees.</param>
+    /// <param name="companion">The absolute hand-written companion path.</param>
+    /// <param name="stem">The generated stem name the companion pairs with.</param>
+    /// <returns>The declared methods in declaration order; empty when the file or type cannot be read.</returns>
+    private static List<MethodDeclarationSyntax> CompanionMethodsOf(ProjectModel model, string companion, string stem)
+    {
+        var methods = new List<MethodDeclarationSyntax>();
+
+        if (!TryReadRoot(model, companion, out var root) || root is null)
+        {
+            return methods;
+        }
+
+        foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (type.Parent is TypeDeclarationSyntax
+                || !string.Equals(type.Identifier.ValueText, stem, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            methods.AddRange(type.Members.OfType<MethodDeclarationSyntax>());
+        }
+
+        return methods;
+    }
+
+    /// <summary>Whether one companion type stays within its slot hook: it never declares the sealed generated method named <paramref name="forbiddenMethod" />, and outside the hook method named <paramref name="allowedHook" /> only private helper methods stand.</summary>
+    /// <param name="model">The loaded project model holding the shared syntax trees.</param>
+    /// <param name="companion">The absolute hand-written companion path.</param>
+    /// <param name="stem">The generated stem name the companion pairs with.</param>
+    /// <param name="forbiddenMethod">The sealed generated method name the companion must never declare.</param>
+    /// <param name="allowedHook">The slot hook method name the companion may implement.</param>
+    /// <returns>True when the companion declares no sealed generated method and no non-private method outside the hook.</returns>
+    private static bool CompanionStaysWithinHook(ProjectModel model, string companion, string stem, string forbiddenMethod, string allowedHook)
+    {
+        foreach (var method in CompanionMethodsOf(model, companion, stem))
+        {
+            if (string.Equals(method.Identifier.ValueText, forbiddenMethod, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (!string.Equals(method.Identifier.ValueText, allowedHook, StringComparison.Ordinal)
+                && !method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PrivateKeyword)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether one module companion declares no generated wiring method: only the <c>ConfigureCustomAdapters</c> hook implementation and private helpers may stand in that file.</summary>
+    /// <param name="model">The loaded project model holding the shared syntax trees.</param>
+    /// <param name="companion">The absolute hand-written companion path.</param>
+    /// <param name="stem">The generated module stem name.</param>
+    /// <returns>True when the companion declares no generated wiring method name.</returns>
+    private static bool CompanionDeclaresNoGeneratedWiring(ProjectModel model, string companion, string stem) =>
+        !CompanionMethodsOf(model, companion, stem).Any(method => ModuleGeneratedMethods.Contains(method.Identifier.ValueText));
+
+    /// <summary>Whether one companion method list declares a custom <c>ExecuteAsync</c> implementation with a body and the two hook parameters.</summary>
+    /// <param name="model">The loaded project model holding the shared syntax trees.</param>
+    /// <param name="companion">The absolute hand-written companion path.</param>
+    /// <param name="stem">The generated handler stem name.</param>
+    /// <returns>True when the companion type declares a two-parameter ExecuteAsync method with a body.</returns>
+    private static bool CompanionDeclaresCustomExecute(ProjectModel model, string companion, string stem) =>
+        CompanionMethodsOf(model, companion, stem).Any(method =>
+            string.Equals(method.Identifier.ValueText, "ExecuteAsync", StringComparison.Ordinal)
+            && method.ParameterList.Parameters.Count == 2
+            && (method.Body is not null || method.ExpressionBody is not null));
+
+    /// <summary>Whether one hand-written handler companion cleanly occupies the custom handler slot on its own contents alone: the record opts in, the file stands in the slot folder, it implements <c>ExecuteAsync</c> with a body, and it never declares <c>HandleAsync</c> or any other non-private method outside the hook. This check needs no generated content, so a shape refusal that withholds the generated file cannot hide or falsely condemn the slot.</summary>
+    /// <param name="model">The loaded project model holding the shared syntax trees.</param>
+    /// <param name="companion">The absolute hand-written companion path.</param>
+    /// <param name="stem">The generated handler stem name.</param>
+    /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
+    /// <returns>True when the companion cleanly occupies the custom handler slot.</returns>
+    private static bool IsCleanCustomHandlerSlot(ProjectModel model, string companion, string stem, Dictionary<string, List<Record>> customHandlerIndex) =>
+        stem.EndsWith("Handler", StringComparison.OrdinalIgnoreCase)
+        && HasCustomHandler(stem, customHandlerIndex)
+        && IsCustomHandlerSlot(companion, stem, customHandlerIndex)
+        && CompanionStaysWithinHook(model, companion, stem, "HandleAsync", "ExecuteAsync")
+        && CompanionDeclaresCustomExecute(model, companion, stem);
+
+    /// <summary>The candidate hand-written file that stands for one generated target when no rendered bypass file and no recorded suppressor names it: a same-folder file of the target stem first, then any file of that stem, then a file declaring the target type; unpaired candidates win when one exists.</summary>
+    /// <param name="target">The absolute generated file path.</param>
+    /// <param name="stem">The generated stem name.</param>
+    /// <param name="candidateIndex">The pre-indexed candidate hand-written files in scope.</param>
+    /// <param name="pairedSuppressors">The suppressor paths already paired with an earlier target.</param>
+    /// <returns>The candidate suppressor path, or null when no candidate matches.</returns>
+    private static string? CandidateSuppressorOf(string target, string stem, SyncAudit.CandidateIndex candidateIndex, HashSet<string> pairedSuppressors)
+    {
+        var folder = Path.GetDirectoryName(target) ?? "";
+
+        string? BestFrom(List<string> bucket)
+        {
+            string? pairedPick = null;
+
+            foreach (var candidate in bucket)
+            {
+                if (string.Equals(candidate, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!pairedSuppressors.Contains(candidate))
+                {
+                    return candidate;
+                }
+
+                pairedPick ??= candidate;
+            }
+
+            return pairedPick;
+        }
+
+        return BestFrom(candidateIndex.ByFolderAndStem(folder, stem))
+            ?? BestFrom(candidateIndex.ByStem(stem))
+            ?? BestFrom(candidateIndex.ByDeclaredType(stem));
+    }
+
+    /// <summary>The deduplication key of one generated target and suppressor pair.</summary>
+    /// <param name="target">The absolute generated file path.</param>
+    /// <param name="suppressor">The absolute hand-written suppressor path.</param>
+    /// <returns>The target and suppressor pair key.</returns>
+    private static string SuppressorPairKey(string target, string suppressor) =>
+        Path.GetFullPath(target) + "|" + Path.GetFullPath(suppressor);
 }

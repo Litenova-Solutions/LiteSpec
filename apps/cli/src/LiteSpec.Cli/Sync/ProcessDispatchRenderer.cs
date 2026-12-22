@@ -193,24 +193,32 @@ static class ProcessDispatchRenderer
             var stateName = SyncNaming.JoinPascalNames(spec.Stem, "ProcessState");
             var orchestratorName = SyncNaming.JoinPascalNames(spec.Stem, "ProcessOrchestrator");
 
-            if (!ReactionDispatchRenderer.HandWrittenTypeOverrides(
-                    Path.Combine(dir, stateName + ".cs"),
-                    stateName,
-                    []))
+            var bypass = SyncPlan.CurrentOptions.BypassSuppression;
+            var stateFile = Path.Combine(dir, stateName + ".cs");
+            var statePath = Path.Combine(dir, stateName + ".generated.cs");
+
+            if (ReactionDispatchRenderer.HandWrittenTypeOverrides(stateFile, stateName, []) && !bypass)
             {
-                files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(dir, stateName + ".generated.cs"),
-                    RenderStateDotnet(spec)));
+                RecordSuppressedAudit(model, target.Kind, module, process.Id, statePath, stateFile, "non-partial-type", $"Hand-written {stateName} suppresses the generated process state.");
+            }
+            else
+            {
+                files.Add(new SyncPlan.SyncedFile(statePath, RenderStateDotnet(spec)));
             }
 
-            if (!ReactionDispatchRenderer.HandWrittenTypeOverrides(
-                    Path.Combine(dir, orchestratorName + ".cs"),
+            var orchestratorFile = Path.Combine(dir, orchestratorName + ".cs");
+            var orchestratorPath = Path.Combine(dir, orchestratorName + ".generated.cs");
+
+            if (ReactionDispatchRenderer.HandWrittenTypeOverrides(
+                    orchestratorFile,
                     orchestratorName,
-                    ["Steps", "CompleteAsync", "CorrelationKey", "CreateInitialState"]))
+                    ["Steps", "CompleteAsync", "CorrelationKey", "CreateInitialState"]) && !bypass)
             {
-                files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(dir, orchestratorName + ".generated.cs"),
-                    RenderOrchestratorDotnet(spec)));
+                RecordSuppressedAudit(model, target.Kind, module, process.Id, orchestratorPath, orchestratorFile, "non-partial-type", $"Hand-written {orchestratorName} suppresses the generated process orchestrator.");
+            }
+            else
+            {
+                files.Add(new SyncPlan.SyncedFile(orchestratorPath, RenderOrchestratorDotnet(spec)));
             }
 
             AddCrossModuleDispatchFactories(model, target, spec, files, emittedDispatchPaths, errors);
@@ -472,9 +480,12 @@ static class ProcessDispatchRenderer
             return;
         }
 
-        if (!SyncPlan.CurrentOptions.BypassSuppression
-            && File.Exists(Path.Combine(inputsFolder, command.MessageName + "Dispatch.cs")))
+        var handDispatchFile = Path.Combine(inputsFolder, command.MessageName + "Dispatch.cs");
+
+        if (HandWrittenDispatchSuppressorOf(handDispatchFile, command.MessageName + "Dispatch") is { } dispatchSuppressor
+            && !SyncPlan.CurrentOptions.BypassSuppression)
         {
+            RecordSuppressedAudit(model, target.Kind, command.Module, command.UseCaseId, dispatchPath, dispatchSuppressor.Path, dispatchSuppressor.Trigger, $"Hand-written {command.MessageName}Dispatch suppresses the generated dispatch factory.");
             return;
         }
 
@@ -1130,6 +1141,61 @@ static class ProcessDispatchRenderer
     /// <returns>True for <c>params</c>, <c>ref</c>, <c>out</c>, <c>in</c>, and <c>scoped</c>.</returns>
     private static bool IsParameterModifier(string token) =>
         token is "params" or "ref" or "out" or "in" or "scoped";
+
+    /// <summary>Records one suppressed audit entry for a process-dispatch file a hand-written file replaces.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The process or command record identifier.</param>
+    /// <param name="targetPath">The absolute generated file path.</param>
+    /// <param name="suppressorPath">The absolute hand-written suppressor path.</param>
+    /// <param name="trigger">The suppression trigger identifier.</param>
+    /// <param name="reason">The suppression reason.</param>
+    private static void RecordSuppressedAudit(ProjectModel model, string kind, string module, string recordId, string targetPath, string suppressorPath, string trigger, string reason) =>
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            RelativePathOf(model, targetPath),
+            "suppressed",
+            RelativePathOf(model, suppressorPath),
+            trigger,
+            reason));
+
+    /// <summary>The hand-written dispatch factory file suppressing one generated factory, when it stands: the exact factory file declaring the factory type at the top level, or declaring no type at all.</summary>
+    /// <param name="handFile">The absolute path to the hand-written factory file.</param>
+    /// <param name="typeName">The generated factory type name.</param>
+    /// <returns>The suppressor path and trigger, or null when generation proceeds.</returns>
+    private static (string Path, string Trigger)? HandWrittenDispatchSuppressorOf(string handFile, string typeName)
+    {
+        if (SyncPlan.IsDeletedPath(handFile) || !File.Exists(handFile))
+        {
+            return null;
+        }
+
+        try
+        {
+            var root = CSharpSyntaxTree.ParseText(File.ReadAllText(handFile)).GetRoot();
+            var declarations = root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+                .Where(declaration => declaration.Parent is not TypeDeclarationSyntax)
+                .ToList();
+            var match = declarations.FirstOrDefault(declaration =>
+                string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal));
+
+            if (match is null)
+            {
+                return declarations.Count == 0 ? (handFile, "file-name") : null;
+            }
+
+            return (handFile, match.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                ? "partial-companion"
+                : "non-partial-type");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The consumer-relative path of one absolute file path, with forward slashes.</summary>
     /// <param name="model">The built project model holding the consumer root.</param>

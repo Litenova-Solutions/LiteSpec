@@ -1583,21 +1583,74 @@ static class NotificationsRenderer
     /// <param name="folder">The folder scanned for hand-written companions.</param>
     /// <param name="typeName">The type name under consideration.</param>
     /// <returns>True when a hand-written type of that name exists.</returns>
-    internal static bool HasNonPartialType(string folder, string typeName)
+    internal static bool HasNonPartialType(string folder, string typeName) =>
+        NonPartialNamesakePathOf(folder, typeName) is not null;
+
+    /// <summary>The hand-written file declaring a non-partial type of one name in a folder, so generation of that sealed type is suppressed.</summary>
+    /// <param name="folder">The folder scanned for hand-written companions.</param>
+    /// <param name="typeName">The type name under consideration.</param>
+    /// <returns>The namesake file path, or null when no non-partial hand-written type of that name stands there.</returns>
+    internal static string? NonPartialNamesakePathOf(string folder, string typeName)
     {
         foreach (var file in HandWrittenFilesOf(folder))
         {
             foreach (var declaration in TypeDeclarationsOf(file))
             {
-                if (string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                if (string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal)
+                    && !declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
                 {
-                    return true;
+                    return file;
                 }
             }
         }
 
-        return false;
+        return null;
     }
+
+    /// <summary>The hand-written file suppressing one generated type in a folder, when one stands: a non-partial declaration, or a partial declaration carrying a generated member. A partial declaration without a generated member does not suppress the sealed generated type.</summary>
+    /// <param name="folder">The folder scanned for hand-written companions.</param>
+    /// <param name="typeName">The generated type name under consideration.</param>
+    /// <param name="generatedMembers">The member names the generated type declares.</param>
+    /// <returns>The suppressor file and trigger, or null when generation proceeds.</returns>
+    internal static (string File, string Trigger)? SuppressorOf(string folder, string typeName, IReadOnlyList<string> generatedMembers)
+    {
+        var memberSet = new HashSet<string>(generatedMembers, StringComparer.Ordinal);
+
+        foreach (var file in HandWrittenFilesOf(folder))
+        {
+            foreach (var type in TypeDeclarationsOf(file))
+            {
+                if (!string.Equals(type.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+                {
+                    return (file, "non-partial-type");
+                }
+
+                if (type.Members.Any(member => MemberNameOf(member) is { } memberName && memberSet.Contains(memberName)))
+                {
+                    return (file, "method-decl");
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The declared name of one type member, when it carries one.</summary>
+    /// <param name="member">The member syntax node.</param>
+    /// <returns>The member name, or null.</returns>
+    private static string? MemberNameOf(MemberDeclarationSyntax member) => member switch
+    {
+        MethodDeclarationSyntax method => method.Identifier.ValueText,
+        PropertyDeclarationSyntax property => property.Identifier.ValueText,
+        EventDeclarationSyntax eventDeclaration => eventDeclaration.Identifier.ValueText,
+        FieldDeclarationSyntax field => field.Declaration.Variables.FirstOrDefault()?.Identifier.ValueText,
+        _ => null,
+    };
 
     /// <summary>Whether any hand-written partial companion file in a folder defines one method on one partial type.</summary>
     /// <param name="folder">The folder scanned for hand-written companions.</param>
@@ -1641,6 +1694,7 @@ static class NotificationsRenderer
         {
             return Directory.GetFiles(folder, "*.cs")
                 .Where(file => !Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                .Where(file => !SyncPlan.IsDeletedPath(file))
                 .OrderBy(file => file, StringComparer.Ordinal)
                 .ToList();
         }
@@ -1727,14 +1781,35 @@ static class NotificationsRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
+    /// <summary>Records one suppressed audit entry for a notification file a hand-written file replaces.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The notification record identifier, or an empty string for a module-level file.</param>
+    /// <param name="targetPath">The absolute generated file path.</param>
+    /// <param name="suppressorPath">The absolute hand-written suppressor path.</param>
+    /// <param name="trigger">The suppression trigger identifier.</param>
+    /// <param name="reason">The suppression reason.</param>
+    static void RecordSuppressedNotificationAudit(ProjectModel model, string kind, string module, string recordId, string targetPath, string suppressorPath, string trigger, string reason) =>
+        RecordAudit(new SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            Path.GetRelativePath(model.Config.Root, targetPath).Replace('\\', '/'),
+            "suppressed",
+            Path.GetRelativePath(model.Config.Root, suppressorPath).Replace('\\', '/'),
+            trigger,
+            reason));
+
     /// <summary>
     ///     Collects generated typed notification files when linked: the notification
     ///     class, its deduplication key builder and its dispatcher per notification
     ///     record, the module registry of expected templates with its standalone
     ///     expected-template class file, and the journal
     ///     assertions when a port stub path is configured. A notification whose
-    ///     record refuses reports one error and emits nothing; a non-partial
-    ///     hand-written notification suppresses its three files silently; a missing
+    ///     record refuses reports one error and emits nothing; a hand-written
+    ///     notification suppresses its three files and records one suppressed
+    ///     audit entry per suppressed file; a missing
     ///     messenger interface still emits the class and the key builder while
     ///     reporting one error for the suppressed dispatchers.
     /// </summary>
@@ -1798,19 +1873,30 @@ static partial class SyncPlan
                 pascal);
             var notificationNamespace = moduleNamespace + ".Application.Notifications." + pascal;
 
-            if (NotificationsRenderer.HasNonPartialType(folder, typeName))
+            var notificationPath = Path.Combine(folder, $"{typeName}.generated.cs");
+
+            if (NotificationsRenderer.SuppressorOf(folder, typeName, []) is { } notificationSuppressor
+                && !CurrentOptions.BypassSuppression)
             {
+                RecordSuppressedNotificationAudit(model, target.Kind, module, record.Id, notificationPath, notificationSuppressor.File, notificationSuppressor.Trigger, $"Hand-written {typeName} suppresses the generated notification.");
                 continue;
             }
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{typeName}.generated.cs"),
+                notificationPath,
                 NotificationsRenderer.RenderNotificationDotnet(spec, notificationNamespace, model, target)));
 
-            if (!NotificationsRenderer.HasNonPartialType(folder, typeName + "DeduplicationKey"))
+            var keyPath = Path.Combine(folder, $"{typeName}DeduplicationKey.generated.cs");
+
+            if (NotificationsRenderer.SuppressorOf(folder, typeName + "DeduplicationKey", ["Of"]) is { } keySuppressor
+                && !CurrentOptions.BypassSuppression)
+            {
+                RecordSuppressedNotificationAudit(model, target.Kind, module, record.Id, keyPath, keySuppressor.File, keySuppressor.Trigger, $"Hand-written {typeName}DeduplicationKey suppresses the generated deduplication key builder.");
+            }
+            else
             {
                 files.Add(new SyncedFile(
-                    Path.Combine(folder, $"{typeName}DeduplicationKey.generated.cs"),
+                    keyPath,
                     NotificationsRenderer.RenderDeduplicationKeyDotnet(spec, notificationNamespace)));
             }
 
@@ -1825,13 +1911,17 @@ static partial class SyncPlan
                 continue;
             }
 
-            if (NotificationsRenderer.HasNonPartialType(folder, typeName + "Dispatcher"))
+            var dispatcherPath = Path.Combine(folder, $"{typeName}Dispatcher.generated.cs");
+
+            if (NotificationsRenderer.SuppressorOf(folder, typeName + "Dispatcher", ["SendAsync"]) is { } dispatcherSuppressor
+                && !CurrentOptions.BypassSuppression)
             {
+                RecordSuppressedNotificationAudit(model, target.Kind, module, record.Id, dispatcherPath, dispatcherSuppressor.File, dispatcherSuppressor.Trigger, $"Hand-written {typeName}Dispatcher suppresses the generated dispatcher.");
                 continue;
             }
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{typeName}Dispatcher.generated.cs"),
+                dispatcherPath,
                 NotificationsRenderer.RenderDispatcherDotnet(
                     spec,
                     notificationNamespace,
@@ -1854,10 +1944,17 @@ static partial class SyncPlan
                 Path.Combine(notificationsFolder, "NotificationRegistry.generated.cs"),
                 NotificationsRenderer.RenderRegistryDotnet(entries, notificationsNamespace)));
 
-            if (!NotificationsRenderer.HasNonPartialType(notificationsFolder, "NotificationExpectedTemplate"))
+            var expectedTemplatePath = Path.Combine(notificationsFolder, "NotificationExpectedTemplate.generated.cs");
+
+            if (NotificationsRenderer.SuppressorOf(notificationsFolder, "NotificationExpectedTemplate", []) is { } expectedSuppressor
+                && !CurrentOptions.BypassSuppression)
+            {
+                RecordSuppressedNotificationAudit(model, target.Kind, module, "", expectedTemplatePath, expectedSuppressor.File, expectedSuppressor.Trigger, "Hand-written NotificationExpectedTemplate suppresses the generated expected-template file.");
+            }
+            else
             {
                 files.Add(new SyncedFile(
-                    Path.Combine(notificationsFolder, "NotificationExpectedTemplate.generated.cs"),
+                    expectedTemplatePath,
                     NotificationsRenderer.RenderExpectedTemplateDotnet(notificationsNamespace)));
             }
 

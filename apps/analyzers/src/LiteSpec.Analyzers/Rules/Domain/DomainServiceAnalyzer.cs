@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1023: every Domain service class in Domain/Services/ ends in DomainService with no stacked ServiceDomainService suffix, is sealed and not static, holds no mutable instance state, injects no repository, port, or outer-layer dependency, takes at most three constructor dependencies, declares at most three public methods and 150 executable lines; no type outside Domain/Services/ ends in DomainService.</summary>
+/// <summary>LS1023: every Domain service class in Domain/Services/, and every DomainService class anywhere in Domain, ends in DomainService with no stacked ServiceDomainService suffix, is sealed and not static, holds no mutable instance state, injects no repository, port, or outer-layer dependency, takes at most three constructor dependency parameters, declares at most three public methods and 150 executable lines; no type outside Domain/Services/ ends in DomainService.</summary>
 /// <follows>litespec/workspace/naming#use-architectural-suffixes</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainServiceAnalyzer : LayerAnalyzer
@@ -84,8 +84,15 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
         }
         else if (type.Name.EndsWith(ServiceSuffix, StringComparison.Ordinal))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
-                Descriptors.LS1023, type.Locations[0], type.Name, "ends in 'DomainService' and must live in 'Domain/Services/'"));
+            if (type.TypeKind == TypeKind.Class && scope.LayerOf(type) == ArchitectureLayer.Domain)
+            {
+                AnalyzeServiceFile(context, type, unified, scope, compilation);
+            }
+            else
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.LS1023, type.Locations[0], type.Name, "ends in 'DomainService' and must live in 'Domain/Services/'"));
+            }
         }
     }
 
@@ -103,6 +110,11 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
         }
 
         var fragments = new List<string>();
+
+        if (file.IndexOf(ServicesFolder, StringComparison.Ordinal) < 0)
+        {
+            fragments.Add("ends in 'DomainService' and must live in 'Domain/Services/'");
+        }
 
         if (!type.Name.EndsWith(ServiceSuffix, StringComparison.Ordinal))
         {
@@ -145,7 +157,7 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
         }
 
         var reported = new HashSet<string>(StringComparer.Ordinal);
-        var dependencies = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var dependencyCount = 0;
 
         foreach (var member in type.GetMembers())
         {
@@ -158,7 +170,7 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
 
             foreach (var parameter in constructor.Parameters)
             {
-                dependencies.Add(UnwrappedDependency(parameter.Type));
+                dependencyCount++;
 
                 if (ForbiddenDependencyFragment(parameter.Type, scope, compilation) is { } fragment
                     && reported.Add(fragment))
@@ -168,9 +180,9 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
             }
         }
 
-        if (dependencies.Count > MaxDependencies)
+        if (dependencyCount > MaxDependencies)
         {
-            fragments.Add($"injects {dependencies.Count} constructor dependencies; a Domain service takes at most {MaxDependencies}");
+            fragments.Add($"injects {dependencyCount} constructor dependencies; a Domain service takes at most {MaxDependencies}");
         }
 
         var publicMethods = 0;
@@ -319,12 +331,6 @@ public sealed class DomainServiceAnalyzer : LayerAnalyzer
 
         return false;
     }
-
-    /// <summary>Returns the dependency type with array wrappers removed.</summary>
-    /// <param name="type">The parameter type under inspection.</param>
-    /// <returns>The element type of an array parameter, or the parameter type itself.</returns>
-    private static ITypeSymbol UnwrappedDependency(ITypeSymbol type) =>
-        type is IArrayTypeSymbol array ? UnwrappedDependency(array.ElementType) : type;
 
     /// <summary>Counts the executable lines of the type: the distinct source lines its statements, expression bodies, and initializers span, summed across declarations.</summary>
     /// <param name="type">The type under inspection.</param>

@@ -109,9 +109,11 @@ static class ContextLoadersRenderer
     ///     use case that reads an aggregate beyond the aggregate it writes, respecting
     ///     hand-written context or loader types and
     ///     <see cref="SyncPlan.SyncBuildOptions.DeletedPaths"/>. A <c>customHandler: true</c>
-    ///     record, a hand-written context or loader type, and a hand-written message handler
-    ///     that does not reference the generated context type skip cleanly with no suppressed
-    ///     audit entry, even under <see cref="SyncPlan.SyncBuildOptions.BypassSuppression"/>.
+    ///     record skips cleanly with no suppressed audit entry, even under
+    ///     <see cref="SyncPlan.SyncBuildOptions.BypassSuppression"/>; a hand-written context
+    ///     or loader type, and a hand-written message handler that does not reference the
+    ///     generated context type, suppress generation with one suppressed audit entry per
+    ///     file unless suppression is bypassed.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="target">The validated <c>context-loaders</c> sync target.</param>
@@ -174,21 +176,37 @@ static class ContextLoadersRenderer
                 inputsNamespace = declaredMessage.Value.Namespace;
             }
 
+            var contextPath = Path.Combine(useCaseFolder, $"{contextTypeName}.generated.cs");
+            var loaderPath = Path.Combine(useCaseFolder, $"{loaderTypeName}.generated.cs");
+            var contextSuppressor = FindHandWrittenContextType(useCaseFolder, contextTypeName, loaderTypeName, out var contextTrigger);
+            var moduleLoaderSuppressor = contextSuppressor is not null
+                ? null
+                : HasHandWrittenModuleContextLoader(moduleFolder, messageName);
+
             // A hand-written context or loader is the sanctioned custom loader slot for a
-            // complex load, so generation skips cleanly with no suppressed audit entry and
-            // no read resolution errors, even under suppression bypass. Files passed as
+            // complex load, so generation records one suppressed audit entry per file and
+            // skips read resolution, unless suppression is bypassed. Files passed as
             // deleted during adoption are already ignored by the lookup, so adoption still
             // renders replacements.
-            if (FindHandWrittenContextType(useCaseFolder, contextTypeName, loaderTypeName, out _) is not null
-                || HasHandWrittenModuleContextLoader(moduleFolder, messageName))
+            if ((contextSuppressor is not null || moduleLoaderSuppressor is not null)
+                && !SyncPlan.CurrentOptions.BypassSuppression)
             {
+                var suppressorPath = contextSuppressor ?? moduleLoaderSuppressor!;
+                var trigger = contextSuppressor is not null ? contextTrigger ?? "non-partial-type" : "interface-impl";
+                RecordContextSuppressedAudit(model, target.Kind, module, record.Id, contextPath, suppressorPath, trigger, $"Hand-written {Path.GetFileName(suppressorPath)} suppresses the generated {contextTypeName}.");
+                RecordContextSuppressedAudit(model, target.Kind, module, record.Id, loaderPath, suppressorPath, trigger, $"Hand-written {Path.GetFileName(suppressorPath)} suppresses the generated {loaderTypeName}.");
                 continue;
             }
 
             // A hand-written message handler that does not reference the generated
-            // context type loads its own data, so generation skips it cleanly.
-            if (HasHandWrittenHandlerWithoutContext(useCaseFolder, messageName, contextTypeName))
+            // context type loads its own data, so generation records one suppressed
+            // audit entry per file and skips it, unless suppression is bypassed.
+            if (HasHandWrittenHandlerWithoutContext(useCaseFolder, messageName, contextTypeName)
+                && !SyncPlan.CurrentOptions.BypassSuppression)
             {
+                var handlerPath = Path.Combine(useCaseFolder, $"{messageName}Handler.cs");
+                RecordContextSuppressedAudit(model, target.Kind, module, record.Id, contextPath, handlerPath, "file-name", $"Hand-written {messageName}Handler loads its own data and suppresses the generated {contextTypeName}.");
+                RecordContextSuppressedAudit(model, target.Kind, module, record.Id, loaderPath, handlerPath, "file-name", $"Hand-written {messageName}Handler loads its own data and suppresses the generated {loaderTypeName}.");
                 continue;
             }
 
@@ -837,7 +855,7 @@ static class ContextLoadersRenderer
                     || string.Equals(type.Identifier.ValueText, loaderTypeName, StringComparison.OrdinalIgnoreCase))
                 {
                     trigger = type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
-                        ? "partial-type"
+                        ? "partial-companion"
                         : "non-partial-type";
                     return file;
                 }
@@ -847,17 +865,17 @@ static class ContextLoadersRenderer
         return null;
     }
 
-    /// <summary>Returns whether a hand-written loader under <c>Application/Contexts</c> already implements a LiteBus context loader for <paramref name="messageName"/>.</summary>
+    /// <summary>Finds a hand-written loader under <c>Application/Contexts</c> that already implements a LiteBus context loader for <paramref name="messageName"/>.</summary>
     /// <param name="moduleFolder">The owning module folder path.</param>
     /// <param name="messageName">The inbound message type name.</param>
-    /// <returns>True when a non-generated context loader in the module's shared Contexts folder already handles <paramref name="messageName"/>.</returns>
-    private static bool HasHandWrittenModuleContextLoader(string moduleFolder, string messageName)
+    /// <returns>The suppressing file path, or null when no non-generated context loader in the module's shared Contexts folder handles <paramref name="messageName"/>.</returns>
+    private static string? HasHandWrittenModuleContextLoader(string moduleFolder, string messageName)
     {
         var contextsFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "Contexts");
 
         if (!Directory.Exists(contextsFolder))
         {
-            return false;
+            return null;
         }
 
         foreach (var file in Directory.EnumerateFiles(contextsFolder, "*.cs", SearchOption.AllDirectories)
@@ -916,14 +934,34 @@ static class ContextLoadersRenderer
 
                     if (string.Equals(argName, messageName, StringComparison.Ordinal))
                     {
-                        return true;
+                        return file;
                     }
                 }
             }
         }
 
-        return false;
+        return null;
     }
+
+    /// <summary>Records one suppressed audit entry for a context or context loader file a hand-written file replaces.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The use case record identifier.</param>
+    /// <param name="targetPath">The absolute generated file path.</param>
+    /// <param name="suppressorPath">The absolute hand-written suppressor path.</param>
+    /// <param name="trigger">The suppression trigger identifier.</param>
+    /// <param name="reason">The suppression reason.</param>
+    private static void RecordContextSuppressedAudit(ProjectModel model, string kind, string module, string recordId, string targetPath, string suppressorPath, string trigger, string reason) =>
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            Path.GetRelativePath(model.Config.Root, targetPath).Replace('\\', '/'),
+            "suppressed",
+            Path.GetRelativePath(model.Config.Root, suppressorPath).Replace('\\', '/'),
+            trigger,
+            reason));
 
     /// <summary>Whether a hand-written message handler in the use-case folder handles its own loading without the generated context type.</summary>
     /// <param name="useCaseFolder">The absolute use-case folder path.</param>
@@ -952,7 +990,10 @@ static class ContextLoadersRenderer
             return false;
         }
 
-        return !text.Contains(contextTypeName, StringComparison.Ordinal);
+        var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+
+        return !root.DescendantNodes().OfType<IdentifierNameSyntax>()
+            .Any(identifier => string.Equals(identifier.Identifier.ValueText, contextTypeName, StringComparison.Ordinal));
     }
 
     /// <summary>Trims a trailing <c>.Contracts</c> segment from a resolved module namespace pattern.</summary>

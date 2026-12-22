@@ -3,6 +3,7 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -964,13 +965,24 @@ static class ReadModelProjectorsRenderer
 
             foreach (var handler in handlers)
             {
-                if (!bypass && IsHandlerSuppressed(handler, candidates, folder, pascal))
+                var handlerTargetPath = Path.Combine(folder, "Projections", $"{handler.HandlerName}.generated.cs");
+
+                if (!bypass && HandlerSuppressorOf(handler, candidates, folder, pascal) is { } suppressor)
                 {
+                    SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        record.Id,
+                        PathText.Relative(model.Config.Root, handlerTargetPath),
+                        "suppressed",
+                        PathText.Relative(model.Config.Root, suppressor.Path),
+                        suppressor.Trigger,
+                        $"Hand-written projection handling '{handler.EventType}' suppresses the generated handler '{handler.HandlerName}'."));
                     continue;
                 }
 
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(folder, "Projections", $"{handler.HandlerName}.generated.cs"),
+                    handlerTargetPath,
                     RenderHandlerDotnet(projector, handler, projectorNamespace, model, target)));
             }
         }
@@ -1027,13 +1039,13 @@ static class ReadModelProjectorsRenderer
         return candidates;
     }
 
-    /// <summary>Whether one generated handler is replaced by hand-written code: a hand-written file declares the handler class name, the hand-written <c>{Pascal}Projector.cs</c> handles the handler's event, or a hand-written file under <c>Projections/</c> already handles the same event type for this read model.</summary>
+    /// <summary>The hand-written suppressor replacing one generated handler, if one stands: a hand-written file declares the handler class name, the hand-written <c>{Pascal}Projector.cs</c> handles the handler's event, or a hand-written file under <c>Projections/</c> already handles the same event type for this read model.</summary>
     /// <param name="handler">The resolved source event and its handler class name.</param>
     /// <param name="candidates">The parsed hand-written files of the read-model folder.</param>
     /// <param name="readModelFolder">The resolved <c>ReadModels/{Plural}</c> folder.</param>
     /// <param name="pascal">The PascalCase read model type stem.</param>
-    /// <returns>True when a hand-written file replaces this one handler; otherwise false.</returns>
-    private static bool IsHandlerSuppressed(
+    /// <returns>The suppressing file path and trigger, or null when no hand-written file replaces this handler.</returns>
+    private static (string Path, string Trigger)? HandlerSuppressorOf(
         EventHandlerSpec handler,
         List<(string File, SyntaxNode Root)> candidates,
         string readModelFolder,
@@ -1046,7 +1058,9 @@ static class ReadModelProjectorsRenderer
         {
             if (DeclaresHandlerType(root, handler.HandlerName))
             {
-                return true;
+                var stem = Path.GetFileNameWithoutExtension(file);
+                var trigger = string.Equals(stem, handler.HandlerName, StringComparison.OrdinalIgnoreCase) ? "file-name" : "non-partial-type";
+                return (file, trigger);
             }
 
             var full = Path.GetFullPath(file);
@@ -1055,11 +1069,11 @@ static class ReadModelProjectorsRenderer
 
             if ((isProjectorFile || isProjectionFile) && HandlesEvent(root, handler.EventType))
             {
-                return true;
+                return (file, "interface-impl");
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>Whether the syntax root declares a top-level type with the given name.</summary>

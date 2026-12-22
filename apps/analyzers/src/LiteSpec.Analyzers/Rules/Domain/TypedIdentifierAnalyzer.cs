@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1012: an aggregate identity is a readonly record struct wrapping one Guid, implementing ITypedId and IParsable, with a private constructor, a Guid.Empty guard, and no implicit conversion.</summary>
+/// <summary>LS1012: an aggregate identity is a readonly record struct wrapping one Guid, implementing ITypedId and IParsable, with a private constructor, a Guid.Empty guard, and no implicit conversion. Typed identifiers declared in a Contracts assembly or folder are checked here as well, because the file classification places Contracts in Application.</summary>
 /// <follows>litespec/packs/dotnet/domain#use-strongly-typed-version-7-identifiers</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
@@ -68,12 +68,11 @@ public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
         Compilation compilation,
         ConcurrentDictionary<ISymbol, byte> reported)
     {
-        if (!scope.AppliesTo(context.Symbol))
+        var type = (INamedTypeSymbol)context.Symbol;
+        if (!scope.AppliesTo(context.Symbol) && !IsContractsSymbol(scope, type))
         {
             return;
         }
-
-        var type = (INamedTypeSymbol)context.Symbol;
         if (type.DeclaringSyntaxReferences.Length == 0)
         {
             return;
@@ -139,6 +138,28 @@ public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1012, identityType.Locations[0], identityType.Name));
         }
+    }
+
+    /// <summary>Returns true when the declaration sits in a Contracts assembly or Contracts file; otherwise false.</summary>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True for a Contracts declaration, which the file classification otherwise places in Application.</returns>
+    private static bool IsContractsSymbol(FileScope scope, INamedTypeSymbol type)
+    {
+        if (CodeMap.IsContractsAssembly(scope.AssemblyName))
+        {
+            return true;
+        }
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (CodeMap.IsContracts(reference.SyntaxTree.FilePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the type is a well-formed typed identifier; otherwise false.</summary>

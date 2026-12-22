@@ -790,7 +790,11 @@ public sealed class SyncAuditAndAdoptTests
         using var temp = ModelFixture.Prepare("small");
         AppendTarget(temp.Path, "module-wiring");
         var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
-        File.Delete(Path.Combine(moduleFolder, "LendingModule.cs"));
+        var handModule = Path.Combine(moduleFolder, "LendingModule.cs");
+        if (File.Exists(handModule))
+        {
+            File.Delete(handModule);
+        }
         var generatedDir = Path.Combine(moduleFolder, "Generated");
         Directory.CreateDirectory(generatedDir);
         File.WriteAllText(

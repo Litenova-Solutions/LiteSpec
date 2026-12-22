@@ -1033,6 +1033,8 @@ static class UseCaseMessagesRenderer
     /// <param name="bypassSuppression">When true, render part files even when a hand-written file of the same name exists.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
+    /// <param name="auditModel">Optional built project model recording one suppressed audit entry per hand-written part file that replaces its generated part.</param>
+    /// <param name="auditModule">The owning module name in kebab-case, stated on the suppressed audit entry of each part.</param>
     private static void AddPartFiles(
         string useCaseId,
         IReadOnlyList<MessageField> fields,
@@ -1047,13 +1049,28 @@ static class UseCaseMessagesRenderer
         List<SyncPlan.SyncedFile> files,
         bool bypassSuppression = false,
         ProjectModel? model = null,
-        SyncTarget? typedIdTarget = null)
+        SyncTarget? typedIdTarget = null,
+        ProjectModel? auditModel = null,
+        string? auditModule = null)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
             var handFile = Path.Combine(folder, part.TypeName + ".cs");
             if (!bypassSuppression && File.Exists(handFile) && !SyncPlan.IsDeletedPath(handFile))
             {
+                if (auditModel is not null && auditModule is not null)
+                {
+                    RecordAudit(
+                        auditModel,
+                        auditModule,
+                        useCaseId,
+                        Path.Combine(folder, part.TypeName + ".generated.cs"),
+                        "suppressed",
+                        handFile,
+                        "file-name",
+                        "A hand-written part file replaces the generated part.");
+                }
+
                 continue;
             }
 
@@ -1102,9 +1119,11 @@ static class UseCaseMessagesRenderer
     ///     generated file from an earlier sync never suppresses a render. A command
     ///     that declares
     ///     <c>outputs: none</c> renders an empty result with no aggregate identity
-    ///     fallback, and each rendered or suppressed message and result records one
-    ///     audit entry when the active build carries an audit sink; suppression
-    ///     bypass renders through a hand-written suppressor for diff and adoption.
+    ///     fallback, and each rendered or suppressed message, result, part, and command
+    ///     dispatch records one audit entry when the active build carries an audit sink;
+    ///     suppression bypass renders through a hand-written suppressor for diff and adoption.
+    ///     A use case whose <c>access.identityInput</c> names a verified-claim input renders
+    ///     its message with the acting-account marker of its kind.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="target">The validated use-case-messages sync target.</param>
@@ -1193,6 +1212,7 @@ static class UseCaseMessagesRenderer
 
                 if (messageSuppressor is null)
                 {
+                    var actingAccountClaimInput = ActingAccountClaimInputOf(record, inputFields);
                     files.Add(new SyncPlan.SyncedFile(
                         messagePath,
                         RenderMessageDotnet(
@@ -1209,35 +1229,52 @@ static class UseCaseMessagesRenderer
                             null,
                             idempotencyKeyTemplate,
                             typedIdSegment,
+                            actingAccountMarker: actingAccountClaimInput is null ? null : ActingAccountInterfaceNameOf("IActingAccount", kind),
+                            actingAccountClaimInput: actingAccountClaimInput,
                             model: model,
                             typedIdTarget: target)));
                     RecordAudit(model, module, record.Id, messagePath, "generated", null, "file-name");
 
-                    AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, null, typedIdSegment, files, bypassSuppression, model, target);
+                    AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, null, typedIdSegment, files, bypassSuppression, model, target, auditModel: model, auditModule: module);
 
-                    if (kind == "command"
-                        && isPublic
-                        && (bypassSuppression || !File.Exists(Path.Combine(inputsFolder, messageName + "Dispatch.cs"))))
+                    if (kind == "command" && isPublic)
                     {
-                        var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
+                        var handDispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.cs");
                         var dispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs");
-                        files.Add(new SyncPlan.SyncedFile(
-                            dispatchPath,
-                            RenderDispatchDotnet(
-                                messageName,
-                                inputFields,
-                                inputsNamespace,
-                                target.Namespace,
-                                null,
-                                IsKeyedIdempotency(record),
-                                typedIdSegment,
-                                tenantIdType,
-                                tenantIdNamespace,
+
+                        if (!bypassSuppression && File.Exists(handDispatchPath) && !SyncPlan.IsDeletedPath(handDispatchPath))
+                        {
+                            RecordAudit(
                                 model,
-                                IsTenantNone(record),
-                                typedIdTarget: target,
-                                useCaseId: record.Id)));
-                        RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
+                                module,
+                                record.Id,
+                                dispatchPath,
+                                "suppressed",
+                                handDispatchPath,
+                                "file-name",
+                                "A hand-written dispatch file replaces the generated dispatch.");
+                        }
+                        else
+                        {
+                            var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
+                            files.Add(new SyncPlan.SyncedFile(
+                                dispatchPath,
+                                RenderDispatchDotnet(
+                                    messageName,
+                                    inputFields,
+                                    inputsNamespace,
+                                    target.Namespace,
+                                    null,
+                                    IsKeyedIdempotency(record),
+                                    typedIdSegment,
+                                    tenantIdType,
+                                    tenantIdNamespace,
+                                    model,
+                                    IsTenantNone(record),
+                                    typedIdTarget: target,
+                                    useCaseId: record.Id)));
+                            RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
+                        }
                     }
                 }
                 else
@@ -1301,7 +1338,7 @@ static class UseCaseMessagesRenderer
                             typedIdTarget: target)));
                     RecordAudit(model, module, record.Id, resultPath, "generated", null, "file-name");
 
-                    AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, null, typedIdSegment, files, bypassSuppression, model, target);
+                    AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, null, typedIdSegment, files, bypassSuppression, model, target, auditModel: model, auditModule: module);
                 }
                 else
                 {
@@ -1455,6 +1492,34 @@ static class UseCaseMessagesRenderer
         && idempotency.TryGetProperty(RecordFields.Mode, out var mode)
         && mode.ValueKind == JsonValueKind.String
         && mode.GetString() == "key";
+
+    /// <summary>The verified-claim input a use case record names in <c>access.identityInput</c> when that input renders as a message field: the caller identity of a self-scoped use case. Null when the record declares no identity input, names no rendered input, or names an input whose origin is not <c>verified-claim</c>.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <param name="inputFields">The rendered input fields of the record.</param>
+    /// <returns>The identity input field name, or null.</returns>
+    private static string? ActingAccountClaimInputOf(Record record, IReadOnlyList<MessageField> inputFields)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Access, out var access)
+            || access.ValueKind != JsonValueKind.Object
+            || !access.TryGetProperty(RecordFields.IdentityInput, out var identityInput)
+            || identityInput.ValueKind != JsonValueKind.String
+            || identityInput.GetString() is not { Length: > 0 } claimInput)
+        {
+            return null;
+        }
+
+        if (!inputFields.Any(field => string.Equals(field.Name, claimInput, StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        return record.Objects(RecordFields.Inputs).Any(input =>
+            string.Equals(TextOf(input, RecordFields.Name), claimInput, StringComparison.Ordinal)
+            && string.Equals(TextOf(input, RecordFields.Origin), "verified-claim", StringComparison.Ordinal))
+            ? claimInput
+            : null;
+    }
 
     /// <summary>Whether a command record explicitly declares <c>access.tenant: none</c>.</summary>
     /// <param name="record">The use case record.</param>

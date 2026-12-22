@@ -1456,6 +1456,11 @@ static class ExternalSystemsRenderer
                 ? HandWrittenInterfaceFacts(scanCache, scanSnapshot, moduleFolder, portName)
                 : HandWrittenPortFacts(scanCache, scanSnapshot, moduleFolder, portName);
             var emitPortSet = !suppressor.Suppressed || bypassSuppression;
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var portsNamespace = moduleNamespace + ".Ports." + portName;
+            var infrastructureNamespace = moduleNamespace + ".Infrastructure." + portName;
+            var portsFolder = Path.Combine(moduleFolder, "Ports", portName);
+            var infrastructureFolder = Path.Combine(moduleFolder, "Infrastructure", portName);
 
             if (!emitPortSet)
             {
@@ -1464,17 +1469,26 @@ static class ExternalSystemsRenderer
                     target.Kind,
                     module,
                     record.Id,
-                    Path.Combine(moduleFolder, "Ports", portName, $"I{portName}.generated.cs"),
+                    Path.Combine(portsFolder, $"I{portName}.generated.cs"),
                     "suppressed",
                     suppressor.File,
                     suppressor.Trigger,
                     $"Hand-written port of {record.Id} suppresses generation.");
+                RecordSuppressedPortSiblings(
+                    model,
+                    target.Kind,
+                    module,
+                    system,
+                    pascal,
+                    portName,
+                    isCustom,
+                    operations,
+                    moduleFolder,
+                    portsFolder,
+                    infrastructureFolder,
+                    suppressor.File,
+                    suppressor.Trigger);
             }
-            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var portsNamespace = moduleNamespace + ".Ports." + portName;
-            var infrastructureNamespace = moduleNamespace + ".Infrastructure." + portName;
-            var portsFolder = Path.Combine(moduleFolder, "Ports", portName);
-            var infrastructureFolder = Path.Combine(moduleFolder, "Infrastructure", portName);
 
             if (emitPortSet)
             {
@@ -1608,7 +1622,7 @@ static class ExternalSystemsRenderer
 
                 if (!PortStubProjectMissing(stubFolder))
                 {
-                    if (File.Exists(handStub) && !bypassSuppression)
+                    if (File.Exists(handStub) && !SyncPlan.IsDeletedPath(handStub) && !bypassSuppression)
                     {
                         RecordAudit(
                             model,
@@ -1628,6 +1642,165 @@ static class ExternalSystemsRenderer
                             RenderPortStubDotnet(system, StubNamespaceOf(moduleNamespace, portName))));
                     }
                 }
+            }
+        }
+    }
+
+    /// <summary>Records one suppressed sibling file of a suppressed port set in the active sync audit sink, naming the hand-written port suppressor.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The external-system identifier.</param>
+    /// <param name="folder">The folder the suppressed generated file lands in.</param>
+    /// <param name="typeName">The standalone type name, matching the generated file stem.</param>
+    /// <param name="suppressorFile">The absolute hand-written port suppressor path.</param>
+    /// <param name="suppressorTrigger">The suppression trigger of the port suppressor.</param>
+    private static void RecordSuppressedSibling(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string folder,
+        string typeName,
+        string? suppressorFile,
+        string? suppressorTrigger) =>
+        RecordAudit(
+            model,
+            kind,
+            module,
+            recordId,
+            Path.Combine(folder, typeName + ".generated.cs"),
+            "suppressed",
+            suppressorFile,
+            suppressorTrigger,
+            $"Hand-written port suppresses the generated {typeName}.");
+
+    /// <summary>Records the suppressed entries of one model and of every nested part file the model fields carry, in the same Models folder.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The external-system identifier.</param>
+    /// <param name="folder">The Models folder the generated files land in.</param>
+    /// <param name="typeName">The model type name.</param>
+    /// <param name="fields">The typed fields the model carries, in record order.</param>
+    /// <param name="suppressorFile">The absolute hand-written port suppressor path.</param>
+    /// <param name="suppressorTrigger">The suppression trigger of the port suppressor.</param>
+    private static void RecordSuppressedModelSiblings(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string folder,
+        string typeName,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string? suppressorFile,
+        string? suppressorTrigger)
+    {
+        RecordSuppressedSibling(model, kind, module, recordId, folder, typeName, suppressorFile, suppressorTrigger);
+
+        foreach (var part in NestedPartsOf(fields, typeName))
+        {
+            RecordSuppressedSibling(model, kind, module, recordId, folder, part.TypeName, suppressorFile, suppressorTrigger);
+        }
+    }
+
+    /// <summary>Records a suppressed audit entry for every sibling file the port set would have generated when a hand-written port suppresses the set: the operation models, the wire models, the adapter options, and on a non-custom transport the adapter exception, the HTTP client registration, the adapter, and the port stub.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="system">The external system whose port set is suppressed.</param>
+    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <param name="portName">The closed port name of the system.</param>
+    /// <param name="isCustom">Whether the system renders with custom transport, which generates no wire models, adapter, or stub suppression entry.</param>
+    /// <param name="operations">The generated typed send operations of the system.</param>
+    /// <param name="moduleFolder">The resolved folder of the system's module.</param>
+    /// <param name="portsFolder">The Ports folder of the port.</param>
+    /// <param name="infrastructureFolder">The Infrastructure folder of the port.</param>
+    /// <param name="suppressorFile">The absolute hand-written port suppressor path.</param>
+    /// <param name="suppressorTrigger">The suppression trigger of the port suppressor.</param>
+    private static void RecordSuppressedPortSiblings(
+        ProjectModel model,
+        string kind,
+        string module,
+        ExternalSystem system,
+        string pascal,
+        string portName,
+        bool isCustom,
+        IReadOnlyList<ExternalOperation> operations,
+        string moduleFolder,
+        string portsFolder,
+        string infrastructureFolder,
+        string? suppressorFile,
+        string? suppressorTrigger)
+    {
+        var portsModelsFolder = Path.Combine(portsFolder, "Models");
+        var infrastructureModelsFolder = Path.Combine(infrastructureFolder, "Models");
+
+        foreach (var operation in operations)
+        {
+            var opPascal = operation.Pascal;
+            RecordSuppressedModelSiblings(
+                model, kind, module, system.RecordId, portsModelsFolder,
+                $"{pascal}{opPascal}Request", operation.RequestFields, suppressorFile, suppressorTrigger);
+
+            if (operation.Outcomes is not null)
+            {
+                RecordSuppressedSibling(
+                    model, kind, module, system.RecordId, portsModelsFolder,
+                    operation.ResponseTypeOf(system.Pascal), suppressorFile, suppressorTrigger);
+
+                foreach (var outcomeCase in operation.Outcomes)
+                {
+                    RecordSuppressedModelSiblings(
+                        model, kind, module, system.RecordId, portsModelsFolder,
+                        OutcomeCaseTypeNameOf(system.Pascal, operation, outcomeCase), outcomeCase.Fields, suppressorFile, suppressorTrigger);
+                }
+            }
+            else if (operation.ResponseFields is not null)
+            {
+                RecordSuppressedModelSiblings(
+                    model, kind, module, system.RecordId, portsModelsFolder,
+                    $"{pascal}{opPascal}Response", operation.ResponseFields, suppressorFile, suppressorTrigger);
+            }
+
+            if (!isCustom)
+            {
+                RecordSuppressedModelSiblings(
+                    model, kind, module, system.RecordId, infrastructureModelsFolder,
+                    $"{pascal}{opPascal}WireRequest", operation.WireRequestFields, suppressorFile, suppressorTrigger);
+
+                if (operation.WireResponseFields is not null)
+                {
+                    RecordSuppressedModelSiblings(
+                        model, kind, module, system.RecordId, infrastructureModelsFolder,
+                        $"{pascal}{opPascal}WireResponse", operation.WireResponseFields, suppressorFile, suppressorTrigger);
+                }
+            }
+        }
+
+        RecordSuppressedSibling(
+            model, kind, module, system.RecordId, infrastructureFolder,
+            $"{pascal}AdapterOptions", suppressorFile, suppressorTrigger);
+
+        if (!isCustom)
+        {
+            RecordSuppressedSibling(
+                model, kind, module, system.RecordId, infrastructureFolder,
+                $"{pascal}AdapterException", suppressorFile, suppressorTrigger);
+            RecordSuppressedSibling(
+                model, kind, module, system.RecordId, infrastructureFolder,
+                $"{pascal}HttpClientRegistration", suppressorFile, suppressorTrigger);
+            RecordSuppressedSibling(
+                model, kind, module, system.RecordId, infrastructureFolder,
+                $"{pascal}Adapter", suppressorFile, suppressorTrigger);
+
+            var stubFolder = StubFolderOf(model.Config.Root, moduleFolder, portName);
+
+            if (!PortStubProjectMissing(stubFolder))
+            {
+                RecordSuppressedSibling(
+                    model, kind, module, system.RecordId, stubFolder,
+                    $"{pascal}PortStub", suppressorFile, suppressorTrigger);
             }
         }
     }
@@ -2400,6 +2573,11 @@ static class ExternalSystemsRenderer
                 var fileName = Path.GetFileName(file);
 
                 if (fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (SyncPlan.IsDeletedPath(file))
                 {
                     continue;
                 }

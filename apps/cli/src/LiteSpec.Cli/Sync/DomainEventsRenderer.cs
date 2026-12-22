@@ -688,12 +688,26 @@ static partial class SyncPlan
             var fields = DomainEventsRenderer.StandaloneFieldsOf(record.Objects(RecordFields.Fields), typeName);
             var payloads = DomainEventsRenderer.StandalonePayloadsOf(fields);
 
-            if (CurrentOptions.BypassSuppression
-                || !File.Exists(handWrittenPath)
-                || IsDeletedPath(handWrittenPath))
+            var eventTargetPath = Path.Combine(folder, $"{typeName}.generated.cs");
+
+            if (!CurrentOptions.BypassSuppression
+                && File.Exists(handWrittenPath)
+                && !IsDeletedPath(handWrittenPath))
+            {
+                RecordAudit(new SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    record.Id,
+                    RelativeTo(model.Config.Root, eventTargetPath),
+                    "suppressed",
+                    RelativeTo(model.Config.Root, handWrittenPath),
+                    "file-name",
+                    $"Hand-written domain event '{typeName}' suppresses the generated domain event file."));
+            }
+            else
             {
                 files.Add(new SyncedFile(
-                    Path.Combine(folder, $"{typeName}.generated.cs"),
+                    eventTargetPath,
                     DomainEventsRenderer.RenderDotnet(
                         record.Id,
                         aggregate,
@@ -706,20 +720,30 @@ static partial class SyncPlan
             }
 
             var suppressedPayloads = CurrentOptions.BypassSuppression
-                ? new HashSet<string>(StringComparer.Ordinal)
+                ? new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal)
                 : HandWrittenPayloadSuppressorsOf(folder, payloads.Select(payload => payload.NestedTypeName!));
 
             foreach (var payload in payloads)
             {
                 var payloadTypeName = payload.NestedTypeName!;
+                var payloadTargetPath = Path.Combine(folder, $"{payloadTypeName}.generated.cs");
 
-                if (suppressedPayloads.Contains(payloadTypeName))
+                if (suppressedPayloads.TryGetValue(payloadTypeName, out var payloadSuppressor))
                 {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        record.Id,
+                        RelativeTo(model.Config.Root, payloadTargetPath),
+                        "suppressed",
+                        RelativeTo(model.Config.Root, payloadSuppressor.Path),
+                        payloadSuppressor.Trigger,
+                        $"Hand-written payload '{payloadTypeName}' suppresses the generated payload file."));
                     continue;
                 }
 
                 files.Add(new SyncedFile(
-                    Path.Combine(folder, $"{payloadTypeName}.generated.cs"),
+                    payloadTargetPath,
                     DomainEventsRenderer.RenderStandalonePayloadDotnet(
                         payload,
                         eventNamespace,
@@ -731,13 +755,13 @@ static partial class SyncPlan
         }
     }
 
-    /// <summary>The standalone payload type names a hand-written non-generated file in the Events folder declares, keyed by type name: generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <summary>The hand-written suppressor of each standalone payload type a non-generated file in the Events folder declares, keyed by type name: generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
     /// <param name="folder">The folder the generated domain event files land in.</param>
     /// <param name="payloadTypeNames">The standalone payload type names the generated files declare.</param>
-    /// <returns>The payload type names a hand-written file in the folder declares; empty when no hand-written file declares a watched payload type.</returns>
-    private static HashSet<string> HandWrittenPayloadSuppressorsOf(string folder, IEnumerable<string> payloadTypeNames)
+    /// <returns>The suppressing file path and trigger per suppressed payload type name; empty when no hand-written file declares a watched payload type.</returns>
+    private static Dictionary<string, (string Path, string Trigger)> HandWrittenPayloadSuppressorsOf(string folder, IEnumerable<string> payloadTypeNames)
     {
-        var suppressed = new HashSet<string>(StringComparer.Ordinal);
+        var suppressed = new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal);
 
         if (!Directory.Exists(folder))
         {
@@ -757,12 +781,17 @@ static partial class SyncPlan
                     continue;
                 }
 
-                suppressed.UnionWith(DeclaredPayloadTypesOf(file, watched));
+                foreach (var declared in DeclaredPayloadTypesOf(file, watched))
+                {
+                    var stem = Path.GetFileNameWithoutExtension(file);
+                    var trigger = string.Equals(stem, declared, StringComparison.OrdinalIgnoreCase) ? "file-name" : "non-partial-type";
+                    suppressed.TryAdd(declared, (file, trigger));
+                }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return new HashSet<string>(StringComparer.Ordinal);
+            return new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal);
         }
 
         return suppressed;

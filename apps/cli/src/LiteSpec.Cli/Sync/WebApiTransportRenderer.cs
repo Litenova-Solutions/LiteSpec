@@ -206,7 +206,6 @@ static class WebApiTransportRenderer
             var boundInputs = HttpBoundInputs(record, routeBindings);
             var requestFields = ApplyOnDiskIdTypes(FieldsOf(boundInputs, requestTypeName, defaultRequired: false), messageShape);
             var bodyless = MethodOf(record, kind) is "GET" or "DELETE";
-            string? preservedDtoReason = null;
 
             if (bodyless)
             {
@@ -214,17 +213,20 @@ static class WebApiTransportRenderer
                 var routeHandFile = Path.Combine(requestsFolder, stem + "Route.cs");
                 var routeGeneratedPath = Path.Combine(requestsFolder, stem + "Route.generated.cs");
 
-                if (routeFields.Count > 0 && IsHandWrittenDtoPreserved(model, scanCache, routeHandFile, stem + "Route", routeFields))
+                var routeDisposition = routeFields.Count > 0
+                    ? HandDtoDispositionOf(model, scanCache, routeHandFile, stem + "Route", routeFields)
+                    : HandDtoDisposition.Generate;
+
+                if (routeDisposition == HandDtoDisposition.ShapeRefused)
                 {
-                    preservedDtoReason ??= $"Hand-written '{stem}Route' preserves its custom route wire shape.";
                     RecordShapeRefused(model, target.Kind, module, record.Id, routeGeneratedPath, routeHandFile, $"Hand-written '{stem}Route' preserves its custom route wire shape.");
                 }
-                else if (routeFields.Count > 0 && (bypassSuppression || !File.Exists(routeHandFile)))
+                else if (routeFields.Count > 0 && (bypassSuppression || routeDisposition == HandDtoDisposition.Generate))
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         routeGeneratedPath,
                         RenderRouteDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment, model, messageShape, typedIdTarget: target)));
-                    AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route", target.Kind, module, typedIdSegment, bypassSuppression, model, target);
+                    AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route", target.Kind, module, typedIdSegment, bypassSuppression, model, target, scanCache);
                 }
                 else if (routeFields.Count > 0)
                 {
@@ -235,17 +237,20 @@ static class WebApiTransportRenderer
                 var queryHandFile = Path.Combine(requestsFolder, stem + "QueryString.cs");
                 var queryGeneratedPath = Path.Combine(requestsFolder, stem + "QueryString.generated.cs");
 
-                if (queryFields.Count > 0 && IsHandWrittenDtoPreserved(model, scanCache, queryHandFile, stem + "QueryString", queryFields))
+                var queryDisposition = queryFields.Count > 0
+                    ? HandDtoDispositionOf(model, scanCache, queryHandFile, stem + "QueryString", queryFields)
+                    : HandDtoDisposition.Generate;
+
+                if (queryDisposition == HandDtoDisposition.ShapeRefused)
                 {
-                    preservedDtoReason ??= $"Hand-written '{stem}QueryString' preserves its custom query-string wire shape.";
                     RecordShapeRefused(model, target.Kind, module, record.Id, queryGeneratedPath, queryHandFile, $"Hand-written '{stem}QueryString' preserves its custom query-string wire shape.");
                 }
-                else if (queryFields.Count > 0 && (bypassSuppression || !File.Exists(queryHandFile)))
+                else if (queryFields.Count > 0 && (bypassSuppression || queryDisposition == HandDtoDisposition.Generate))
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         queryGeneratedPath,
                         RenderQueryStringDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment, model, messageShape: messageShape, typedIdTarget: target)));
-                    AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string", target.Kind, module, typedIdSegment, bypassSuppression, model, target);
+                    AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string", target.Kind, module, typedIdSegment, bypassSuppression, model, target, scanCache);
                 }
                 else if (queryFields.Count > 0)
                 {
@@ -257,17 +262,20 @@ static class WebApiTransportRenderer
                 var requestHandFile = Path.Combine(requestsFolder, requestTypeName + ".cs");
                 var requestGeneratedPath = Path.Combine(requestsFolder, requestTypeName + ".generated.cs");
 
-                if (requestFields.Count > 0 && IsHandWrittenDtoPreserved(model, scanCache, requestHandFile, requestTypeName, requestFields))
+                var requestDisposition = requestFields.Count > 0
+                    ? HandDtoDispositionOf(model, scanCache, requestHandFile, requestTypeName, requestFields)
+                    : HandDtoDisposition.Generate;
+
+                if (requestDisposition == HandDtoDisposition.ShapeRefused)
                 {
-                    preservedDtoReason ??= $"Hand-written '{requestTypeName}' preserves its custom request wire shape.";
                     RecordShapeRefused(model, target.Kind, module, record.Id, requestGeneratedPath, requestHandFile, $"Hand-written '{requestTypeName}' preserves its custom request wire shape.");
                 }
-                else if (requestFields.Count > 0 && (bypassSuppression || !File.Exists(requestHandFile)))
+                else if (requestFields.Count > 0 && (bypassSuppression || requestDisposition == HandDtoDisposition.Generate))
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         requestGeneratedPath,
                         RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment, model, messageShape: messageShape, typedIdTarget: target)));
-                    AddPartFiles(record, requestFields, requestTypeName, requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request", target.Kind, module, typedIdSegment, bypassSuppression, model, target);
+                    AddPartFiles(record, requestFields, requestTypeName, requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request", target.Kind, module, typedIdSegment, bypassSuppression, model, target, scanCache);
                 }
                 else if (requestFields.Count > 0)
                 {
@@ -280,17 +288,20 @@ static class WebApiTransportRenderer
             var responseHandFile = Path.Combine(responsesFolder, responseTypeName + ".cs");
             var responseGeneratedPath = Path.Combine(responsesFolder, responseTypeName + ".generated.cs");
 
-            if (!fileDownload && responseFields.Count > 0 && IsHandWrittenDtoPreserved(model, scanCache, responseHandFile, responseTypeName, responseFields))
+            var responseDisposition = !fileDownload && responseFields.Count > 0
+                ? HandDtoDispositionOf(model, scanCache, responseHandFile, responseTypeName, responseFields)
+                : HandDtoDisposition.Generate;
+
+            if (responseDisposition == HandDtoDisposition.ShapeRefused)
             {
-                preservedDtoReason ??= $"Hand-written '{responseTypeName}' preserves its custom response wire shape.";
                 RecordShapeRefused(model, target.Kind, module, record.Id, responseGeneratedPath, responseHandFile, $"Hand-written '{responseTypeName}' preserves its custom response wire shape.");
             }
-            else if (!fileDownload && responseFields.Count > 0 && (bypassSuppression || !File.Exists(responseHandFile)))
+            else if (!fileDownload && responseFields.Count > 0 && (bypassSuppression || responseDisposition == HandDtoDisposition.Generate))
             {
                 files.Add(new SyncPlan.SyncedFile(
                     responseGeneratedPath,
                     RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace, typedIdSegment, model, typedIdTarget: target)));
-                AddPartFiles(record, responseFields, responseTypeName, responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response", target.Kind, module, typedIdSegment, bypassSuppression, model, target);
+                AddPartFiles(record, responseFields, responseTypeName, responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response", target.Kind, module, typedIdSegment, bypassSuppression, model, target, scanCache);
             }
             else if (!fileDownload && responseFields.Count > 0)
             {
@@ -301,7 +312,7 @@ static class WebApiTransportRenderer
             var contractHandFile = Path.Combine(webFolder, stem + "EndpointContract.cs");
             var contractGeneratedPath = Path.Combine(webFolder, stem + "EndpointContract.generated.cs");
 
-            if (bypassSuppression || !File.Exists(contractHandFile))
+            if (bypassSuppression || !DeclaresType(model, scanCache, contractHandFile, stem + "EndpointContract"))
             {
                 files.Add(new SyncPlan.SyncedFile(
                     contractGeneratedPath,
@@ -317,7 +328,7 @@ static class WebApiTransportRenderer
                 var permissionsHandFile = Path.Combine(webFolder, stem + "Permissions.cs");
                 var permissionsGeneratedPath = Path.Combine(webFolder, stem + "Permissions.generated.cs");
 
-                if (bypassSuppression || !File.Exists(permissionsHandFile))
+                if (bypassSuppression || !DeclaresType(model, scanCache, permissionsHandFile, stem + "Permissions"))
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         permissionsGeneratedPath,
@@ -334,7 +345,7 @@ static class WebApiTransportRenderer
                 var refusalCodesHandFile = Path.Combine(webFolder, stem + "RefusalCodes.cs");
                 var refusalCodesGeneratedPath = Path.Combine(webFolder, stem + "RefusalCodes.generated.cs");
 
-                if (bypassSuppression || !File.Exists(refusalCodesHandFile))
+                if (bypassSuppression || !DeclaresType(model, scanCache, refusalCodesHandFile, stem + "RefusalCodes"))
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         refusalCodesGeneratedPath,
@@ -348,8 +359,7 @@ static class WebApiTransportRenderer
 
             var suppressingEndpoint = FindSuppressingEndpoint(model, scanCache, webApiRoot, stem, record.Id);
             var endpointPath = Path.Combine(webFolder, stem + "Endpoint.generated.cs");
-            var shapeRefusalReason = EndpointShapeRefusalReason(model, record, suppressingEndpoint, scanCache)
-                ?? (suppressingEndpoint is not null ? preservedDtoReason : null);
+            var shapeRefusalReason = EndpointShapeRefusalReason(model, record, suppressingEndpoint, scanCache);
 
             if (shapeRefusalReason is not null)
             {
@@ -432,7 +442,7 @@ static class WebApiTransportRenderer
                 var handFile = Path.Combine(refusalsFolder, typeName + ".cs");
                 emittedPaths.Add(generatedPath);
 
-                if (!bypassSuppression && File.Exists(handFile))
+                if (!bypassSuppression && DeclaresType(model, scanCache, handFile, typeName))
                 {
                     RecordSuppressed(model, target.Kind, module, $"module/{module}", generatedPath, handFile, "file-name");
                     continue;
@@ -543,7 +553,7 @@ static class WebApiTransportRenderer
             }
         }
 
-        if (suppressingEndpoint is not { Length: > 0 } || !File.Exists(suppressingEndpoint))
+        if (suppressingEndpoint is not { Length: > 0 } || !File.Exists(suppressingEndpoint) || SyncPlan.IsDeletedPath(suppressingEndpoint))
         {
             return null;
         }
@@ -750,7 +760,8 @@ static class WebApiTransportRenderer
         {
             foreach (var file in Directory.EnumerateFiles(webApiRoot, "*.cs", SearchOption.AllDirectories))
             {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
                 {
                     continue;
                 }
@@ -2385,13 +2396,14 @@ static class WebApiTransportRenderer
     /// <param name="bypassSuppression">Whether to emit parts even when a hand-written part file exists.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted identifiers.</param>
     /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
-    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet, string kind, string module, string typedIdSegment = "Domain", bool bypassSuppression = false, ProjectModel? model = null, SyncTarget? typedIdTarget = null)
+    /// <param name="scanCache">Optional per-operation scan cache.</param>
+    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet, string kind, string module, string typedIdSegment = "Domain", bool bypassSuppression = false, ProjectModel? model = null, SyncTarget? typedIdTarget = null, TransportScanCache? scanCache = null)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
             var handFile = Path.Combine(folder, part.TypeName + ".cs");
 
-            if (!bypassSuppression && File.Exists(handFile))
+            if (!bypassSuppression && DeclaresType(model, scanCache, handFile, part.TypeName))
             {
                 if (model is not null)
                 {
@@ -3080,43 +3092,57 @@ static class WebApiTransportRenderer
         return -1;
     }
 
-    /// <summary>Whether an existing hand-written request/query/route/response DTO must be preserved via <c>shape-refused</c> rather than flagged as <c>sync-suppressed</c>.</summary>
+    /// <summary>How sync treats one hand-written transport DTO standing at its generated target path.</summary>
+    private enum HandDtoDisposition
+    {
+        /// <summary>Generate the DTO: no hand-written file on disk declares the type.</summary>
+        Generate,
+
+        /// <summary>The hand-written DTO is a plain suppressor: it declares the generated shape, so generation is suppressed and audited as suppressed.</summary>
+        Suppressed,
+
+        /// <summary>The hand-written DTO keeps a custom shape generation cannot reproduce, so generation is refused under the shape gate.</summary>
+        ShapeRefused,
+    }
+
+    /// <summary>The disposition of one hand-written request, query-string, route, or response DTO file: generation when no file on disk declares the type, suppression when the declaring class carries exactly the generated members and types, and shape refusal when the declaration uses a specialized transport shape or diverges from the generated form or members.</summary>
     /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
     /// <param name="cache">The per-operation scan cache.</param>
     /// <param name="handFile">The non-generated DTO file path on disk.</param>
     /// <param name="typeName">The expected DTO simple type name.</param>
     /// <param name="expectedFields">The fields the generator would emit.</param>
-    /// <returns>True when the file is non-partial or its declared members diverge from <paramref name="expectedFields" />.</returns>
-    private static bool IsHandWrittenDtoPreserved(ProjectModel? model, TransportScanCache cache, string handFile, string typeName, List<TransportField> expectedFields)
+    /// <returns>The disposition of the hand-written file.</returns>
+    private static HandDtoDisposition HandDtoDispositionOf(ProjectModel? model, TransportScanCache cache, string handFile, string typeName, List<TransportField> expectedFields)
     {
         if (!File.Exists(handFile) || SyncPlan.IsDeletedPath(handFile))
         {
-            return false;
+            return HandDtoDisposition.Generate;
         }
 
         var root = FileRootOf(model, cache, handFile);
 
         if (root is null)
         {
-            return true;
+            return HandDtoDisposition.Suppressed;
         }
 
-        var declaration = root
-            .DescendantNodes()
-            .OfType<TypeDeclarationSyntax>()
-            .FirstOrDefault(candidate => candidate.Parent is not TypeDeclarationSyntax
-                && string.Equals(candidate.Identifier.ValueText, typeName, StringComparison.Ordinal));
+        var declaration = TopLevelDeclarationOf(root, typeName);
 
-        if (declaration is null || !declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+        if (declaration is null)
         {
-            return true;
+            return HandDtoDisposition.Generate;
+        }
+
+        if (HasSpecializedTransportShape(declaration) || declaration is not ClassDeclarationSyntax)
+        {
+            return HandDtoDisposition.ShapeRefused;
         }
 
         var actual = MessageProperties.Of(declaration);
 
         if (actual.Count != expectedFields.Count)
         {
-            return true;
+            return HandDtoDisposition.ShapeRefused;
         }
 
         var taken = new HashSet<string>(StringComparer.Ordinal);
@@ -3125,13 +3151,108 @@ static class WebApiTransportRenderer
         {
             var expectedProp = ParamNameOf(expectedFields[index], taken);
 
-            if (!string.Equals(actual[index].Name, expectedProp, StringComparison.Ordinal))
+            if (!string.Equals(actual[index].Name, expectedProp, StringComparison.Ordinal)
+                || !string.Equals(NormalizeDeclaredType(actual[index].Type), NormalizeDeclaredType(expectedFields[index].CSharpType), StringComparison.Ordinal))
+            {
+                return HandDtoDisposition.ShapeRefused;
+            }
+        }
+
+        return HandDtoDisposition.Suppressed;
+    }
+
+    /// <summary>Whether a hand-written file standing at a generated target path declares the expected top-level type, honoring deleted paths: a missing file, a deleted file, and a file declaring no such type never suppress generation.</summary>
+    /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
+    /// <param name="cache">The per-operation scan cache, or null to parse the file directly.</param>
+    /// <param name="handFile">The non-generated file path on disk.</param>
+    /// <param name="typeName">The expected simple type name.</param>
+    /// <returns>True when the file exists, is not deleted, and declares the type; a file that exists but cannot be read still suppresses.</returns>
+    private static bool DeclaresType(ProjectModel? model, TransportScanCache? cache, string handFile, string typeName)
+    {
+        if (!File.Exists(handFile) || SyncPlan.IsDeletedPath(handFile))
+        {
+            return false;
+        }
+
+        SyntaxNode? root;
+
+        if (cache is not null)
+        {
+            root = FileRootOf(model, cache, handFile);
+        }
+        else
+        {
+            try
+            {
+                root = CSharpSyntaxTree.ParseText(File.ReadAllText(handFile), path: handFile).GetRoot();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                root = null;
+            }
+        }
+
+        if (root is null)
+        {
+            return true;
+        }
+
+        return TopLevelDeclarationOf(root, typeName) is not null;
+    }
+
+    /// <summary>The top-level type declaration of one simple name in a parsed file root, or null when the file declares no such type.</summary>
+    /// <param name="root">The parsed file root.</param>
+    /// <param name="typeName">The simple type name.</param>
+    /// <returns>The declaration, or null.</returns>
+    private static TypeDeclarationSyntax? TopLevelDeclarationOf(SyntaxNode root, string typeName) =>
+        root.DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .FirstOrDefault(candidate => candidate.Parent is not TypeDeclarationSyntax
+                && string.Equals(candidate.Identifier.ValueText, typeName, StringComparison.Ordinal));
+
+    /// <summary>Whether one DTO declaration uses a specialized transport shape generation cannot emit: a form binding, or an HTTP context, request, response, or uploaded-file type on a parameter or property.</summary>
+    /// <param name="declaration">The DTO declaration to inspect.</param>
+    /// <returns>True when the declaration carries a specialized transport shape.</returns>
+    private static bool HasSpecializedTransportShape(TypeDeclarationSyntax declaration)
+    {
+        foreach (var parameter in declaration.DescendantNodes().OfType<ParameterSyntax>())
+        {
+            if (parameter.AttributeLists.SelectMany(list => list.Attributes)
+                    .Any(attribute => SimpleSyntaxName(attribute.Name) is "FromForm" or "FromFormAttribute")
+                || (parameter.Type is not null && SimpleSyntaxName(parameter.Type) is "HttpContext" or "HttpRequest" or "HttpResponse" or "IFormFile" or "IFormFileCollection"))
+            {
+                return true;
+            }
+        }
+
+        foreach (var property in declaration.DescendantNodes().OfType<PropertyDeclarationSyntax>())
+        {
+            if (property.AttributeLists.SelectMany(list => list.Attributes)
+                    .Any(attribute => SimpleSyntaxName(attribute.Name) is "FromForm" or "FromFormAttribute")
+                || SimpleSyntaxName(property.Type) is "HttpContext" or "HttpRequest" or "HttpResponse" or "IFormFile" or "IFormFileCollection")
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>The declared type text normalized for comparison with the generated type: default clauses, whitespace, and global qualification removed.</summary>
+    /// <param name="type">The declared or generated type text.</param>
+    /// <returns>The normalized type text.</returns>
+    private static string NormalizeDeclaredType(string type)
+    {
+        var text = WithoutDefaultClause(type);
+        var at = text.IndexOf(" = ", StringComparison.Ordinal);
+
+        if (at >= 0)
+        {
+            text = text[..at];
+        }
+
+        return string.Concat(text.Where(character => !char.IsWhiteSpace(character)))
+            .Replace("global::", "", StringComparison.Ordinal);
     }
 
     /// <summary>Whether the use case loads an aggregate by an identity input: a caller identity first, else any identity.</summary>

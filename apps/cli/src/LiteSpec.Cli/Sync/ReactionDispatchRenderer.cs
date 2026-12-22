@@ -512,7 +512,7 @@ static class ReactionDispatchRenderer
             "Notifications",
             stem);
 
-        if (NotificationsRenderer.HasNonPartialType(folder, dispatcherName)
+        if (NotificationsRenderer.SuppressorOf(folder, dispatcherName, ["SendAsync"]) is not null
             || File.Exists(Path.Combine(folder, dispatcherName + ".generated.cs")))
         {
             return true;
@@ -555,7 +555,7 @@ static class ReactionDispatchRenderer
         }
 
         if (notificationRecord is null
-            || NotificationsRenderer.HasNonPartialType(folder, notificationTypeName)
+            || NotificationsRenderer.SuppressorOf(folder, notificationTypeName, []) is not null
             || !NotificationsRenderer.MessengerPresent(model, "IMessenger"))
         {
             return false;
@@ -2280,7 +2280,7 @@ static class ReactionDispatchRenderer
 
             foreach (var candidateId in suppressed.Keys)
             {
-                if (error.Contains(candidateId, StringComparison.Ordinal))
+                if (MentionsRecordId(error, candidateId))
                 {
                     matchedId = candidateId;
                     break;
@@ -2431,6 +2431,44 @@ static class ReactionDispatchRenderer
 
         return ids;
     }
+
+    /// <summary>Whether one sync error text mentions one record identifier as a whole token, so a longer identifier sharing its prefix never matches it.</summary>
+    /// <param name="error">The sync error text to search.</param>
+    /// <param name="recordId">The record identifier to find.</param>
+    /// <returns>True when the identifier stands in the text bounded by non-identifier characters.</returns>
+    private static bool MentionsRecordId(string error, string recordId)
+    {
+        var index = 0;
+
+        while (index <= error.Length - recordId.Length)
+        {
+            var found = error.IndexOf(recordId, index, StringComparison.Ordinal);
+
+            if (found < 0)
+            {
+                return false;
+            }
+
+            var beforeOk = found == 0 || !IsRecordIdChar(error[found - 1]);
+            var afterIndex = found + recordId.Length;
+            var afterOk = afterIndex >= error.Length || !IsRecordIdChar(error[afterIndex]);
+
+            if (beforeOk && afterOk)
+            {
+                return true;
+            }
+
+            index = found + 1;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether one character can continue a record identifier token.</summary>
+    /// <param name="value">The character to judge.</param>
+    /// <returns>True when the character is a letter, digit, slash, dot, dash, or underscore.</returns>
+    private static bool IsRecordIdChar(char value) =>
+        char.IsLetterOrDigit(value) || value is '/' or '.' or '-' or '_';
 
     /// <summary>Records one shape-refused audit entry for a reaction-dispatch file that cannot be safely generated or adopted.</summary>
     /// <param name="model">The built project model holding the consumer root.</param>
@@ -2918,6 +2956,7 @@ static class ReactionDispatchRenderer
 
             return root.DescendantNodes()
                 .OfType<TypeDeclarationSyntax>()
+                .Where(candidate => candidate.Parent is not TypeDeclarationSyntax)
                 .Any(candidate => string.Equals(candidate.Identifier.ValueText, className, StringComparison.Ordinal));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

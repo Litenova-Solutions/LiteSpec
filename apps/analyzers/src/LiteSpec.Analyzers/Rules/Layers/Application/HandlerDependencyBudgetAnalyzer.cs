@@ -20,8 +20,11 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
     /// <summary>The default maximum constructor dependencies a handler injects.</summary>
     private const int DefaultMaximum = 6;
 
-    /// <summary>The aggregates one atomic use case writes at most; each further aggregate raises a command budget by one.</summary>
+    /// <summary>The aggregates one atomic use case writes at most before its handlers gain extra dependencies.</summary>
     private const int AtomicWriteCap = 4;
+
+    /// <summary>The most extra dependencies an atomic command handler gains for its further writes.</summary>
+    private const int MaxAtomicExtra = 2;
 
     /// <summary>The options key carrying the configured maximum dependency count.</summary>
     private const string OptionsKey = "litespec.LS2043.max_dependencies";
@@ -62,7 +65,7 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
         }
 
         var type = (INamedTypeSymbol)context.Symbol;
-        if (!IsCommandOrQueryHandler(type))
+        if (!IsBudgetedHandler(type))
         {
             return;
         }
@@ -141,10 +144,10 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
         return DefaultMaximum;
     }
 
-    /// <summary>Returns the extra budget a command handler gains for the aggregates its use case writes beyond the atomic cap.</summary>
+    /// <summary>Returns the extra budget a command handler gains for the aggregates its use case writes beyond the atomic cap, capped at two.</summary>
     /// <param name="handler">The command or query handler type whose marks name its use case.</param>
     /// <param name="records">The consumer's records, or null when no project file is in reach.</param>
-    /// <returns>The aggregates the named use case writes beyond four, or 0 for a query handler, with no records, no mark, or four or fewer writes.</returns>
+    /// <returns>The aggregates the named use case writes beyond four up to two, or 0 for a query handler, with no records, no mark, or four or fewer writes.</returns>
     private static int WriteAllowance(INamedTypeSymbol handler, CompilationRecords? records)
     {
         if (records is null || !IsCommandHandler(handler))
@@ -176,7 +179,7 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
                     var extra = page.Ids(RecordFields.Writes).Count - AtomicWriteCap;
                     if (extra > allowance)
                     {
-                        allowance = extra;
+                        allowance = Math.Min(extra, MaxAtomicExtra);
                     }
                 }
             }
@@ -195,18 +198,17 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
             return 1;
         }
 
-        var leafCount = BagLeafCount(named, depth: 0, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
+        var leafCount = BagLeafCount(named, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
         return leafCount >= 2 ? leafCount : 1;
     }
 
     /// <summary>Returns the number of store leaves a dependency bag holds, or zero when the type is no bag.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <param name="depth">The current unwrapping depth.</param>
-    /// <param name="visited">The types already visited on this walk.</param>
-    /// <returns>The store leaf count, counting a nested bag by its own leaves within three steps.</returns>
-    private static int BagLeafCount(INamedTypeSymbol type, int depth, HashSet<INamedTypeSymbol> visited)
+    /// <param name="visited">The types already visited on this walk, which bounds the walk against cycles.</param>
+    /// <returns>The store leaf count, counting a nested bag by its own leaves.</returns>
+    private static int BagLeafCount(INamedTypeSymbol type, HashSet<INamedTypeSymbol> visited)
     {
-        if (depth > 3 || !visited.Add(type.OriginalDefinition))
+        if (!visited.Add(type.OriginalDefinition))
         {
             return 0;
         }
@@ -226,7 +228,7 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
             }
             else if (member is INamedTypeSymbol nested)
             {
-                var nestedLeaves = BagLeafCount(nested, depth + 1, visited);
+                var nestedLeaves = BagLeafCount(nested, visited);
                 if (nestedLeaves >= 2)
                 {
                     leaves += nestedLeaves;
@@ -313,10 +315,10 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
             || named.Name.Equals("IMessageContext", StringComparison.Ordinal)
             || named.Name.Equals("IAuditScope", StringComparison.Ordinal));
 
-    /// <summary>Returns true when the type is command or query handler; otherwise false.</summary>
+    /// <summary>Returns true when the type is a command handler, query handler, event reaction, or job; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is command or query handler; otherwise false.</returns>
-    private static bool IsCommandOrQueryHandler(INamedTypeSymbol type)
+    /// <returns>True when the name ends in CommandHandler, QueryHandler, or Job, or the type implements ICommandHandler, IQueryHandler, or IEventHandler.</returns>
+    private static bool IsBudgetedHandler(INamedTypeSymbol type)
     {
         if (type.TypeKind != TypeKind.Class)
         {
@@ -324,14 +326,15 @@ public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
         }
 
         if (type.Name.EndsWith("CommandHandler", StringComparison.Ordinal)
-            || type.Name.EndsWith("QueryHandler", StringComparison.Ordinal))
+            || type.Name.EndsWith("QueryHandler", StringComparison.Ordinal)
+            || type.Name.EndsWith("Job", StringComparison.Ordinal))
         {
             return true;
         }
 
         foreach (var contract in type.AllInterfaces)
         {
-            if (contract.Name is "ICommandHandler" or "IQueryHandler")
+            if (contract.Name is "ICommandHandler" or "IQueryHandler" or "IEventHandler")
             {
                 return true;
             }

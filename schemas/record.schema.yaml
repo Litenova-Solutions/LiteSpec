@@ -2653,6 +2653,11 @@ $defs:
         x-read-back-as: guards
       after:
         $ref: '#/$defs/isoDuration'
+      refusal:
+        description: The explicit refusal code thrown when a state transition guard fails.
+        $ref: '#/$defs/refusalId'
+        x-reads-as: refuses with
+        x-read-back-as: is thrown by
     allOf:
     - if:
         required:
@@ -4958,6 +4963,9 @@ $defs:
         enum:
         - not-found
         - noop
+      customHandler:
+        description: Whether a hand-written handler owns this non-declarative use case in the sanctioned custom handler slot.
+        type: boolean
       paging:
         $ref: '#/$defs/pagingValue'
       writes:
@@ -5659,6 +5667,12 @@ $defs:
         x-read-back-as: removes rows of
       freshness:
         $ref: '#/$defs/freshnessValue'
+      projection:
+        description: 'Whether this read model registers as a summary projection document.'
+        type: string
+        enum:
+        - standard
+        - summary
       indexes:
         description: The indexes the store keeps on the read model, each with its fields and, for a unique index, the refusal a repeated write answers.
         type: array

@@ -75,7 +75,7 @@ public sealed class FactoryEnforcementMetaTests
             "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic static class RefusalProblems\n{\n    public static void ContributeRefusalProblems()\n    {\n    }\n}\n");
         ReplaceInFile(
             temp.Path,
-            LendingModulePath,
+            "apps/api/src/Modules/Library.Lending/Application/Startup/LendingRefusalWiring.generated.cs",
             "        catalog.Replace(LendingRefusalCodes.CopyNotAvailable, 409, \"The copy is on loan or on hold for another reader.\", \"lending\");\n",
             string.Empty);
 

@@ -246,7 +246,7 @@ internal static partial class ClosedFolderChecks
         CheckModuleRootFiles(config, module, moduleName, findings);
     }
 
-    /// <summary>Reports every file directly in one extension folder that matches no declared file glob of a covering <c>structure.extensions</c> entry: the extension admits its folder and its declared files, nothing beside them.</summary>
+    /// <summary>Reports an extension folder whose covering <c>structure.extensions</c> entries declare no files, and every file directly in the extension folder or one concept subfolder under it that matches no declared file glob of a covering entry: the extension admits its folder and its declared files, nothing beside them.</summary>
     /// <param name="config">The project configuration holding the declared structure extensions.</param>
     /// <param name="folder">The absolute extension folder.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -255,12 +255,36 @@ internal static partial class ClosedFolderChecks
         var relative = PathText.Relative(config.Root, folder);
         var covering = config.StructureExtensions.Where(extension => extension.CoversFolder(relative)).ToList();
 
-        if (covering.Count == 0 || covering.All(extension => extension.Files.Count == 0))
+        if (covering.Count == 0)
         {
             return;
         }
 
+        if (covering.All(extension => extension.Files.Count == 0))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{relative}/' is covered by a structure extension that declares no files; declare the files it holds under 'structure.extensions'.", folder, 1, null));
+            return;
+        }
+
         var globs = string.Join(", ", covering.SelectMany(extension => extension.Files).Distinct(StringComparer.OrdinalIgnoreCase).Select(glob => "'" + glob + "'"));
+
+        CheckStructureExtensionFolderFiles(config, folder, covering, globs, findings);
+
+        foreach (var child in ChildFolders(folder, findings))
+        {
+            CheckStructureExtensionFolderFiles(config, child, covering, globs, findings);
+        }
+    }
+
+    /// <summary>Reports every file directly in one extension folder or concept subfolder that matches no declared file glob of a covering <c>structure.extensions</c> entry.</summary>
+    /// <param name="config">The project configuration holding the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute extension folder or concept subfolder under it.</param>
+    /// <param name="covering">The declared structure extensions covering the extension folder.</param>
+    /// <param name="globs">The declared file globs joined for the finding message.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckStructureExtensionFolderFiles(ConsumerConfig config, string folder, IReadOnlyList<StructureExtensionConfig> covering, string globs, List<Finding> findings)
+    {
+        var relative = PathText.Relative(config.Root, folder);
 
         foreach (var file in ChildFiles(folder, findings))
         {

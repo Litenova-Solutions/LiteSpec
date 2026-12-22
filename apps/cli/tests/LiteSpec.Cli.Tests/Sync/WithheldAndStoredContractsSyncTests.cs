@@ -699,16 +699,18 @@ public sealed class WithheldAndStoredContractsSyncTests
                 && !file.AbsolutePath.Contains("Library.Lending", StringComparison.Ordinal));
     }
 
-    /// <summary>Sync emits the entry file and the catalog file at the convention-derived folder when the repository holds no project file under the api folder.</summary>
+    /// <summary>Sync emits the entry file and the catalog file into the Platform project persistence folder when the repository holds no project file under the api folder, never into an orphan product folder under Modules.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanEmitsStoredContractCatalogWhenNoApiProjectExists()
+    public void SyncPlanEmitsStoredContractCatalogIntoPlatformPersistenceWhenNoApiProjectExists()
     {
         using var temp = ModelFixture.Prepare("small");
         foreach (var csproj in Directory.GetFiles(Path.Combine(temp.Path, "apps", "api"), "*.csproj", SearchOption.AllDirectories))
         {
             File.Delete(csproj);
         }
+
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform"));
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             AggregateRecord("aggregate/lending.copy", "lending", """{"states": [{"name": "OnShelf", "meaning": "The copy stands on the shelf."}]}"""),
@@ -726,11 +728,16 @@ public sealed class WithheldAndStoredContractsSyncTests
             file => file.AbsolutePath.EndsWith("StoredContractEntry.generated.cs", StringComparison.Ordinal));
 
         Assert.EndsWith(
-            Path.Combine("apps", "api", "src", "Modules", "Library", "StoredContractCatalog.generated.cs"),
+            Path.Combine("apps", "api", "src", "Library.Platform", "Persistence", "StoredContractCatalog.generated.cs"),
             catalog.AbsolutePath);
         Assert.EndsWith(
-            Path.Combine("apps", "api", "src", "Modules", "Library", "StoredContractEntry.generated.cs"),
+            Path.Combine("apps", "api", "src", "Library.Platform", "Persistence", "StoredContractEntry.generated.cs"),
             entry.AbsolutePath);
+        Assert.DoesNotContain(
+            Path.Combine("apps", "api", "src", "Modules", "Library"),
+            catalog.AbsolutePath);
+        Assert.Contains("namespace Library.Platform.Persistence;", entry.Content);
+        Assert.Contains("namespace Library.Platform.Persistence;", catalog.Content);
         Assert.Contains("public sealed class StoredContractEntry\n{", entry.Content);
         Assert.Contains(".Domain.Copies.Copy)", catalog.Content);
         Assert.Contains(".Domain.Loans.Loan)", catalog.Content);

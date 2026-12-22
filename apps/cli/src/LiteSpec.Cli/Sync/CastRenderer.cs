@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 
@@ -61,40 +62,59 @@ static class CastRenderer
     /// <param name="model">The built project model holding the cast entries.</param>
     /// <param name="namespace">The target C# namespace.</param>
     /// <param name="folder">The folder the files render beside each other in.</param>
+    /// <param name="target">The validated cast sync target, when the caller holds one.</param>
     /// <returns>The generated files in render order.</returns>
-    public static List<SyncPlan.SyncedFile> CollectDotnet(Record cast, ProjectModel model, string @namespace, string folder)
+    public static List<SyncPlan.SyncedFile> CollectDotnet(Record cast, ProjectModel model, string @namespace, string folder, SyncTarget? target = null)
     {
         var parties = EntriesOf(model, RecordTypes.Party);
         var people = EntriesOf(model, RecordTypes.Person);
         var occasions = EntriesOf(model, RecordTypes.Occasion);
         var figures = EntriesOf(model, RecordTypes.Figure);
+        var kind = target?.Kind ?? "cast";
 
         var files = new List<SyncPlan.SyncedFile>();
-        AddGeneratedFile(files, folder, "CastData", "CastData.generated.cs", RenderDotnet(cast, model, @namespace));
-        AddGeneratedFile(files, folder, "CastFact", "CastFact.generated.cs", RenderCastFactDotnet(@namespace));
-        AddGeneratedFile(files, folder, "CastParty", "CastParty.generated.cs", RenderCastPartyDotnet(@namespace));
-        AddGeneratedFile(files, folder, "CastPerson", "CastPerson.generated.cs", RenderCastPersonDotnet(@namespace));
-        AddGeneratedFile(files, folder, "CastOccasion", "CastOccasion.generated.cs", RenderCastOccasionDotnet(@namespace));
-        AddGeneratedFile(files, folder, "CastFigure", "CastFigure.generated.cs", RenderCastFigureDotnet(@namespace));
-        AddGeneratedFile(files, folder, "CastParties", "CastParties.generated.cs", RenderCastPartiesDotnet(parties, @namespace));
-        AddGeneratedFile(files, folder, "CastPeople", "CastPeople.generated.cs", RenderCastPeopleDotnet(people, @namespace));
-        AddGeneratedFile(files, folder, "CastOccasions", "CastOccasions.generated.cs", RenderCastOccasionsDotnet(occasions, @namespace));
-        AddGeneratedFile(files, folder, "CastFigures", "CastFigures.generated.cs", RenderCastFiguresDotnet(figures, @namespace));
+        AddGeneratedFile(files, folder, "CastData", "CastData.generated.cs", RenderDotnet(cast, model, @namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastFact", "CastFact.generated.cs", RenderCastFactDotnet(@namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastParty", "CastParty.generated.cs", RenderCastPartyDotnet(@namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastPerson", "CastPerson.generated.cs", RenderCastPersonDotnet(@namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastOccasion", "CastOccasion.generated.cs", RenderCastOccasionDotnet(@namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastFigure", "CastFigure.generated.cs", RenderCastFigureDotnet(@namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastParties", "CastParties.generated.cs", RenderCastPartiesDotnet(parties, @namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastPeople", "CastPeople.generated.cs", RenderCastPeopleDotnet(people, @namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastOccasions", "CastOccasions.generated.cs", RenderCastOccasionsDotnet(occasions, @namespace), model, cast, kind);
+        AddGeneratedFile(files, folder, "CastFigures", "CastFigures.generated.cs", RenderCastFiguresDotnet(figures, @namespace), model, cast, kind);
         return files;
     }
 
-    /// <summary>Adds one generated cast file unless a hand-written top-level type of the same name stands in the folder.</summary>
+    /// <summary>Adds one generated cast file unless a hand-written non-partial top-level type of the same name stands in the folder; a suppressor records one suppressed audit entry unless suppression is bypassed.</summary>
     /// <param name="files">The generated file list.</param>
     /// <param name="folder">The target folder.</param>
     /// <param name="typeName">The single top-level type the file declares.</param>
     /// <param name="fileName">The generated file name.</param>
     /// <param name="content">The rendered file text.</param>
-    private static void AddGeneratedFile(List<SyncPlan.SyncedFile> files, string folder, string typeName, string fileName, string content)
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="cast">The cast record the files implement.</param>
+    /// <param name="kind">The sync target kind recorded on the audit entry.</param>
+    private static void AddGeneratedFile(List<SyncPlan.SyncedFile> files, string folder, string typeName, string fileName, string content, ProjectModel model, Record cast, string kind)
     {
-        if (!NotificationsRenderer.HasNonPartialType(folder, typeName))
+        var targetPath = Path.Combine(folder, fileName);
+
+        if (NotificationsRenderer.NonPartialNamesakePathOf(folder, typeName) is { } suppressor
+            && !SyncPlan.CurrentOptions.BypassSuppression)
         {
-            files.Add(new SyncPlan.SyncedFile(Path.Combine(folder, fileName), content));
+            SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                kind,
+                cast.Module ?? "",
+                cast.Id,
+                Path.GetRelativePath(model.Config.Root, targetPath).Replace('\\', '/'),
+                "suppressed",
+                Path.GetRelativePath(model.Config.Root, suppressor).Replace('\\', '/'),
+                "non-partial-type",
+                $"Hand-written {typeName} suppresses the generated cast file."));
+            return;
         }
+
+        files.Add(new SyncPlan.SyncedFile(targetPath, content));
     }
 
     /// <summary>The shared header lines of one generated cast file: the sync banner, the debug gate, the usings, and the namespace.</summary>

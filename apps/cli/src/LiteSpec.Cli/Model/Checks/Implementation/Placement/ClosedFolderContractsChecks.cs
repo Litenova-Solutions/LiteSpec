@@ -282,6 +282,11 @@ internal static partial class ClosedFolderChecks
 
             if (querySuffix is null && commandSuffix is null)
             {
+                if (fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in '{name}/', which holds only '{SingularOf(name)}Id.cs' typed identifier files beside its use case, 'Events/', 'Identifiers/' and 'States/' folders.", file, 1, null));
+                }
+
                 continue;
             }
 
@@ -610,6 +615,12 @@ internal static partial class ClosedFolderChecks
                 || QuerySuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a message outside 'Inputs/' or 'Outputs/'; it belongs in '{name}/Inputs/' or '{name}/Outputs/'.", file, 1, null));
+                continue;
+            }
+
+            if (fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only 'Inputs/' and 'Outputs/'.", file, 1, null));
                 continue;
             }
 

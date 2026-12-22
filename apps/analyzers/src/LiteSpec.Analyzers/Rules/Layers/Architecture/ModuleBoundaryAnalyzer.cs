@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -31,11 +32,6 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var map = CodeMap.For(context.Compilation, context.Options);
-        if (map.IsModuleProject)
-        {
-            return;
-        }
-
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
     }
@@ -76,16 +72,139 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
     /// <returns>The other module folder, or null when the type is reached through Contracts.</returns>
     private static string? OutsideContractsOf(INamedTypeSymbol type, string module, CodeMap map, Compilation compilation)
     {
-        if (CodeMap.SourceFileOf(type, compilation) is not string file || CodeMap.IsContracts(file))
+        if (CodeMap.SourceFileOf(type, compilation) is string file)
+        {
+            if (CodeMap.IsContracts(file))
+            {
+                return null;
+            }
+
+            if (map.ModuleOf(file) is string other)
+            {
+                return other.Equals(module, StringComparison.Ordinal) ? null : other;
+            }
+        }
+
+        // A type from a referenced module assembly, or from a module folder outside this
+        // compilation's module map, is another module's type unless it arrives through that
+        // module's Contracts assembly or namespace. In a one-project-per-module layout the
+        // current module comes from the folder holding the file under inspection.
+        return OutsideContractsModuleOf(type, module, compilation);
+    }
+
+    /// <summary>Returns the other module named by a type assembly or namespace outside its Contracts, or null when none does.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="module">The module folder holding the file under inspection.</param>
+    /// <param name="compilation">The compilation whose assembly names the current project.</param>
+    /// <returns>The other module name, or null when the type is no other module type outside Contracts.</returns>
+    private static string? OutsideContractsModuleOf(INamedTypeSymbol type, string module, Compilation compilation)
+    {
+        var currentKey = CodeMap.FolderName(module);
+        var currentPrefix = AssemblyPrefix(compilation.AssemblyName ?? string.Empty);
+        var otherAssembly = type.ContainingAssembly?.Name ?? string.Empty;
+
+        if (otherAssembly.Equals(compilation.AssemblyName ?? string.Empty, StringComparison.Ordinal))
+        {
+            return OtherModuleFromNamespace(type, currentKey, currentPrefix);
+        }
+
+        var (otherPrefix, otherKey, otherIsContracts) = SplitAssembly(otherAssembly);
+        if (otherIsContracts
+            || !otherPrefix.Equals(currentPrefix, StringComparison.Ordinal)
+            || otherKey.Length == 0
+            || otherKey.Equals(currentKey, StringComparison.Ordinal)
+            || otherKey.Equals("Platform", StringComparison.Ordinal)
+            || NamespaceHasContracts(type))
         {
             return null;
         }
 
-        if (map.ModuleOf(file) is string other && !other.Equals(module, StringComparison.Ordinal))
+        return otherKey;
+    }
+
+    /// <summary>Returns the other module a same-assembly type namespace names outside its Contracts, or null when none does.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="currentKey">The last segment of the current module folder.</param>
+    /// <param name="currentPrefix">The assembly name without its last segment.</param>
+    /// <returns>The other module namespace segment, or null when the namespace names no other module outside Contracts.</returns>
+    private static string? OtherModuleFromNamespace(INamedTypeSymbol type, string currentKey, string currentPrefix)
+    {
+        if (NamespaceHasContracts(type))
         {
-            return other;
+            return null;
         }
 
-        return null;
+        var segments = NamespaceSegments(type);
+        var prefixSegments = currentPrefix.Length == 0 ? 0 : currentPrefix.Split('.').Length;
+        if (segments.Count <= prefixSegments)
+        {
+            return null;
+        }
+
+        if (prefixSegments > 0
+            && !string.Join(".", segments.GetRange(0, prefixSegments)).Equals(currentPrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var otherKey = segments[prefixSegments];
+        if (otherKey.Equals(currentKey, StringComparison.Ordinal)
+            || otherKey.Equals("Platform", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return otherKey;
+    }
+
+    /// <summary>Returns true when any segment of the type namespace is Contracts; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the namespace subtree contains a Contracts segment.</returns>
+    private static bool NamespaceHasContracts(INamedTypeSymbol type)
+    {
+        for (INamespaceSymbol? current = type.ContainingNamespace; current is not null && !current.IsGlobalNamespace; current = current.ContainingNamespace)
+        {
+            if (current.Name.Equals("Contracts", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns the type namespace segments from the root namespace to the declaring namespace.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>The namespace segments in root-first order.</returns>
+    private static List<string> NamespaceSegments(INamedTypeSymbol type)
+    {
+        var segments = new List<string>();
+        for (INamespaceSymbol? current = type.ContainingNamespace; current is not null && !current.IsGlobalNamespace; current = current.ContainingNamespace)
+        {
+            segments.Add(current.Name);
+        }
+
+        segments.Reverse();
+        return segments;
+    }
+
+    /// <summary>Returns the assembly name without its last segment, with a trailing Contracts segment removed first.</summary>
+    /// <param name="assemblyName">The assembly name under inspection.</param>
+    /// <returns>The prefix segments joined with dots, or empty for a single-segment name.</returns>
+    private static string AssemblyPrefix(string assemblyName) => SplitAssembly(assemblyName).Prefix;
+
+    /// <summary>Splits an assembly name into its prefix, module segment, and Contracts marker.</summary>
+    /// <param name="assemblyName">The assembly name under inspection.</param>
+    /// <returns>The prefix without the module segment, the module segment, and whether a trailing Contracts segment was removed.</returns>
+    private static (string Prefix, string Key, bool IsContracts) SplitAssembly(string assemblyName)
+    {
+        const string suffix = ".Contracts";
+        var contracts = assemblyName.Length > suffix.Length
+            && assemblyName.EndsWith(suffix, StringComparison.Ordinal);
+        var trimmed = contracts ? assemblyName.Substring(0, assemblyName.Length - suffix.Length) : assemblyName;
+        var dot = trimmed.LastIndexOf('.');
+        return dot < 0
+            ? (string.Empty, trimmed, contracts)
+            : (trimmed.Substring(0, dot), trimmed.Substring(dot + 1), contracts);
     }
 }

@@ -29,9 +29,9 @@ internal static class AnalyzerSuppressionChecks
         @"^\s*litespec\.(?<rule>LS2043|LS2074|LS1028|LS2078)\.(?<key>[A-Za-z0-9_]+)\s*=\s*(?<value>[0-9]+)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    /// <summary>One MSBuild layer-claim property element in a project file.</summary>
+    /// <summary>One MSBuild layer-claim or analyzer-switch property element in a build file.</summary>
     private static readonly Regex MsBuildOverride = new(
-        @"<(?<property>LiteSpecImplementation|LiteSpecProof|LiteSpecLayer)\b[^>]*>(?<value>[^<]*)</(?<property2>LiteSpecImplementation|LiteSpecProof|LiteSpecLayer)\s*>",
+        @"<(?<property>LiteSpecImplementation|LiteSpecProof|LiteSpecLayer|RunAnalyzersDuringBuild|RunAnalyzers)\b[^>]*>(?<value>[^<]*)</(?<property2>LiteSpecImplementation|LiteSpecProof|LiteSpecLayer|RunAnalyzersDuringBuild|RunAnalyzers)\s*>",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>The finding code every lowering, budget raise, and MSBuild override in this check reports.</summary>
@@ -43,8 +43,10 @@ internal static class AnalyzerSuppressionChecks
     ///     .globalconfig, a NoWarn element, a #pragma warning disable or a
     ///     SuppressMessage, every raise of an LS2043, LS2074, LS1028, or LS2078
     ///     budget in an .editorconfig or .globalconfig, and every MSBuild
-    ///     LiteSpecImplementation, LiteSpecProof, or LiteSpecLayer override in a
-    ///     project file, while no live waiver names the exact lowered rule or
+    ///     LiteSpecImplementation, LiteSpecProof, or LiteSpecLayer override and
+    ///     every RunAnalyzers or RunAnalyzersDuringBuild set to false in a
+    ///     Directory.Build.props, Directory.Build.targets, Directory.Packages.props
+    ///     or project file, while no live waiver names the exact lowered rule or
     ///     property on the exact file the lowering states. A waiver names the
     ///     rule in its single <c>waives</c> item and the file in its <c>paths</c>;
     ///     a waiver naming only the finding code covers the same exact path and
@@ -317,9 +319,9 @@ internal static class AnalyzerSuppressionChecks
         return raises;
     }
 
-    /// <summary>Every LiteSpec layer-claim property set in a project file, in file and line order.</summary>
+    /// <summary>Every LiteSpec layer-claim property set, and every analyzer switch set to false, in a build file, in file and line order.</summary>
     /// <param name="files">Every file under the project root, outside the skipped folders, in ordinal path order.</param>
-    /// <returns>Every MSBuild override the project files state; empty when they state none.</returns>
+    /// <returns>Every MSBuild override the build files state; empty when they state none.</returns>
     private static List<MsBuildOverrideEntry> MsBuildOverrides(IReadOnlyList<string> files)
     {
         var overrides = new List<MsBuildOverrideEntry>();
@@ -348,6 +350,13 @@ internal static class AnalyzerSuppressionChecks
                     continue;
                 }
 
+                // An analyzer switch states an override only when it turns analysis off; true is the default.
+                if ((property is "RunAnalyzers" or "RunAnalyzersDuringBuild")
+                    && !value.Equals("false", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 overrides.Add(new MsBuildOverrideEntry(property, value, file, LineOf(text, match.Index)));
             }
         }
@@ -355,14 +364,16 @@ internal static class AnalyzerSuppressionChecks
         return overrides;
     }
 
-    /// <summary>The canonical casing of an MSBuild layer-claim property name.</summary>
-    /// <param name="property">The property name as the project file states it.</param>
+    /// <summary>The canonical casing of an MSBuild override property name.</summary>
+    /// <param name="property">The property name as the build file states it.</param>
     /// <returns>The property name in its standard casing.</returns>
     private static string CanonicalProperty(string property) =>
         property.ToUpperInvariant() switch
         {
             "LITESPECIMPLEMENTATION" => "LiteSpecImplementation",
             "LITESPECPROOF" => "LiteSpecProof",
+            "RUNANALYZERS" => "RunAnalyzers",
+            "RUNANALYZERSDURINGBUILD" => "RunAnalyzersDuringBuild",
             _ => "LiteSpecLayer",
         };
 
@@ -379,12 +390,20 @@ internal static class AnalyzerSuppressionChecks
             })
             .ToList();
 
-    /// <summary>Every project file in the walked files, in ordinal path order.</summary>
+    /// <summary>Every build file that can state an MSBuild override in the walked files, in ordinal path order: a Directory.Build.props, Directory.Build.targets, Directory.Packages.props or project file.</summary>
     /// <param name="files">Every file under the project root, outside the skipped folders, in ordinal path order.</param>
-    /// <returns>Every project file among them.</returns>
+    /// <returns>Every build file among them.</returns>
     private static List<string> ProjectFiles(IReadOnlyList<string> files) =>
         files
-            .Where(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            .Where(file =>
+            {
+                var name = Path.GetFileName(file);
+
+                return name.Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("Directory.Build.targets", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase)
+                    || file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
+            })
             .ToList();
 
     /// <summary>The forward-slash path of a file from the project root.</summary>
@@ -460,10 +479,10 @@ internal static class AnalyzerSuppressionChecks
     /// <param name="Line">The 1-based line that states the raise.</param>
     private sealed record BudgetRaise(string Rule, string Key, int Value, string File, int Line);
 
-    /// <summary>One MSBuild layer-claim property set in a project file.</summary>
+    /// <summary>One MSBuild override property set in a build file.</summary>
     /// <param name="Property">The property name, in its standard casing.</param>
-    /// <param name="Value">The value the project file sets.</param>
-    /// <param name="File">The absolute path of the project file.</param>
+    /// <param name="Value">The value the build file sets.</param>
+    /// <param name="File">The absolute path of the build file.</param>
     /// <param name="Line">The 1-based line that states the property.</param>
     private sealed record MsBuildOverrideEntry(string Property, string Value, string File, int Line);
 }

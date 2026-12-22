@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks;
@@ -105,16 +106,41 @@ static partial class SyncPlan
         string? Trigger = null,
         string? Reason = null);
 
-    /// <summary>Thread-local active build options read by renderers during <see cref="Build(ProjectModel, SyncBuildOptions)"/>.</summary>
-    [ThreadStatic]
-    private static SyncBuildOptions? s_currentOptions;
+    /// <summary>Async-local active build options read by renderers during <see cref="Build(ProjectModel, SyncBuildOptions)"/>, so parallel target renders on worker threads observe the same options as the sequential pass they replace.</summary>
+    private static readonly AsyncLocal<SyncBuildOptions?> CurrentOptionsSlot = new();
+
+    /// <summary>Async-local per-target audit buffer of the parallel render running on this execution context, or null outside one. Entries recorded inside a target render land in that target's buffer and merge into the caller's sink in target order, so the sink order matches the sequential pass exactly.</summary>
+    private static readonly AsyncLocal<List<SyncAuditEntry>?> AuditBufferSlot = new();
 
     /// <summary>Gets the active sync build options for the current build pass.</summary>
-    internal static SyncBuildOptions CurrentOptions => s_currentOptions ?? new SyncBuildOptions();
+    internal static SyncBuildOptions CurrentOptions => CurrentOptionsSlot.Value ?? new SyncBuildOptions();
 
-    /// <summary>Records an audit entry when an audit sink is attached to the active sync build.</summary>
+    /// <summary>Records an audit entry when an audit sink is attached to the active sync build. Inside a parallel target render the entry goes to that target's buffer under its lock; outside one it appends to the sink under the sink lock.</summary>
     /// <param name="entry">The audit entry to append.</param>
-    internal static void RecordAudit(SyncAuditEntry entry) => s_currentOptions?.AuditSink?.Add(entry);
+    internal static void RecordAudit(SyncAuditEntry entry)
+    {
+        if (AuditBufferSlot.Value is { } buffer)
+        {
+            lock (buffer)
+            {
+                buffer.Add(entry);
+            }
+
+            return;
+        }
+
+        var sink = CurrentOptionsSlot.Value?.AuditSink;
+
+        if (sink is null)
+        {
+            return;
+        }
+
+        lock (sink)
+        {
+            sink.Add(entry);
+        }
+    }
 
     /// <summary>Whether the current sync build matches the given module name (case-insensitive kebab or Pascal).</summary>
     /// <param name="module">The module name to test.</param>
@@ -213,7 +239,12 @@ static partial class SyncPlan
             AddModule("read-models");
             AddModule("read-model-projectors");
             AddModule("cross-module-readers");
-            AddModule("stored-contracts");
+
+            if (StoredContractsTarget(config, product, dialect) is { } storedContracts)
+            {
+                targets.Add(storedContracts);
+            }
+
             AddModule("webapi-transport");
             AddModule("external-systems");
 
@@ -302,6 +333,170 @@ static partial class SyncPlan
         return "App";
     }
 
+    /// <summary>The derived stored-contracts target: the product-level catalog belongs to the Platform project when one stands on disk, else to the single modules project when the project keeps one, and otherwise no target derives, so the catalog never lands in an orphan product folder under <c>Modules/</c> that no project file anchors.</summary>
+    /// <param name="config">The loaded consumer configuration.</param>
+    /// <param name="product">The PascalCase product namespace stem.</param>
+    /// <param name="dialect">The persistence dialect of the derived dotnet targets.</param>
+    /// <returns>The stored-contracts target, or null when neither project stands on disk.</returns>
+    private static SyncTarget? StoredContractsTarget(ConsumerConfig config, string product, string dialect)
+    {
+        foreach (var platformFolder in PlatformFolderCandidatesOf(config, product))
+        {
+            if (IsPlatformFolder(platformFolder)
+                && PersistenceTargetOf(config, platformFolder, dialect) is { } platformTarget)
+            {
+                return platformTarget;
+            }
+        }
+
+        if (config.ModulesRoots.Count == 1
+            && SourceRoots.IsSingleModulesProject(config.ModulesRoots[0])
+            && Directory.Exists(config.ModulesRoots[0]))
+        {
+            return PersistenceTargetOf(config, config.ModulesRoots[0], dialect);
+        }
+
+        if (string.Equals(product, "__NAMESPACE__", StringComparison.Ordinal))
+        {
+            return new SyncTarget(
+                "stored-contracts",
+                "dotnet",
+                $"apps/api/src/{product}.Platform/Persistence",
+                $"{product}.Platform.Persistence",
+                dialect);
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a candidate Platform folder exists and is not merely a cast-only Http output folder created by an earlier cast sync in a repository without a Platform project.</summary>
+    /// <param name="folder">The absolute candidate project folder.</param>
+    /// <returns>True when the folder exists as a Platform project root.</returns>
+    private static bool IsPlatformFolder(string folder)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        try
+        {
+            var files = Directory.GetFiles(folder);
+            var dirs = Directory.GetDirectories(folder);
+            if (files.Length == 0
+                && dirs.Length == 1
+                && string.Equals(Path.GetFileName(dirs[0]), "Http", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The stored-contracts target at one project folder: its <c>Persistence</c> subfolder with the folder leaf as the namespace stem, or null when the folder sits outside the consumer root.</summary>
+    /// <param name="config">The loaded consumer configuration.</param>
+    /// <param name="folder">The absolute project folder holding the target.</param>
+    /// <param name="dialect">The persistence dialect of the derived dotnet targets.</param>
+    /// <returns>The stored-contracts target at the folder, or null when the folder names no usable relative path.</returns>
+    private static SyncTarget? PersistenceTargetOf(ConsumerConfig config, string folder, string dialect)
+    {
+        var leaf = FolderLeafOf(folder);
+        var relative = PathText.Relative(config.Root, folder).Replace('\\', '/').TrimEnd('/');
+
+        if (leaf.Length == 0
+            || relative.Length == 0
+            || relative.StartsWith("../", StringComparison.Ordinal)
+            || string.Equals(relative, "..", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return new SyncTarget(
+            "stored-contracts",
+            "dotnet",
+            $"{relative}/Persistence",
+            $"{leaf}.Persistence",
+            dialect);
+    }
+
+    /// <summary>The candidate Platform project folders in preference order: the configured platform root (expanded when it names a folder pattern, with the product Platform folder first), then the convention <c>apps/api/src/{Product}.Platform</c> folder. The caller keeps the first candidate that stands on disk, so a configured root that is absent never hides a convention folder that exists.</summary>
+    /// <param name="config">The loaded consumer configuration.</param>
+    /// <param name="product">The PascalCase product namespace stem.</param>
+    /// <returns>The candidate Platform folder paths, most preferred first.</returns>
+    private static List<string> PlatformFolderCandidatesOf(ConsumerConfig config, string product)
+    {
+        var candidates = new List<string>();
+
+        void Add(string? folder)
+        {
+            if (!string.IsNullOrWhiteSpace(folder)
+                && !candidates.Contains(folder, StringComparer.OrdinalIgnoreCase))
+            {
+                candidates.Add(folder);
+            }
+        }
+
+        var configured = config.PlatformRoot;
+
+        if (!string.IsNullOrWhiteSpace(configured)
+            && !configured.Contains('*', StringComparison.Ordinal))
+        {
+            Add(string.IsNullOrWhiteSpace(config.Root)
+                ? Path.GetFullPath(configured)
+                : Path.GetFullPath(configured, config.Root));
+        }
+        else if (!string.IsNullOrWhiteSpace(configured))
+        {
+            var fullPattern = string.IsNullOrWhiteSpace(config.Root)
+                ? Path.GetFullPath(configured)
+                : Path.GetFullPath(configured, config.Root);
+            var leafPattern = FolderLeafOf(fullPattern);
+            var star = leafPattern.IndexOf('*');
+            var parent = Path.GetDirectoryName(fullPattern);
+
+            if (star >= 0
+                && parent is { Length: > 0 }
+                && !parent.Contains('*', StringComparison.Ordinal)
+                && Directory.Exists(parent))
+            {
+                var prefix = leafPattern[..star];
+                var suffix = leafPattern[(star + 1)..];
+                var preferredLeaf = $"{product}.Platform";
+
+                foreach (var folder in Directory.GetDirectories(parent)
+                    .Where(folder =>
+                    {
+                        var leaf = FolderLeafOf(folder);
+                        return leaf.StartsWith(prefix, StringComparison.Ordinal)
+                            && leaf.EndsWith(suffix, StringComparison.Ordinal);
+                    })
+                    .OrderBy(folder => string.Equals(FolderLeafOf(folder), preferredLeaf, StringComparison.Ordinal) ? 0 : 1)
+                    .ThenBy(folder => FolderLeafOf(folder), StringComparer.Ordinal))
+                {
+                    Add(folder);
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(config.Root))
+        {
+            Add(Path.GetFullPath(Path.Combine(config.Root, "apps", "api", "src", $"{product}.Platform")));
+        }
+
+        return candidates;
+    }
+
+    /// <summary>The leaf folder name of one absolute folder path, without a trailing separator.</summary>
+    /// <param name="folder">The absolute folder path.</param>
+    /// <returns>The leaf folder name, or empty when the path names none.</returns>
+    private static string FolderLeafOf(string folder) =>
+        Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? string.Empty;
+
     /// <summary>Renders every configured target and every frontend client in memory from the built model.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <returns>The rendered files with the target errors and non-blocking warnings.</returns>
@@ -311,10 +506,11 @@ static partial class SyncPlan
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="options">Optional filtering, bypass, and audit options.</param>
     /// <returns>The rendered files with the target errors and non-blocking warnings.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A parallel target render failure is captured on its worker and rethrown unchanged in target order during the ordered merge, so the plan reports the first failing target exactly as the sequential pass did.")]
     public static Plan Build(ProjectModel model, SyncBuildOptions options)
     {
-        var previous = s_currentOptions;
-        s_currentOptions = options;
+        var previous = CurrentOptionsSlot.Value;
+        CurrentOptionsSlot.Value = options;
         try
         {
             var files = new List<SyncedFile>();
@@ -323,6 +519,13 @@ static partial class SyncPlan
 
             var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
             var anchor = new ProjectFileAnchor(model.Config.Root);
+
+            // Independent targets render in parallel into per-target slots, then merge
+            // in the original target order below, so the plan stays byte-identical to
+            // the sequential pass: files, errors, warnings, and audit entries keep
+            // target order regardless of which worker finished first. The cheap
+            // target filters run first, in order, over the declared targets.
+            var selected = new List<SyncTarget>();
 
             foreach (var target in targets)
             {
@@ -351,17 +554,71 @@ static partial class SyncPlan
                     continue;
                 }
 
-                var effectiveTarget = string.Equals(target.Kind, "withheld-tests", StringComparison.OrdinalIgnoreCase)
-                    ? ResolveWithheldTarget(model.Config.Root, target)
-                    : target;
+                selected.Add(target);
+            }
 
-                if (Validate(model.Config, effectiveTarget, out var error) is false)
+            var slots = new TargetRender[selected.Count];
+
+            for (var index = 0; index < slots.Length; index++)
+            {
+                slots[index] = new TargetRender();
+            }
+
+            Parallel.For(
+                0,
+                selected.Count,
+                index =>
                 {
-                    errors.Add(error!);
+                    CurrentOptionsSlot.Value = options;
+                    var slot = slots[index];
+                    var target = selected[index];
+                    var previousBuffer = AuditBufferSlot.Value;
+                    AuditBufferSlot.Value = slot.AuditEntries;
+
+                    try
+                    {
+                        var effectiveTarget = string.Equals(target.Kind, "withheld-tests", StringComparison.OrdinalIgnoreCase)
+                            ? ResolveWithheldTarget(model.Config.Root, target)
+                            : target;
+                        slot.EffectiveTarget = effectiveTarget;
+
+                        if (Validate(model.Config, effectiveTarget, out var error) is false)
+                        {
+                            slot.ValidationError = error;
+                            return;
+                        }
+
+                        slot.Files = RenderTarget(model, effectiveTarget, slot.Errors, slot.Warnings);
+                    }
+                    catch (Exception exception)
+                    {
+                        slot.Exception = exception;
+                    }
+                    finally
+                    {
+                        AuditBufferSlot.Value = previousBuffer;
+                    }
+                });
+
+            foreach (var slot in slots)
+            {
+                if (slot.Exception is not null)
+                {
+                    ExceptionDispatchInfo.Capture(slot.Exception).Throw();
+                }
+
+                if (slot.ValidationError is not null)
+                {
+                    errors.Add(slot.ValidationError);
                     continue;
                 }
 
-                var rendered = RenderTarget(model, effectiveTarget, errors, warnings);
+                errors.AddRange(slot.Errors);
+                warnings.AddRange(slot.Warnings);
+
+                var rendered = slot.Files;
+                var effectiveTarget = slot.EffectiveTarget!;
+
                 if (!string.IsNullOrWhiteSpace(options.FilterModule))
                 {
                     var pascal = SyncNaming.Pascal(options.FilterModule);
@@ -380,17 +637,22 @@ static partial class SyncPlan
                         .ToList();
                 }
 
-                if (options.AuditSink is not null)
+                if (options.AuditSink is { } auditSink)
                 {
-                    foreach (var file in rendered)
+                    lock (auditSink)
                     {
-                        var rel = Path.GetRelativePath(model.Config.Root, file.AbsolutePath).Replace('\\', '/');
-                        options.AuditSink.Add(new SyncAuditEntry(
-                            target.Kind,
-                            options.FilterModule ?? "",
-                            "",
-                            rel,
-                            "generated"));
+                        auditSink.AddRange(slot.AuditEntries);
+
+                        foreach (var file in rendered)
+                        {
+                            var rel = Path.GetRelativePath(model.Config.Root, file.AbsolutePath).Replace('\\', '/');
+                            auditSink.Add(new SyncAuditEntry(
+                                effectiveTarget.Kind,
+                                options.FilterModule ?? "",
+                                "",
+                                rel,
+                                "generated"));
+                        }
                     }
                 }
 
@@ -421,14 +683,45 @@ static partial class SyncPlan
             // Blocking self-check: every rendered generated C# file must carry the unified
             // header, a nullable directive, zero nested types, no placeholder summary, and a
             // trace mark. It runs after deletions are collected so a self-check failure does
-            // not stand the recursive orphan sweep down.
-            errors.AddRange(SyncVerifyRunner.SelfCheckFiles(files, model.Config.Root));
+            // not stand the recursive orphan sweep down. Bypass and deletion-skipping
+            // passes (audit and adoption builds) never write these files, so they skip
+            // the self-check entirely.
+            if (!options.BypassSuppression && !options.SkipDeletions)
+            {
+                errors.AddRange(SyncVerifyRunner.SelfCheckFiles(files, model.Config.Root));
+            }
+
             return new Plan(files, deletions, errors, warnings, skippedOrphans);
         }
         finally
         {
-            s_currentOptions = previous;
+            CurrentOptionsSlot.Value = previous;
         }
+    }
+
+    /// <summary>One parallel target render slot: the files, errors, and warnings of one target, merged in target order after every slot finishes.</summary>
+    private sealed class TargetRender
+    {
+        /// <summary>Gets or sets the rendered files of the target, in module order.</summary>
+        public List<SyncedFile> Files { get; set; } = [];
+
+        /// <summary>Gets the target errors rendered into this slot, in render order.</summary>
+        public List<string> Errors { get; } = [];
+
+        /// <summary>Gets the non-blocking warnings rendered into this slot, in render order.</summary>
+        public List<string> Warnings { get; } = [];
+
+        /// <summary>Gets or sets the validated target with any withheld folder resolved.</summary>
+        public SyncTarget? EffectiveTarget { get; set; }
+
+        /// <summary>Gets or sets the validation error when the target named an unsupported kind, stack, or path combination.</summary>
+        public string? ValidationError { get; set; }
+
+        /// <summary>Gets or sets the exception the render raised outside the handled contract errors, rethrown in target order during the merge.</summary>
+        public Exception? Exception { get; set; }
+
+        /// <summary>Gets the audit entries the render recorded into this slot's buffer, in record order, merged into the sink before the generated entries of the target.</summary>
+        public List<SyncAuditEntry> AuditEntries { get; } = [];
     }
 
     /// <summary>Builds the deterministic <c>.litespec/generated/litespec-model.json</c> Roslyn <c>AdditionalFiles</c> bridge for the project model.</summary>
@@ -3718,12 +4011,25 @@ static partial class SyncPlan
                 Path.Combine(startupFolder, $"{name}RefusalProblemEntry.generated.cs"),
                 ModuleWiringRenderer.RenderRefusalProblemEntryRecordDotnet(module, resolvedNamespace)));
 
-            if (!HasCompleteHandWrittenModuleEntry(moduleFolder, name))
+            var moduleEntryPath = Path.Combine(moduleFolder, $"{name}Module.generated.cs");
+            if (!HasCompleteHandWrittenModuleEntry(moduleFolder, name) || CurrentOptions.BypassSuppression)
             {
                 var storeConfigs = MartenStoreConfigurationsForModule(model, target, module, resolvedNamespace);
                 files.Add(new SyncedFile(
-                    Path.Combine(moduleFolder, $"{name}Module.generated.cs"),
+                    moduleEntryPath,
                     ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, storeConfigs)));
+            }
+            else
+            {
+                RecordAudit(new SyncAuditEntry(
+                    "module-wiring",
+                    module,
+                    $"module/{module}",
+                    PathText.Relative(model.Config.Root, moduleEntryPath),
+                    "suppressed",
+                    PathText.Relative(model.Config.Root, Path.Combine(moduleFolder, $"{name}Module.cs")),
+                    "method-decl",
+                    "A hand-written module entry suppresses generation."));
             }
         }
 

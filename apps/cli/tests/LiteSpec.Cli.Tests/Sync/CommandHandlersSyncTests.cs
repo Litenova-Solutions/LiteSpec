@@ -31,6 +31,15 @@ public sealed class CommandHandlersSyncTests
             }
         }
 
+        foreach (var yamlFile in Directory.EnumerateFiles(Path.Combine(temp.Path, ".litespec", "behavior"), "*.yaml", SearchOption.AllDirectories))
+        {
+            var content = File.ReadAllText(yamlFile);
+            if (content.Contains("customHandler: true\n", StringComparison.Ordinal))
+            {
+                File.WriteAllText(yamlFile, content.Replace("customHandler: true\n", string.Empty, StringComparison.Ordinal));
+            }
+        }
+
         if (extendOutputs)
         {
             PatchExtendOutputs(temp.Path);

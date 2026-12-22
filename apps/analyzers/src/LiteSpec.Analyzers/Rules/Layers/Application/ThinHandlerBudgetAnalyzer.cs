@@ -83,27 +83,32 @@ public sealed class ThinHandlerBudgetAnalyzer : LayerAnalyzer
         }
 
         var type = (INamedTypeSymbol)context.Symbol;
-        if (!IsHandler(type) || IsGenerated(type))
+        if (!IsHandler(type))
         {
             return;
         }
 
-        foreach (var reference in type.DeclaringSyntaxReferences)
+        // A generated partial declaration never hides its hand-written siblings: only the
+        // generated declaration itself is skipped, and the line and helper budgets sum the rest.
+        var declarations = type.DeclaringSyntaxReferences
+            .Select(reference => reference.GetSyntax())
+            .OfType<TypeDeclarationSyntax>()
+            .Where(declaration => !IsGeneratedDeclaration(declaration))
+            .ToList();
+        if (declarations.Count == 0)
         {
-            if (reference.GetSyntax() is not TypeDeclarationSyntax declaration)
-            {
-                continue;
-            }
+            return;
+        }
 
+        foreach (var declaration in declarations)
+        {
             var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(declaration.SyntaxTree);
             var maxStatements = Budget(options, StatementsKey, DefaultMaxStatements);
-            var maxLines = Budget(options, ClassLinesKey, DefaultMaxClassLines);
             var maxComplexity = Budget(options, ComplexityKey, DefaultMaxComplexity);
-            var maxHelpers = Budget(options, PrivateHelpersKey, DefaultMaxPrivateHelpers);
 
             foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
             {
-                if (!method.Identifier.Text.Equals("HandleAsync", StringComparison.Ordinal))
+                if (!IsEntryMethod(method.Identifier.Text))
                 {
                     continue;
                 }
@@ -116,7 +121,7 @@ public sealed class ThinHandlerBudgetAnalyzer : LayerAnalyzer
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         Descriptors.LS2074, method.Identifier.GetLocation(), type.Name,
-                        "HandleAsync declares " + statements + " statements, exceeding the maximum of " + effective));
+                        method.Identifier.Text + " declares " + statements + " statements, exceeding the maximum of " + effective));
                 }
 
                 var complexity = CountComplexity(method);
@@ -124,38 +129,48 @@ public sealed class ThinHandlerBudgetAnalyzer : LayerAnalyzer
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         Descriptors.LS2074, method.Identifier.GetLocation(), type.Name,
-                        "HandleAsync has cyclomatic complexity " + complexity + ", exceeding the maximum of " + maxComplexity));
+                        method.Identifier.Text + " has cyclomatic complexity " + complexity + ", exceeding the maximum of " + maxComplexity));
                 }
             }
+        }
 
-            var lines = CountExecutableLines(declaration);
-            if (lines > maxLines)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    Descriptors.LS2074, declaration.Identifier.GetLocation(), type.Name,
-                    "the class declares " + lines + " executable lines, exceeding the maximum of " + maxLines));
-            }
+        var budgets = context.Options.AnalyzerConfigOptionsProvider.GetOptions(declarations[0].SyntaxTree);
+        var maxLines = Budget(budgets, ClassLinesKey, DefaultMaxClassLines);
+        var maxHelpers = Budget(budgets, PrivateHelpersKey, DefaultMaxPrivateHelpers);
 
-            var helpers = declaration.Members.OfType<MethodDeclarationSyntax>().Count(IsPrivateHelper);
-            if (helpers > maxHelpers)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    Descriptors.LS2074, declaration.Identifier.GetLocation(), type.Name,
-                    "the class declares " + helpers + " private helpers, exceeding the maximum of " + maxHelpers));
-            }
+        var lines = declarations.Sum(CountExecutableLines);
+        if (lines > maxLines)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS2074, declarations[0].Identifier.GetLocation(), type.Name,
+                "the class declares " + lines + " executable lines, exceeding the maximum of " + maxLines));
+        }
+
+        var helpers = declarations.Sum(declaration => declaration.Members.OfType<MethodDeclarationSyntax>().Count(IsPrivateHelper));
+        if (helpers > maxHelpers)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS2074, declarations[0].Identifier.GetLocation(), type.Name,
+                "the class declares " + helpers + " private helpers, exceeding the maximum of " + maxHelpers));
         }
     }
 
-    /// <summary>Returns the configured budget for one options key, or the default when no valid value is configured.</summary>
+    /// <summary>Returns true when the method name opens a handler, reaction, or job entry point; otherwise false.</summary>
+    /// <param name="name">The method name under inspection.</param>
+    /// <returns>True for HandleAsync, Handle, ExecuteAsync, and RunBatchAsync.</returns>
+    private static bool IsEntryMethod(string name) =>
+        name is "HandleAsync" or "Handle" or "ExecuteAsync" or "RunBatchAsync";
+
+    /// <summary>Returns the configured budget for one options key clamped to twice its default, or the default when no valid value is configured.</summary>
     /// <param name="options">The analyzer config options carrying the budgets.</param>
     /// <param name="key">The options key to read.</param>
     /// <param name="fallback">The budget to use when the key carries no positive value.</param>
-    /// <returns>The configured budget, or the fallback.</returns>
+    /// <returns>The configured budget capped at twice the fallback, or the fallback.</returns>
     private static int Budget(AnalyzerConfigOptions options, string key, int fallback)
     {
         if (options.TryGetValue(key, out var value) && int.TryParse(value.Trim(), out var parsed) && parsed > 0)
         {
-            return parsed;
+            return Math.Min(parsed, fallback * 2);
         }
 
         return fallback;
@@ -177,7 +192,7 @@ public sealed class ThinHandlerBudgetAnalyzer : LayerAnalyzer
 
     /// <summary>Counts cyclomatic complexity as one plus the decision points of one method.</summary>
     /// <param name="method">The method under inspection.</param>
-    /// <returns>One plus the count of branches, loops, catches, conditional expressions, case labels, and logical operators.</returns>
+    /// <returns>One plus the count of branches, loops, catches, conditional expressions, case labels, logical operators, coalesce expressions, is-patterns, and switch-expression arms.</returns>
     private static int CountComplexity(MethodDeclarationSyntax method)
     {
         var complexity = 1;
@@ -194,9 +209,13 @@ public sealed class ThinHandlerBudgetAnalyzer : LayerAnalyzer
                 case ConditionalExpressionSyntax:
                 case CaseSwitchLabelSyntax:
                 case CasePatternSwitchLabelSyntax:
+                case IsPatternExpressionSyntax:
+                case SwitchExpressionArmSyntax:
                     complexity++;
                     break;
-                case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalAndExpression) || binary.IsKind(SyntaxKind.LogicalOrExpression):
+                case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalAndExpression)
+                    || binary.IsKind(SyntaxKind.LogicalOrExpression)
+                    || binary.IsKind(SyntaxKind.CoalesceExpression):
                     complexity++;
                     break;
             }
@@ -276,9 +295,9 @@ public sealed class ThinHandlerBudgetAnalyzer : LayerAnalyzer
         return 0;
     }
 
-    /// <summary>Returns true when the type is a command or query handler; otherwise false.</summary>
+    /// <summary>Returns true when the type is a command handler, query handler, event reaction, or job; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the name ends in CommandHandler or QueryHandler, or the type implements a handler contract.</returns>
+    /// <returns>True when the name ends in CommandHandler, QueryHandler, or Job, or the type implements a handler, reaction, or job contract.</returns>
     private static bool IsHandler(INamedTypeSymbol type)
     {
         if (type.TypeKind != TypeKind.Class)
@@ -287,12 +306,29 @@ public sealed class ThinHandlerBudgetAnalyzer : LayerAnalyzer
         }
 
         if (type.Name.EndsWith("CommandHandler", StringComparison.Ordinal)
-            || type.Name.EndsWith("QueryHandler", StringComparison.Ordinal))
+            || type.Name.EndsWith("QueryHandler", StringComparison.Ordinal)
+            || type.Name.EndsWith("Job", StringComparison.Ordinal))
         {
             return true;
         }
 
-        return IsCommandHandler(type) || ImplementsQueryHandler(type);
+        return IsCommandHandler(type) || ImplementsQueryHandler(type) || ImplementsEventHandler(type);
+    }
+
+    /// <summary>Returns true when the type implements the event handler contract; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when one implemented contract is named IEventHandler.</returns>
+    private static bool ImplementsEventHandler(INamedTypeSymbol type)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name == "IEventHandler")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the type is a command handler; otherwise false.</summary>
@@ -332,27 +368,18 @@ public sealed class ThinHandlerBudgetAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is generated: its file ends in .generated.cs or it carries a GeneratedCode attribute; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <returns>True when any declaring file is a generated file or any declaring syntax carries GeneratedCode.</returns>
-    private static bool IsGenerated(INamedTypeSymbol type)
+    /// <summary>Returns true when one type declaration is generated: its file ends in .generated.cs or it carries a GeneratedCode attribute; otherwise false.</summary>
+    /// <param name="declaration">The type declaration under inspection.</param>
+    /// <returns>True when the declaring file is a generated file or the declaration carries GeneratedCode.</returns>
+    private static bool IsGeneratedDeclaration(TypeDeclarationSyntax declaration)
     {
-        foreach (var reference in type.DeclaringSyntaxReferences)
+        var path = declaration.SyntaxTree.FilePath?.Replace('\\', '/') ?? string.Empty;
+        if (path.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
         {
-            var path = reference.SyntaxTree.FilePath?.Replace('\\', '/') ?? string.Empty;
-            if (path.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            if (reference.GetSyntax() is TypeDeclarationSyntax declaration
-                && declaration.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => SimpleName(attribute.Name).Equals("GeneratedCode", StringComparison.Ordinal)))
-            {
-                return true;
-            }
+            return true;
         }
 
-        return false;
+        return declaration.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => SimpleName(attribute.Name).Equals("GeneratedCode", StringComparison.Ordinal));
     }
 
     /// <summary>Returns the last identifier of a written name.</summary>

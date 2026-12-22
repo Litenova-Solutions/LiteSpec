@@ -49,6 +49,8 @@ static class PipelineDefinitionsRenderer
         ValidateCompetingHoldKeys(model);
 
         var inTenantIsMethod = InTenantIsMethodOf(model);
+        var auditCategorySupported = PlatformTypeLocator.HasTypeMember(model, "AuditDeclaration", "Category") != false;
+        var auditTargetKindSupported = PlatformTypeLocator.HasTypeMember(model, "AuditDeclaration", "TargetKind") != false;
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
@@ -96,7 +98,7 @@ static class PipelineDefinitionsRenderer
                 ?? yamlOutputsNamespace;
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment ?? "Module", stem);
             var folder = Path.Combine(useCaseFolder, "Definitions");
-            var (handWritten, suppressors) = InspectUseCaseFolder(message, folder);
+            var (handWritten, suppressors) = InspectUseCaseFolder(message, folder, SyncPlan.CurrentOptions.BypassSuppression);
             var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
             var accessPoliciesNamespace = PlatformTypeLocator.ResolveNamespace(
                 model,
@@ -128,7 +130,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers, auditCategorySupported, auditTargetKindSupported) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(targetPath, content));
                 }
@@ -162,15 +164,17 @@ static class PipelineDefinitionsRenderer
     /// <param name="handWrittenConcerns">The concerns whose definition class a hand-written file already defines.</param>
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
+    /// <param name="auditCategorySupported">Whether the consumer's <c>AuditDeclaration</c> exposes a category; when false, the audited declaration omits the stated category.</param>
+    /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind; when false, the audited declaration omits the stated target kind.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, bool inTenantIsMethod = true)
+    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, bool inTenantIsMethod = true, bool auditCategorySupported = true, bool auditTargetKindSupported = true)
     {
         var blocks = new List<(string Concern, List<string> Lines)>();
 
         foreach (var (concern, render) in new (string Concern, Func<List<string>?> Render)[]
         {
             ("Authorization", () => AuthorizationBlock(useCase, message, inTenantIsMethod)),
-            ("Audit", () => AuditBlock(useCase, message)),
+            ("Audit", () => AuditBlock(useCase, message, auditCategorySupported, auditTargetKindSupported)),
             ("Tenancy", () => TenancyBlock(useCase, message)),
             ("Idempotency", () => IdempotencyBlock(useCase, message)),
             ("Hold", () => HoldBlock(useCase, message)),
@@ -237,13 +241,15 @@ static class PipelineDefinitionsRenderer
     /// <param name="outputsNamespace">Optional resolved namespace holding the result type; defaults to the Outputs sibling of <paramref name="inputsNamespace" /> when null.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <param name="handWrittenMessageMembers">Optional member names declared on a hand-written message type in source, so derived inputs explicitly carried by a hand-written command still render <c>KeyedBy</c>.</param>
+    /// <param name="auditCategorySupported">Whether the consumer's <c>AuditDeclaration</c> exposes a category; when false, the audited declaration omits the stated category.</param>
+    /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind; when false, the audited declaration omits the stated target kind.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null, bool auditCategorySupported = true, bool auditTargetKindSupported = true)
     {
         var block = concern switch
         {
             "Authorization" => AuthorizationBlock(useCase, message, inTenantIsMethod),
-            "Audit" => AuditBlock(useCase, message),
+            "Audit" => AuditBlock(useCase, message, auditCategorySupported, auditTargetKindSupported),
             "Tenancy" => TenancyBlock(useCase, message),
             "Idempotency" => IdempotencyBlock(useCase, message, handWrittenMessageMembers),
             "Hold" => HoldBlock(useCase, message),
@@ -1182,12 +1188,15 @@ static class PipelineDefinitionsRenderer
     ///     Inspects non-generated C# files in the use case subtree for hand-written pipeline definitions.
     ///     A top-level type carrying the generated definition name or any type implementing a concern's
     ///     definition interface suppresses that concern, and a hand-written partial hold definition
-    ///     suppresses the sealed generated hold definition it would otherwise duplicate.
+    ///     suppresses the sealed generated hold definition it would otherwise duplicate, unless
+    ///     suppression is bypassed, in which case the sealed hold definition still renders and no
+    ///     suppression is recorded for it. A file the active plan deletes suppresses nothing.
     /// </summary>
     /// <param name="message">The message type name, such as SubmitExpenseCommand.</param>
     /// <param name="definitionsFolder">The Definitions folder of the use case Application folder.</param>
+    /// <param name="bypassSuppression">When true, a hand-written partial hold definition does not suppress the sealed generated hold definition.</param>
     /// <returns>The suppressed concern names and the first suppressor file and trigger of each suppressed concern.</returns>
-    private static (HashSet<string> SuppressedConcerns, Dictionary<string, (string? Path, string? Trigger)> Suppressors) InspectUseCaseFolder(string message, string definitionsFolder)
+    private static (HashSet<string> SuppressedConcerns, Dictionary<string, (string? Path, string? Trigger)> Suppressors) InspectUseCaseFolder(string message, string definitionsFolder, bool bypassSuppression)
     {
         var suppressed = new HashSet<string>(StringComparer.Ordinal);
         var suppressors = new Dictionary<string, (string? Path, string? Trigger)>(StringComparer.Ordinal);
@@ -1213,7 +1222,8 @@ static class PipelineDefinitionsRenderer
         {
             foreach (var file in Directory.EnumerateFiles(useCaseFolder, "*.cs", SearchOption.AllDirectories))
             {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
                 {
                     continue;
                 }
@@ -1250,7 +1260,8 @@ static class PipelineDefinitionsRenderer
                         }
                     }
 
-                    if (isPartial
+                    if (!bypassSuppression
+                        && isPartial
                         && string.Equals(declaration.Identifier.ValueText, message + "HoldDefinition", StringComparison.OrdinalIgnoreCase))
                     {
                         Suppress("Hold", file, "partial-type");
@@ -1562,7 +1573,7 @@ static class PipelineDefinitionsRenderer
         return $"AuthorizationDeclaration.Authorized({policy})";
     }
 
-    /// <summary>The access policy expression of one grant, or null when the grant exempts the use case instead: a permission names its permission policy, a self permission its self policy, and a stated recent sign-in window (or a stated recentSignIn member) binds the recent sign-in form of the same policy.</summary>
+    /// <summary>The access policy expression of one grant, or null when the grant exempts the use case instead: a permission names its permission policy, a self permission its self policy, and a stated recent sign-in window (or a stated recentSignIn member) binds the recent sign-in form of the same policy. A permission grant whose access states <c>scope: self</c> with an <c>identityInput</c> names the self policy of that permission, as a <c>self(permission/...)</c> grant does.</summary>
     /// <param name="grant">The access grant as written.</param>
     /// <param name="access">The access object, or null when the record states none.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
@@ -1573,6 +1584,8 @@ static class PipelineDefinitionsRenderer
             ?? (TextOf(access, "recentSignIn") is { Length: > 0 } inlineWindow ? inlineWindow : null);
         var recentSignIn = BoolOf(access, "recentSignIn");
         var tenant = TextOf(access, RecordFields.Tenant);
+        var selfScoped = TextOf(access, RecordFields.Scope) == "self"
+            && TextOf(access, RecordFields.IdentityInput) is { Length: > 0 };
 
         var basePolicy = grant switch
         {
@@ -1589,7 +1602,7 @@ static class PipelineDefinitionsRenderer
             _ when grant.StartsWith("self(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
                 PermissionPolicyOf("SelfPermission", grant["self(permission/".Length..^1], window, recentSignIn, self: true),
             _ when grant.StartsWith("permission/", StringComparison.Ordinal) =>
-                PermissionPolicyOf("Permission", grant["permission/".Length..], window, recentSignIn, self: false),
+                PermissionPolicyOf(selfScoped ? "SelfPermission" : "Permission", grant["permission/".Length..], window, recentSignIn, self: selfScoped),
             _ when grant.StartsWith("any(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
                 AnyPermissionOf(grant["any(permission/".Length..^1]),
             _ when grant.StartsWith("in-tenant(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
@@ -1803,8 +1816,10 @@ static class PipelineDefinitionsRenderer
     /// <summary>Renders the audit definition from the audit record, or null when the record states no audit.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
+    /// <param name="auditCategorySupported">Whether the consumer's <c>AuditDeclaration</c> exposes a category; when false, the audited declaration omits the stated category.</param>
+    /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind; when false, the audited declaration omits the stated target kind.</param>
     /// <returns>The class lines, or null.</returns>
-    private static List<string>? AuditBlock(Record useCase, string message)
+    private static List<string>? AuditBlock(Record useCase, string message, bool auditCategorySupported = true, bool auditTargetKindSupported = true)
     {
         if (!useCase.Has(RecordFields.Audit))
         {
@@ -1823,8 +1838,8 @@ static class PipelineDefinitionsRenderer
         }
         else
         {
-            declaration = AuditedDeclarationOf(useCase, audit);
-            summary = TextOf(audit, RecordFields.Category) is { Length: > 0 } category
+            declaration = AuditedDeclarationOf(useCase, audit, auditCategorySupported, auditTargetKindSupported);
+            summary = auditCategorySupported && TextOf(audit, RecordFields.Category) is { Length: > 0 } category
                 ? $"Audits {useCase.Title} under {category}."
                 : $"Audits {useCase.Title}.";
 
@@ -1877,14 +1892,16 @@ static class PipelineDefinitionsRenderer
         return lines;
     }
 
-    /// <summary>The audited declaration of one audit record: the use case action with its stated category and target kind.</summary>
+    /// <summary>The audited declaration of one audit record: the use case action with its stated category and target kind, each omitted when the consumer's <c>AuditDeclaration</c> exposes no such member.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="audit">The audit object, or null when the record states none.</param>
+    /// <param name="auditCategorySupported">Whether the consumer's <c>AuditDeclaration</c> exposes a category.</param>
+    /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind.</param>
     /// <returns>The declaration expression.</returns>
-    private static string AuditedDeclarationOf(Record useCase, JsonElement? audit)
+    private static string AuditedDeclarationOf(Record useCase, JsonElement? audit, bool auditCategorySupported = true, bool auditTargetKindSupported = true)
     {
-        var category = TextOf(audit, RecordFields.Category);
-        var targetKind = AuditTargetKindOf(audit);
+        var category = auditCategorySupported ? TextOf(audit, RecordFields.Category) : null;
+        var targetKind = auditTargetKindSupported ? AuditTargetKindOf(audit) : null;
         var arguments = $"\"{SyncNaming.EscapeLiteral(useCase.Id)}\"";
 
         if (category is { Length: > 0 } && targetKind is { Length: > 0 })

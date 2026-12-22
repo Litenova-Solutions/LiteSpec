@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Files;
 
@@ -8,8 +9,9 @@ namespace LiteSpec.Cli.Model.Readers.Suppressions;
 ///     under the project root: <c>dotnet_diagnostic.LSxxxx.severity</c> and
 ///     <c>dotnet_diagnostic.LBxxxx.severity</c> entries below the error default in
 ///     every <c>.editorconfig</c> and <c>.globalconfig</c>, every LS or LB rule
-///     named in a <c>NoWarn</c> element of <c>Directory.Build.props</c> or a
-///     project file, and every LS or LB rule named by <c>#pragma warning disable</c>
+///     named in a <c>NoWarn</c> element of <c>Directory.Build.props</c>, <c>Directory.Build.targets</c>,
+///     <c>Directory.Packages.props</c>, a root props or targets file or a project file, and every LS or LB rule
+///     named by <c>#pragma warning disable</c>, with a bare <c>#pragma warning disable</c> recorded as <c>LS*</c>,
 ///     or <c>SuppressMessage</c> in a C# source file. Build output, installed packages
 ///     and tool folders are left out. A file that cannot be read states nothing.
 /// </summary>
@@ -106,15 +108,19 @@ static class SuppressionReader
                 text,
                 suppressions);
         }
-        else if (name.Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase)
+        else if (name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
             || file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
         {
             ReadNoWarn(file, text, suppressions);
         }
         else if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-            && (text.Contains("LS", StringComparison.Ordinal) || text.Contains("LB", StringComparison.Ordinal)))
+            && (text.Contains("LS", StringComparison.Ordinal)
+                || text.Contains("LB", StringComparison.Ordinal)
+                || text.Contains("#pragma", StringComparison.Ordinal)))
         {
-            // A source suppression names its rule as LS or LB and four digits, so a file with neither states none.
+            // A source suppression names its rule as LS or LB and four digits, or disables every rule with a
+            // bare pragma, so a file with neither states none.
             ReadSource(file, text, suppressions);
         }
     }
@@ -143,11 +149,11 @@ static class SuppressionReader
 
             try
             {
-                files.AddRange(Directory.EnumerateFiles(folder, "*", options).Where(IsCandidate));
+                files.AddRange(Directory.EnumerateFiles(folder, "*", options).Where(file => IsCandidate(root, file)));
 
                 foreach (var child in Directory.EnumerateDirectories(folder, "*", options))
                 {
-                    if (!SourceTree.SkippedFolders.Contains(Path.GetFileName(child)))
+                    if (!SourceTree.IsSkippedAt(root, child))
                     {
                         pending.Push(child);
                     }
@@ -164,18 +170,37 @@ static class SuppressionReader
         return files;
     }
 
-    /// <summary>Whether the file can state a lowering or suppression: an editorconfig, a globalconfig, Directory.Build.props, a project file or a C# source file.</summary>
+    /// <summary>Whether the file can state a lowering or suppression: an editorconfig, a globalconfig, a Directory.Build.props, Directory.Build.targets or Directory.Packages.props file, a project file, a root props or targets file, or a C# source file.</summary>
+    /// <param name="root">The absolute project root the file sits under.</param>
     /// <param name="file">The file path to test.</param>
     /// <returns>True when the file can state a lowering or suppression; otherwise false.</returns>
-    private static bool IsCandidate(string file)
+    private static bool IsCandidate(string root, string file)
     {
         var name = Path.GetFileName(file);
 
         return name.EndsWith(".editorconfig", StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".globalconfig", StringComparison.OrdinalIgnoreCase)
             || name.Equals("Directory.Build.props", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Directory.Build.targets", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase)
             || file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
-            || file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+            || file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            || (IsAtRoot(root, file)
+                && (name.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
+                    || name.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>Whether the file sits directly under the project root.</summary>
+    /// <param name="root">The absolute project root.</param>
+    /// <param name="file">The file path to test.</param>
+    /// <returns>True when the file's folder is the root itself; otherwise false.</returns>
+    private static bool IsAtRoot(string root, string file)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(file));
+        var expected = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        return folder is not null
+            && string.Equals(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), expected, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Adds every rule an editorconfig or globalconfig file lowers below error, one per entry and rule.</summary>
@@ -252,9 +277,10 @@ static class SuppressionReader
                 continue;
             }
 
+            var rest = StripComments(match.Groups["text"].Value);
             var named = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (Match rule in RuleId.Matches(match.Groups["text"].Value))
+            foreach (Match rule in RuleId.Matches(rest))
             {
                 if (named.Add(rule.Value.ToUpperInvariant()))
                 {
@@ -265,6 +291,17 @@ static class SuppressionReader
                         file,
                         index + 1));
                 }
+            }
+
+            // A bare disable names no rule: it lowers every LiteSpec rule at once, so it records as LS*.
+            if (named.Count == 0 && rest.Trim().Length == 0)
+            {
+                suppressions.Add(new AnalyzerSuppression(
+                    "LS*",
+                    "#pragma warning disable",
+                    "",
+                    file,
+                    index + 1));
             }
         }
 
@@ -285,6 +322,40 @@ static class SuppressionReader
                 }
             }
         }
+    }
+
+    /// <summary>The pragma text with line and block comments removed, so a rule named only in a comment names nothing.</summary>
+    /// <param name="text">The text after the disable keyword on one pragma line.</param>
+    /// <returns>The text with every comment removed; a block comment leaves one space, so tokens either side stay separate.</returns>
+    private static string StripComments(string text)
+    {
+        var result = new StringBuilder(text.Length);
+
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (index + 1 < text.Length && text[index] == '/' && text[index + 1] == '/')
+            {
+                break;
+            }
+
+            if (index + 1 < text.Length && text[index] == '/' && text[index + 1] == '*')
+            {
+                var end = text.IndexOf("*/", index + 2, StringComparison.Ordinal);
+
+                if (end < 0)
+                {
+                    break;
+                }
+
+                result.Append(' ');
+                index = end + 1;
+                continue;
+            }
+
+            result.Append(text[index]);
+        }
+
+        return result.ToString();
     }
 
     /// <summary>The 1-based line holding the offset in the text.</summary>

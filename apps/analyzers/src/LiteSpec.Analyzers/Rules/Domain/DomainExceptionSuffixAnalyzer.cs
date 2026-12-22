@@ -31,14 +31,16 @@ public sealed class DomainExceptionSuffixAnalyzer : LayerAnalyzer
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     private protected override void Register(CompilationStartAnalysisContext context)
     {
+        var exceptionType = context.Compilation.GetTypeByMetadataName("System.Exception");
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        context.RegisterSymbolAction(c => Analyze(c, scope), SymbolKind.NamedType);
+        context.RegisterSymbolAction(c => Analyze(c, scope, exceptionType), SymbolKind.NamedType);
     }
 
     /// <summary>Analyzes the named type.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    private static void Analyze(SymbolAnalysisContext context, FileScope scope)
+    /// <param name="exceptionType">The System.Exception type, or null when the compilation does not provide it.</param>
+    private static void Analyze(SymbolAnalysisContext context, FileScope scope, INamedTypeSymbol? exceptionType)
     {
         var type = (INamedTypeSymbol)context.Symbol;
         if (type.ContainingType is not null || type.IsImplicitlyDeclared || type.TypeKind != TypeKind.Class)
@@ -56,7 +58,7 @@ public sealed class DomainExceptionSuffixAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!IsExceptionType(type))
+        if (!IsExceptionType(type, exceptionType))
         {
             return;
         }
@@ -67,11 +69,36 @@ public sealed class DomainExceptionSuffixAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Returns true when the type derives from DomainException or is named as an exception; otherwise false.</summary>
+    /// <summary>Returns true when the type derives from System.Exception; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
+    /// <param name="exceptionType">The System.Exception type, or null when the compilation does not provide it.</param>
     /// <returns>True when the DomainException suffix rule judges the type; otherwise false.</returns>
-    private static bool IsExceptionType(INamedTypeSymbol type) =>
-        HasDomainExceptionAncestor(type) || type.Name.EndsWith("Exception", StringComparison.Ordinal);
+    private static bool IsExceptionType(INamedTypeSymbol type, INamedTypeSymbol? exceptionType)
+    {
+        if (exceptionType is not null)
+        {
+            return DerivesFromSystemException(type, exceptionType);
+        }
+
+        return HasDomainExceptionAncestor(type) || type.Name.EndsWith("Exception", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when the type derives from System.Exception through its base chain; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="exceptionType">The System.Exception type.</param>
+    /// <returns>True when System.Exception sits in the base chain.</returns>
+    private static bool DerivesFromSystemException(INamedTypeSymbol type, INamedTypeSymbol exceptionType)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, exceptionType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the type derives from a Domain exception; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

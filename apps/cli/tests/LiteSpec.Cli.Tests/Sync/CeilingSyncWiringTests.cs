@@ -17,6 +17,9 @@ public sealed class CeilingSyncWiringTests
     public void AllSevenCeilingSyncKindsValidateAndLoadOptions()
     {
         using var temp = ModelFixture.Prepare("small");
+        var platformDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform");
+        Directory.CreateDirectory(platformDir);
+        File.WriteAllText(Path.Combine(platformDir, "Library.Platform.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
         SyncCommandTests.ReplaceFrontends(temp.Path);
         AddSvelteStack(temp.Path);
 
@@ -44,6 +47,9 @@ public sealed class CeilingSyncWiringTests
     public void InvalidCeilingTargetPathsAndStacksReportErrors()
     {
         using var temp = ModelFixture.Prepare("small");
+        var platformDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform");
+        Directory.CreateDirectory(platformDir);
+        File.WriteAllText(Path.Combine(platformDir, "Library.Platform.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
         SyncCommandTests.ReplaceFrontends(temp.Path);
         var config = ConsumerConfig.Load(temp.Path);
 
@@ -61,6 +67,9 @@ public sealed class CeilingSyncWiringTests
     public void OrphanGeneratedFrontendSlicesAndShellsAreDeleted()
     {
         using var temp = ModelFixture.Prepare("small");
+        var platformDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform");
+        Directory.CreateDirectory(platformDir);
+        File.WriteAllText(Path.Combine(platformDir, "Library.Platform.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
         SyncCommandTests.ReplaceFrontends(temp.Path);
         AddSvelteStack(temp.Path);
 
@@ -107,6 +116,9 @@ public sealed class CeilingSyncWiringTests
     public void FactoryOwnershipSyncOptionsAndNewKindsParseCleanly()
     {
         using var temp = ModelFixture.Prepare("small");
+        var platformDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform");
+        Directory.CreateDirectory(platformDir);
+        File.WriteAllText(Path.Combine(platformDir, "Library.Platform.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
         SyncCommandTests.ReplaceFrontends(temp.Path);
         AddSvelteStack(temp.Path);
         SyncCommandTests.AppendGenerate(temp.Path, """

@@ -2303,12 +2303,10 @@ static class ParsersRenderer
                         suppressorPath ??= file;
                         suppressionTrigger ??= "non-partial-type";
                     }
-                    else
-                    {
-                        overridesAll = true;
-                        suppressorPath ??= file;
-                        suppressionTrigger ??= "partial-type";
-                    }
+
+                    // A partial declaration alone does not suppress the sealed generated
+                    // parser; one declaring ParseAsync suppresses it through the method
+                    // check below and records a suppressed audit entry.
 
                     foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
                     {

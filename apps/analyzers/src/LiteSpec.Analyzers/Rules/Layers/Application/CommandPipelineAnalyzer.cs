@@ -243,6 +243,8 @@ public sealed class CommandPipelineAnalyzer : LayerAnalyzer
     private static bool IsSessionOrContext(ITypeSymbol type)
     {
         if (type.Name == "IDocumentSession"
+            || type.Name == "IDocumentStore"
+            || type.Name == "ICommandSession"
             || type.Name == "DbContext"
             || (type.Name == "DbSet" && IsEfCoreNamespace(type.ContainingNamespace)))
         {
@@ -259,7 +261,7 @@ public sealed class CommandPipelineAnalyzer : LayerAnalyzer
 
         foreach (INamedTypeSymbol contract in type.AllInterfaces)
         {
-            if (contract.Name == "IDocumentSession")
+            if (contract.Name is "IDocumentSession" or "IDocumentStore" or "ICommandSession")
             {
                 return true;
             }

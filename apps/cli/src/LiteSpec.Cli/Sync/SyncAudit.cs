@@ -230,7 +230,7 @@ static class SyncAudit
         }
 
         if (!string.IsNullOrWhiteSpace(options.FilterKind)
-            && !model.Config.Sync.Any(target => string.Equals(target.Kind, options.FilterKind, StringComparison.OrdinalIgnoreCase)))
+            && !EffectiveTargets(model).Any(target => string.Equals(target.Kind, options.FilterKind, StringComparison.OrdinalIgnoreCase)))
         {
             Add(new SyncPlan.SyncAuditEntry(
                 options.FilterKind,
@@ -647,6 +647,12 @@ static class SyncAudit
         return files.OrderBy(file => file, StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>The sync targets in force for one model: the configured targets when any are declared, otherwise the convention-derived targets.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The effective sync targets.</returns>
+    static IReadOnlyList<SyncTarget> EffectiveTargets(ProjectModel model) =>
+        model.Config.Sync.Count > 0 ? model.Config.Sync : SyncPlan.DeriveTargets(model);
+
     /// <summary>The folders a discovery build may scan for candidate files: the scoped targets' folders with the module placeholder resolved.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="options">The scoped sync build options.</param>
@@ -654,7 +660,7 @@ static class SyncAudit
     static List<string> CandidateFolders(ProjectModel model, SyncPlan.SyncBuildOptions options)
     {
         var folders = new List<string>();
-        foreach (var target in model.Config.Sync)
+        foreach (var target in EffectiveTargets(model))
         {
             if (!string.IsNullOrWhiteSpace(options.FilterKind)
                 && !string.Equals(target.Kind, options.FilterKind, StringComparison.OrdinalIgnoreCase))
@@ -830,8 +836,9 @@ static class SyncAudit
     /// <summary>
     ///     The candidate that suppressed one freshly rendered file: a same-folder
     ///     file of the generated stem first, then any file of that stem, then a
-    ///     file declaring the generated type name; unpaired candidates win over
-    ///     one suppressor shared by several generated files.
+    ///     file declaring the generated type name; unpaired candidates win when
+    ///     one exists, and otherwise an already paired suppressor is reused so
+    ///     one hand-written file may suppress several sibling generated files.
     /// </summary>
     /// <param name="generated">The freshly rendered generated file.</param>
     /// <param name="candidates">The pre-indexed candidate suppressor paths.</param>
@@ -847,7 +854,7 @@ static class SyncAudit
         var folder = Path.GetDirectoryName(generated.AbsolutePath) ?? "";
         var stem = GeneratedStem(generated.AbsolutePath);
 
-        string? BestFrom(List<string> bucket)
+        string? BestFrom(List<string> bucket, bool ignorePaired = false)
         {
             string? unpaired = null;
             foreach (var candidate in bucket)
@@ -857,7 +864,7 @@ static class SyncAudit
                     continue;
                 }
 
-                if (!paired.Contains(candidate))
+                if (ignorePaired || !paired.Contains(candidate))
                 {
                     unpaired ??= candidate;
                     if (string.Equals(Path.GetDirectoryName(candidate), folder, StringComparison.OrdinalIgnoreCase))
@@ -878,14 +885,33 @@ static class SyncAudit
             return matched;
         }
 
-        if (recordedSuppressors.TryGetValue(generated.AbsolutePath, out var recorded)
-            && !paired.Contains(recorded)
-            && File.Exists(recorded))
+        string? recorded = null;
+        if (recordedSuppressors.TryGetValue(generated.AbsolutePath, out var recordedFound)
+            && File.Exists(recordedFound))
+        {
+            recorded = recordedFound;
+        }
+
+        if (recorded is not null && !paired.Contains(recorded))
         {
             return recorded;
         }
 
-        return BestFrom(candidates.ByDeclaredType(stem));
+        var declared = BestFrom(candidates.ByDeclaredType(stem));
+
+        if (declared is not null)
+        {
+            return declared;
+        }
+
+        // No unpaired candidate stands: reuse the already paired suppressor so
+        // one hand-written file that suppresses several sibling generated
+        // files pairs with each of them. Callers deduplicate by target and
+        // suppressor pair, so reuse never reports the same pair twice.
+        return BestFrom(candidates.ByFolderAndStem(folder, stem), ignorePaired: true)
+            ?? BestFrom(candidates.ByStem(stem), ignorePaired: true)
+            ?? recorded
+            ?? BestFrom(candidates.ByDeclaredType(stem), ignorePaired: true);
     }
 
     /// <summary>The type stem a generated file renders: its file name without the generated infix and extension.</summary>
@@ -1181,7 +1207,7 @@ static class SyncAudit
         }
 
         var relative = PathText.Relative(model.Config.Root, absolutePath);
-        foreach (var target in model.Config.Sync)
+        foreach (var target in EffectiveTargets(model))
         {
             var pattern = target.Path.Replace('\\', '/');
             var placeholderAt = pattern.IndexOf('{', StringComparison.Ordinal);
@@ -1201,7 +1227,7 @@ static class SyncAudit
     /// <returns>The target path pattern.</returns>
     static string TargetPathOf(ProjectModel model, SyncPlan.SyncBuildOptions options)
     {
-        foreach (var target in model.Config.Sync)
+        foreach (var target in EffectiveTargets(model))
         {
             if (string.IsNullOrWhiteSpace(options.FilterKind)
                 || string.Equals(target.Kind, options.FilterKind, StringComparison.OrdinalIgnoreCase))

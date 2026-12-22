@@ -660,7 +660,10 @@ static partial class SyncPlan
     ///     Domain folder of the aggregate. A disallowed transition whose trigger maps
     ///     more than one refusal code reports a non-blocking warning and writes no guard
     ///     for that transition, so no guard ever throws a guessed exception; every
-    ///     unambiguous transition of the aggregate still gets its guard. A hand-written
+    ///     unambiguous transition of the aggregate still gets its guard. A transition
+    ///     that states its refusal explicitly in its <c>refusal</c> field overrides the
+    ///     inferred mapping for its trigger, so an ambiguous inference resolves to the
+    ///     stated code and writes its guard. A hand-written
     ///     root that already owns its lifecycle and declares no partial body hook writes
     ///     no companion and reports no error, whether or not it is partial, because the
     ///     companion would duplicate the lifecycle and data the hand-written root owns.
@@ -704,6 +707,11 @@ static partial class SyncPlan
             }
 
             var codesByTrigger = RefusalCodesByTriggerOf(model, record, transitions);
+
+            foreach (var (trigger, code) in ExplicitRefusalsByTriggerOf(record))
+            {
+                codesByTrigger[trigger] = [code];
+            }
             var singleByTrigger = codesByTrigger
                 .Where(pair => pair.Value.Count == 1)
                 .ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.Ordinal);
@@ -729,8 +737,18 @@ static partial class SyncPlan
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var folder = Path.Combine(ResolveDotnetFolder(model.Config.Root, target, module), "Domain", plural);
 
-            if (HandWrittenPartialOwnsLifecycle(folder, pascal))
+            if (!CurrentOptions.BypassSuppression
+                && HandWrittenLifecycleSuppressorOf(folder, pascal) is { } lifecycleSuppressor)
             {
+                RecordAudit(new SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    record.Id,
+                    RelativeTo(model.Config.Root, Path.Combine(folder, $"{pascal}.generated.cs")),
+                    "suppressed",
+                    RelativeTo(model.Config.Root, lifecycleSuppressor.Path),
+                    lifecycleSuppressor.Trigger,
+                    $"Hand-written root '{pascal}' owns its lifecycle and suppresses the generated companion."));
                 continue;
             }
 
@@ -756,6 +774,7 @@ static partial class SyncPlan
                 dataFields,
                 pascal,
                 record.Id,
+                module,
                 moduleNamespace,
                 plural,
                 Path.Combine(folder, "Values"),
@@ -1216,6 +1235,59 @@ static partial class SyncPlan
         return byTrigger;
     }
 
+    /// <summary>
+    ///     The refusal code each trigger states explicitly on its transitions, when every
+    ///     row for the trigger that states one agrees on one code: the <c>refusal</c> field
+    ///     of a transition entry, as a refusal identifier such as
+    ///     <c>refusal/lending.copy-not-available</c> or as the bare code such as
+    ///     <c>lending.copy-not-available</c>. A trigger whose rows state conflicting codes
+    ///     stays absent, so its inferred mapping (and any ambiguity warning) stands.
+    /// </summary>
+    /// <param name="aggregate">The aggregate record holding the transitions.</param>
+    /// <returns>The one explicitly stated refusal code of each trigger that states one unambiguously.</returns>
+    private static Dictionary<string, string> ExplicitRefusalsByTriggerOf(Record aggregate)
+    {
+        var codesByTrigger = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        foreach (var entry in aggregate.Objects(RecordFields.Transitions))
+        {
+            var trigger = EntryText(entry, RecordFields.MovedBy).Trim();
+            var refusal = SyncNaming.StripFragment(EntryText(entry, RecordFields.Refusal).Trim());
+
+            if (trigger.Length == 0 || refusal.Length == 0)
+            {
+                continue;
+            }
+
+            var code = RefusalCode.CodeOf(refusal);
+
+            if (code is not { Length: > 0 })
+            {
+                continue;
+            }
+
+            if (!codesByTrigger.TryGetValue(trigger, out var codes))
+            {
+                codes = new HashSet<string>(StringComparer.Ordinal);
+                codesByTrigger.Add(trigger, codes);
+            }
+
+            codes.Add(code);
+        }
+
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var (trigger, codes) in codesByTrigger)
+        {
+            if (codes.Count == 1)
+            {
+                resolved.Add(trigger, codes.First());
+            }
+        }
+
+        return resolved;
+    }
+
     /// <summary>Whether a hand-written non-partial root collides with the generated partial companion: a top-level non-generated type in the aggregate folder carries the root name without <c>partial</c>, so the companion is left to the hand-written type.</summary>
     /// <param name="folder">The Domain folder of the aggregate the companion lands in.</param>
     /// <param name="pascal">The root type name in PascalCase.</param>
@@ -1269,31 +1341,34 @@ static partial class SyncPlan
     }
 
     /// <summary>
-    ///     Whether a hand-written root already owns its lifecycle without declaring a
-    ///     guard body hook, regardless of the <c>partial</c> modifier: a top-level part
-    ///     in the aggregate folder declares a <c>State</c> property or a constructor, and
-    ///     no part declares a partial method whose name ends with <c>Body</c>, so a
-    ///     generated companion would duplicate the lifecycle and data the hand-written
-    ///     root owns.
+    ///     The hand-written file whose root already owns its lifecycle without declaring a
+    ///     guard body hook, when one stands: a top-level part in the aggregate folder
+    ///     declares a <c>State</c> property or a constructor, and no part declares a
+    ///     partial method whose name ends with <c>Body</c>, so a generated companion would
+    ///     duplicate the lifecycle and data the hand-written root owns. Generated files
+    ///     from an earlier sync are the standard itself, not an override, and files
+    ///     deleted in the active adoption pass never suppress.
     /// </summary>
     /// <param name="folder">The Domain folder of the aggregate the companion lands in.</param>
     /// <param name="pascal">The root type name in PascalCase.</param>
-    /// <returns>True when a hand-written root owns its lifecycle and declares no partial body hook.</returns>
-    private static bool HandWrittenPartialOwnsLifecycle(string folder, string pascal)
+    /// <returns>The first file declaring the lifecycle the hand-written root owns and its trigger, or null when no hand-written root owns its lifecycle without a body hook.</returns>
+    private static (string Path, string Trigger)? HandWrittenLifecycleSuppressorOf(string folder, string pascal)
     {
         if (!Directory.Exists(folder))
         {
-            return false;
+            return null;
         }
 
-        var ownsLifecycle = false;
+        string? lifecyclePath = null;
+        var lifecyclePartial = false;
         var hasBodyHook = false;
 
         try
         {
             foreach (var file in Directory.GetFiles(folder, "*.cs"))
             {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsDeletedPath(file))
                 {
                     continue;
                 }
@@ -1317,12 +1392,13 @@ static partial class SyncPlan
                         continue;
                     }
 
-                    if (!ownsLifecycle
+                    if (lifecyclePath is null
                         && (declaration.Members.OfType<PropertyDeclarationSyntax>()
                                 .Any(property => property.Identifier.ValueText == "State")
                             || declaration.Members.OfType<ConstructorDeclarationSyntax>().Any()))
                     {
-                        ownsLifecycle = true;
+                        lifecyclePath = file;
+                        lifecyclePartial = declaration.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword);
                     }
 
                     if (!hasBodyHook
@@ -1337,10 +1413,12 @@ static partial class SyncPlan
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
 
-        return ownsLifecycle && !hasBodyHook;
+        return hasBodyHook || lifecyclePath is null
+            ? null
+            : (lifecyclePath, lifecyclePartial ? "partial-companion" : "non-partial-type");
     }
 
     /// <summary>
@@ -1435,6 +1513,7 @@ static partial class SyncPlan
     /// <param name="fields">The typed fields to walk, in record order.</param>
     /// <param name="pascal">The root type name in PascalCase, for fall-back summaries.</param>
     /// <param name="aggregateId">The aggregate identifier, such as aggregate/lending.loan, carried as the <c>#data</c> trace mark of every hoisted class.</param>
+    /// <param name="module">The kebab-case module of the aggregate.</param>
     /// <param name="moduleNamespace">The namespace of the module the root belongs to.</param>
     /// <param name="plural">The plural aggregate folder name in PascalCase.</param>
     /// <param name="valuesFolder">The Values folder the standalone classes land in.</param>
@@ -1446,6 +1525,7 @@ static partial class SyncPlan
         IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
         string pascal,
         string aggregateId,
+        string module,
         string moduleNamespace,
         string plural,
         string valuesFolder,
@@ -1463,27 +1543,42 @@ static partial class SyncPlan
 
             var typeName = field.NestedTypeName;
 
-            if (emitted.Add(typeName)
-                && (CurrentOptions.BypassSuppression || !HasHandWrittenValuesRecord(valuesFolder, typeName)))
+            if (emitted.Add(typeName))
             {
-                var summary = DataRecordSummaryOf(field, pascal);
-                var shallow = field.NestedFields
-                    .Select(child => new DomainEventsRenderer.DomainEventField(child.Name, child.CSharpType, child.Identifies))
-                    .ToList();
-                var usings = FieldUsingsOf(shallow, moduleNamespace, model, target);
+                if (!CurrentOptions.BypassSuppression
+                    && HandWrittenValuesSuppressorOf(valuesFolder, typeName) is { } valuesSuppressor)
+                {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        aggregateId,
+                        RelativeTo(model.Config.Root, Path.Combine(valuesFolder, $"{typeName}.generated.cs")),
+                        "suppressed",
+                        RelativeTo(model.Config.Root, valuesSuppressor),
+                        "non-partial-type",
+                        $"Hand-written value record '{typeName}' suppresses the generated standalone record."));
+                }
+                else
+                {
+                    var summary = DataRecordSummaryOf(field, pascal);
+                    var shallow = field.NestedFields
+                        .Select(child => new DomainEventsRenderer.DomainEventField(child.Name, child.CSharpType, child.Identifies))
+                        .ToList();
+                    var usings = FieldUsingsOf(shallow, moduleNamespace, model, target);
 
-                files.Add(new SyncedFile(
-                    Path.Combine(valuesFolder, $"{typeName}.generated.cs"),
-                    AggregateTransitionGuardsRenderer.RenderNestedRecordDotnet(
-                        typeName,
-                        field.NestedFields,
-                        summary,
-                        moduleNamespace + ".Domain." + plural + ".Values",
-                        usings,
-                        aggregateId)));
+                    files.Add(new SyncedFile(
+                        Path.Combine(valuesFolder, $"{typeName}.generated.cs"),
+                        AggregateTransitionGuardsRenderer.RenderNestedRecordDotnet(
+                            typeName,
+                            field.NestedFields,
+                            summary,
+                            moduleNamespace + ".Domain." + plural + ".Values",
+                            usings,
+                            aggregateId)));
+                }
             }
 
-            AddStandaloneDataRecords(field.NestedFields, pascal, aggregateId, moduleNamespace, plural, valuesFolder, model, target, files, emitted);
+            AddStandaloneDataRecords(field.NestedFields, pascal, aggregateId, module, moduleNamespace, plural, valuesFolder, model, target, files, emitted);
         }
     }
 
@@ -1510,15 +1605,15 @@ static partial class SyncPlan
     /// <returns>The humanized singular name text.</returns>
     private static string HumanizedSingularDataField(string name) => HumanizedDataField(SyncNaming.Singular(name));
 
-    /// <summary>Whether a hand-written type with the hoisted name already stands in the Values folder, so the generated standalone class must not duplicate it.</summary>
+    /// <summary>The hand-written file suppressing one hoisted standalone class, when a hand-written type with the hoisted name already stands in the Values folder, so the generated standalone class must not duplicate it.</summary>
     /// <param name="valuesFolder">The Values folder of the aggregate.</param>
     /// <param name="typeName">The hoisted top-level type name.</param>
-    /// <returns>True when a non-generated file under the folder declares a top-level type of that name.</returns>
-    private static bool HasHandWrittenValuesRecord(string valuesFolder, string typeName)
+    /// <returns>The first non-generated file under the folder declaring a top-level type of that name, or null when none stands.</returns>
+    private static string? HandWrittenValuesSuppressorOf(string valuesFolder, string typeName)
     {
         if (!Directory.Exists(valuesFolder))
         {
-            return false;
+            return null;
         }
 
         try
@@ -1548,17 +1643,17 @@ static partial class SyncPlan
                     if (declaration.Parent is not TypeDeclarationSyntax
                         && declaration.Identifier.ValueText == typeName)
                     {
-                        return true;
+                        return file;
                     }
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>The using namespaces one root companion needs, in sorted order: the kernel domain contract, the identifier folder of the root, its states and exceptions folders when it uses them, its Values folder when a hoisted standalone class is referenced, and the namespaces its typed fields and act arguments need.</summary>

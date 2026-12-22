@@ -443,7 +443,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every subfolder under one Notifications notification folder, which holds files only, and every file in it outside the notification, deduplication key and dispatcher files with their hand-written partial companions.</summary>
+    /// <summary>Reports every subfolder under one Notifications notification folder, which holds files only, and every file in it outside the sealed generated notification, deduplication key and dispatcher files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="notification">The absolute notification folder under Notifications.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -458,16 +458,13 @@ internal static partial class ClosedFolderChecks
             name + "Notification.generated.cs",
             name + "NotificationDeduplicationKey.generated.cs",
             name + "NotificationDispatcher.generated.cs",
-            name + "Notification.cs",
-            name + "NotificationDeduplicationKey.cs",
-            name + "NotificationDispatcher.cs",
         };
 
         foreach (var file in ChildFiles(notification, findings))
         {
             if (!admitted.Contains(Path.GetFileName(file)))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in notification '{name}', which holds only '{name}Notification.generated.cs', '{name}NotificationDeduplicationKey.generated.cs', '{name}NotificationDispatcher.generated.cs' and their hand-written partial companions '{name}Notification.cs', '{name}NotificationDeduplicationKey.cs' and '{name}NotificationDispatcher.cs'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in notification '{name}', which holds only '{name}Notification.generated.cs', '{name}NotificationDeduplicationKey.generated.cs' and '{name}NotificationDispatcher.generated.cs'.", file, 1, null));
             }
         }
     }
@@ -516,10 +513,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(webApi, findings))
         {
-            if (owned.Count > 0)
-            {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in WebApi/, which holds only one folder per aggregate and use case, plus a 'Refusals/' folder.", file, 1, null));
-            }
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in WebApi/, which holds only one folder per aggregate and use case, plus a 'Refusals/' folder.", file, 1, null));
         }
     }
 
@@ -561,10 +555,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(mcp, findings))
         {
-            if (owned.Count > 0)
-            {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Mcp/, which holds only one folder per aggregate and use case.", file, 1, null));
-            }
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Mcp/, which holds only one folder per aggregate and use case.", file, 1, null));
         }
     }
 
@@ -1020,6 +1011,14 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(fileName, name + "Mappings.cs", StringComparison.Ordinal)
+                && model is not null
+                && !HasCustomHandlerRecord(model, name))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' is a hand-written mappings companion; it exists only when the use case record sets 'customHandler: true'.", file, 1, null));
+                continue;
+            }
+
             if (!ActorRootSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal) || normalizedFileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits flat in use case '{name}'; its sub-type moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
@@ -1089,6 +1088,15 @@ internal static partial class ClosedFolderChecks
         }
     }
 
+    /// <summary>Whether one use case record declares <c>customHandler: true</c>: the record whose name the use case folder takes and whose raw fields set the flag.</summary>
+    /// <param name="model">The loaded project model holding the parsed backend trees.</param>
+    /// <param name="useCaseName">The use case folder name as written on disk.</param>
+    /// <returns>True when a use case record for the folder sets <c>customHandler: true</c>; otherwise false.</returns>
+    private static bool HasCustomHandlerRecord(ProjectModel model, string useCaseName) =>
+        model.Records.Any(record => record.Type == RecordTypes.UseCase
+            && string.Equals(Naming.Pascal(NameOf(record)), useCaseName, StringComparison.Ordinal)
+            && record.Flag("customHandler"));
+
     /// <summary>Decides whether a file name is a hand-written pipeline definition for one message: the message name, a non-empty PascalCase ASCII concern, and the Definition suffix.</summary>
     /// <param name="fileName">The file name as written on disk.</param>
     /// <param name="message">The use case message name, such as BorrowCopyCommand.</param>
@@ -1148,7 +1156,7 @@ internal static partial class ClosedFolderChecks
         return true;
     }
 
-    /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint, its endpoint contract and its standalone permissions and refusal codes files, each request or response beside the endpoint, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>
+    /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint and its sealed generated endpoint contract, permissions and refusal codes files, each request or response beside the endpoint, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under WebApi.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -1186,11 +1194,8 @@ internal static partial class ClosedFolderChecks
         var endpoint = name + "Endpoint.cs";
         var generatedEndpoint = name + "Endpoint.generated.cs";
         var endpointContract = name + "EndpointContract.generated.cs";
-        var handWrittenEndpointContract = name + "EndpointContract.cs";
         var permissions = name + "Permissions.generated.cs";
-        var handWrittenPermissions = name + "Permissions.cs";
         var refusalCodes = name + "RefusalCodes.generated.cs";
-        var handWrittenRefusalCodes = name + "RefusalCodes.cs";
 
         foreach (var file in files)
         {
@@ -1212,11 +1217,8 @@ internal static partial class ClosedFolderChecks
             }
 
             if (string.Equals(fileName, endpointContract, StringComparison.Ordinal)
-                || string.Equals(fileName, handWrittenEndpointContract, StringComparison.Ordinal)
                 || string.Equals(fileName, permissions, StringComparison.Ordinal)
-                || string.Equals(fileName, handWrittenPermissions, StringComparison.Ordinal)
                 || string.Equals(fileName, refusalCodes, StringComparison.Ordinal)
-                || string.Equals(fileName, handWrittenRefusalCodes, StringComparison.Ordinal)
                 || string.Equals(fileName, generatedEndpoint, StringComparison.Ordinal))
             {
                 continue;

@@ -28,6 +28,9 @@ internal static class PlatformTypeLocator
         /// <summary>Gets or sets the source-tree set the indexes were built from.</summary>
         public IReadOnlyDictionary<string, SyntaxTree>? SourceTreesSnapshot { get; set; }
 
+        /// <summary>Gets or sets the normalized deleted-path set the indexes were built for, so an adoption pass reuses one filtered cache instead of falling back to per-query disk scans.</summary>
+        public HashSet<string> DeletedPathsSnapshot { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Gets or sets the normalized paths of every source tree in the snapshot, so disk indexes skip files the model already parsed.</summary>
         public HashSet<string> SourceTreeKeys { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -106,27 +109,32 @@ internal static class PlatformTypeLocator
         public SortedSet<string> HelperUsings { get; } = new(StringComparer.Ordinal);
     }
 
-    /// <summary>Returns the coherent per-model lookup cache when <see cref="ProjectModel.SourceTrees" /> is populated, or null for synthetic test models whose files live only on disk.</summary>
+    /// <summary>Returns the coherent per-model lookup cache when <see cref="ProjectModel.SourceTrees" /> is populated, or null for synthetic test models whose files live only on disk. The cache keys on the model snapshot and the active deleted-path set: a deleted-path pass builds one filtered cache per (model, deleted set) and reuses it for every lookup instead of rescanning per query.</summary>
     /// <param name="model">The built project model.</param>
-    /// <returns>The coherent <see cref="LocatorCache" /> for <paramref name="model" />, or null when unpopulated or during deleted-path simulation.</returns>
+    /// <returns>The coherent <see cref="LocatorCache" /> for <paramref name="model" />, or null when unpopulated.</returns>
     private static LocatorCache? GetCache(ProjectModel model)
     {
         var count = model.SourceTrees.Count;
-        if (count == 0 || SyncPlan.CurrentOptions.DeletedPaths is { Count: > 0 })
+
+        if (count == 0)
         {
             return null;
         }
 
+        var deletedPaths = DeletedPathsSnapshotOf();
         var cache = CacheByModel.GetOrCreateValue(model);
+
         if (cache.SourceTreesSnapshot is null
             || !ReferenceEquals(cache.SourceTreesSnapshot, model.SourceTrees)
-            || cache.SourceTreeCount != count)
+            || cache.SourceTreeCount != count
+            || !cache.DeletedPathsSnapshot.SetEquals(deletedPaths))
         {
             lock (cache)
             {
                 if (cache.SourceTreesSnapshot is null
                     || !ReferenceEquals(cache.SourceTreesSnapshot, model.SourceTrees)
-                    || cache.SourceTreeCount != count)
+                    || cache.SourceTreeCount != count
+                    || !cache.DeletedPathsSnapshot.SetEquals(deletedPaths))
                 {
                     cache.SharedNamespaces.Clear();
                     cache.KernelNamespaces.Clear();
@@ -142,7 +150,14 @@ internal static class PlatformTypeLocator
 
                     foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
                     {
-                        sourceTreeKeys.Add(NormalizeKey(file));
+                        var key = NormalizeKey(file);
+                        sourceTreeKeys.Add(key);
+
+                        if (deletedPaths.Contains(key))
+                        {
+                            continue;
+                        }
+
                         var facts = ExtractTreeFacts(tree);
                         MergeIndexFacts(allTrees, facts);
 
@@ -170,11 +185,26 @@ internal static class PlatformTypeLocator
                     cache.KernelRoots = KernelRootsOf(model.Config);
                     cache.SourceTreesSnapshot = model.SourceTrees;
                     cache.SourceTreeCount = count;
+                    cache.DeletedPathsSnapshot = deletedPaths;
                 }
             }
         }
 
         return cache;
+    }
+
+    /// <summary>The normalized deleted-path set of the active sync build, or an empty set outside a deleted-path pass. Each cache build snapshots its own copy, so a later pass with a different set rebuilds instead of mutating a published snapshot.</summary>
+    /// <returns>The normalized deleted paths of the active build options.</returns>
+    private static HashSet<string> DeletedPathsSnapshotOf()
+    {
+        var deleted = SyncPlan.CurrentOptions.DeletedPaths;
+
+        if (deleted is null || deleted.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return new HashSet<string>(deleted.Select(NormalizeKey), StringComparer.OrdinalIgnoreCase);
     }
     /// <summary>
     ///     Resolves the declared C# namespace of <paramref name="typeName" /> by scanning
@@ -1089,6 +1119,11 @@ internal static class PlatformTypeLocator
             }
 
             if (cache.SourceTreeKeys.Contains(NormalizeKey(file)) || model.SourceTrees.ContainsKey(file))
+            {
+                continue;
+            }
+
+            if (SyncPlan.IsDeletedPath(file))
             {
                 continue;
             }

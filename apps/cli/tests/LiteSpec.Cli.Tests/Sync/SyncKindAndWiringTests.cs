@@ -183,7 +183,11 @@ public sealed class SyncKindAndWiringTests
     {
         using var temp = ModelFixture.Prepare("small");
         SetProductName(temp.Path);
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingModule.cs"));
+        var handModule = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingModule.cs");
+        if (File.Exists(handModule))
+        {
+            File.Delete(handModule);
+        }
         var staleWiringFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Startup", "LendingModuleWiring.generated.cs");
 
         if (File.Exists(staleWiringFile))

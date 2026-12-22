@@ -72,7 +72,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         {
             return;
         }
-        var roots = RootSymbols(method, declaration, model, hasAggregateBase);
+        var roots = RootSymbols(method, declaration, model, context.Compilation, hasAggregateBase);
         if (roots.Count == 0)
         {
             return;
@@ -121,7 +121,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     private static void CollectActViolations(
         IOperation operation, IMethodSymbol method, Dictionary<ISymbol, ISymbol> rootMap, Compilation compilation, List<(Location, string)> violations)
     {
-        var actsByRoot = new Dictionary<ISymbol, List<IInvocationOperation>>(SymbolEqualityComparer.Default);
+        var actsByRoot = new Dictionary<ISymbol, List<(Location Location, string Name)>>(SymbolEqualityComparer.Default);
         var ordered = new List<(ISymbol Root, IInvocationOperation Call, bool IsGuard)>();
         var visited = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default) { method.OriginalDefinition };
         CollectActs(operation, method.ContainingType, rootMap, actsByRoot, ordered, compilation, visited);
@@ -159,8 +159,8 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             {
                 var act = acts[index];
                 violations.Add((
-                    MemberLocation(act),
-                    $"invokes multiple acts on '{rootTypeName}' ('{first.TargetMethod.Name}' then '{act.TargetMethod.Name}')"));
+                    act.Location,
+                    $"invokes multiple acts on '{rootTypeName}' ('{first.Name}' then '{act.Name}')"));
             }
         }
     }
@@ -175,7 +175,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <param name="visited">The helper methods on the current expansion stack, by original definition.</param>
     private static void CollectActs(
         IOperation? operation, INamedTypeSymbol? handler, Dictionary<ISymbol, ISymbol> rootMap,
-        Dictionary<ISymbol, List<IInvocationOperation>> actsByRoot,
+        Dictionary<ISymbol, List<(Location Location, string Name)>> actsByRoot,
         List<(ISymbol Root, IInvocationOperation Call, bool IsGuard)> ordered,
         Compilation compilation, HashSet<IMethodSymbol> visited)
     {
@@ -191,7 +191,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             {
                 if (IsAct(invocation.TargetMethod))
                 {
-                    AddAct(actsByRoot, canonical, invocation);
+                    AddAct(actsByRoot, canonical, MemberLocation(invocation), invocation.TargetMethod.Name);
                     ordered.Add((canonical, invocation, IsGuard: false));
                 }
                 else if (IsSeparateGuard(invocation.TargetMethod))
@@ -199,14 +199,121 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
                     ordered.Add((canonical, invocation, IsGuard: true));
                 }
             }
+            else if (CanonicalRoot(invocation.Instance, rootMap) is { } mutatedRoot
+                && IsCollectionMutation(invocation.TargetMethod))
+            {
+                AddAct(actsByRoot, mutatedRoot, MemberLocation(invocation), invocation.TargetMethod.Name);
+            }
 
             ExpandHelperCall(invocation, handler, rootMap, actsByRoot, ordered, compilation, visited);
+        }
+        else if (operation is ISimpleAssignmentOperation simpleAssignment
+            && MutationActOf(simpleAssignment.Target, rootMap) is { } simpleAct)
+        {
+            AddAct(actsByRoot, simpleAct.Root, simpleAct.Location, simpleAct.Name);
+        }
+        else if (operation is ICompoundAssignmentOperation compoundAssignment
+            && MutationActOf(compoundAssignment.Target, rootMap) is { } compoundAct)
+        {
+            AddAct(actsByRoot, compoundAct.Root, compoundAct.Location, compoundAct.Name);
         }
 
         foreach (var child in operation.ChildOperations)
         {
             CollectActs(child, handler, rootMap, actsByRoot, ordered, compilation, visited);
         }
+    }
+
+    /// <summary>Returns the mutating act a member assignment target performs on its root, or null when the target writes no root member.</summary>
+    /// <param name="target">The assignment target operation under inspection.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <returns>The canonical root, name location, and member name of the write, or null for a bare local or parameter write.</returns>
+    private static (ISymbol Root, Location Location, string Name)? MutationActOf(IOperation target, Dictionary<ISymbol, ISymbol> rootMap)
+    {
+        switch (UnwrapOperation(target))
+        {
+            case IPropertyReferenceOperation property when property.Instance is not null:
+                return CanonicalRoot(property.Instance, rootMap) is { } propertyRoot
+                    ? (propertyRoot, MemberNameLocation(property), property.Property.Name)
+                    : null;
+            case IFieldReferenceOperation field when field.Instance is not null:
+                return CanonicalRoot(field.Instance, rootMap) is { } fieldRoot
+                    ? (fieldRoot, MemberNameLocation(field), field.Field.Name)
+                    : null;
+            case IArrayElementReferenceOperation element:
+                return CanonicalRoot(element.ArrayReference, rootMap) is { } elementRoot
+                    ? (elementRoot, element.Syntax.GetLocation(), "element")
+                    : null;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Returns the location of the written member name of a member reference.</summary>
+    /// <param name="member">The member reference operation under inspection.</param>
+    /// <returns>The member name location, or the reference location.</returns>
+    private static Location MemberNameLocation(IMemberReferenceOperation member)
+    {
+        if (member.Syntax is MemberAccessExpressionSyntax access)
+        {
+            return access.Name.GetLocation();
+        }
+
+        if (member.Syntax is MemberBindingExpressionSyntax binding)
+        {
+            return binding.Name.GetLocation();
+        }
+
+        return member.Syntax.GetLocation();
+    }
+
+    /// <summary>Returns true when the method mutates a collection it runs on; otherwise false.</summary>
+    /// <param name="method">The invoked method under inspection.</param>
+    /// <returns>True for Add, Insert, Remove, Clear, and their kin on a collection type.</returns>
+    private static bool IsCollectionMutation(IMethodSymbol method)
+    {
+        if (method.MethodKind != MethodKind.Ordinary || method.IsStatic)
+        {
+            return false;
+        }
+
+        if (method.Name is not ("Add" or "AddRange" or "Insert" or "InsertRange" or "Remove" or "RemoveAt"
+            or "RemoveAll" or "Clear" or "Push" or "Pop" or "NonBlockingPush" or "NonBlockingPop"
+            or "Enqueue" or "Dequeue" or "TryAdd" or "TryRemove" or "TryTake" or "SetItem" or "UnionWith"
+            or "IntersectWith" or "ExceptWith" or "SymmetricExceptWith" or "Sort" or "Reverse"))
+        {
+            return false;
+        }
+
+        var containing = method.ContainingType;
+        if (containing is null)
+        {
+            return false;
+        }
+
+        return containing.Name is "List" or "HashSet" or "SortedSet" or "Dictionary" or "SortedDictionary"
+            or "Collection" or "ObservableCollection" or "Queue" or "Stack" or "ConcurrentQueue"
+            or "ConcurrentStack" or "ConcurrentBag" or "BlockingCollection"
+            || ImplementsCollectionContract(containing);
+    }
+
+    /// <summary>Returns true when the type implements a generic collection contract; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when one implemented contract is ICollection, IList, IDictionary, ISet, or IReadOnlyCollection with a mutating shape.</returns>
+    private static bool ImplementsCollectionContract(INamedTypeSymbol type)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name is "ICollection" or "IList" or "IDictionary" or "ISet")
+            {
+                return true;
+            }
+        }
+
+        return type.Name.EndsWith("Collection", StringComparison.Ordinal)
+            || type.Name.EndsWith("List", StringComparison.Ordinal)
+            || type.Name.EndsWith("Set", StringComparison.Ordinal)
+            || type.Name.EndsWith("Bag", StringComparison.Ordinal);
     }
 
     /// <summary>Returns true when the method is a separate state guard call on a root; otherwise false.</summary>
@@ -288,7 +395,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <param name="visited">The helper methods on the current expansion stack, by original definition.</param>
     private static void ExpandHelperCall(
         IInvocationOperation invocation, INamedTypeSymbol? handler, Dictionary<ISymbol, ISymbol> rootMap,
-        Dictionary<ISymbol, List<IInvocationOperation>> actsByRoot,
+        Dictionary<ISymbol, List<(Location Location, string Name)>> actsByRoot,
         List<(ISymbol Root, IInvocationOperation Call, bool IsGuard)> ordered,
         Compilation compilation, HashSet<IMethodSymbol> visited)
     {
@@ -405,8 +512,9 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <summary>Adds one act to its root group.</summary>
     /// <param name="actsByRoot">The acts collected so far, grouped by root symbol.</param>
     /// <param name="root">The root symbol the act runs on.</param>
-    /// <param name="invocation">The invocation operation whose target the check reads.</param>
-    private static void AddAct(Dictionary<ISymbol, List<IInvocationOperation>> actsByRoot, ISymbol root, IInvocationOperation invocation)
+    /// <param name="location">The location of the act name.</param>
+    /// <param name="name">The act name.</param>
+    private static void AddAct(Dictionary<ISymbol, List<(Location Location, string Name)>> actsByRoot, ISymbol root, Location location, string name)
     {
         if (!actsByRoot.TryGetValue(root, out var acts))
         {
@@ -414,7 +522,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
             actsByRoot[root] = acts;
         }
 
-        acts.Add(invocation);
+        acts.Add((location, name));
     }
 
     /// <summary>Collects a violation for each handler branch on root state.</summary>
@@ -730,7 +838,14 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     /// <param name="instance">The receiver operation under inspection, or null when the call has none.</param>
     /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
     /// <returns>True when the chain reaches a root local, parameter, field, or property.</returns>
-    private static bool ReceiverBottomsAtRoot(IOperation? instance, Dictionary<ISymbol, ISymbol> rootMap)
+    private static bool ReceiverBottomsAtRoot(IOperation? instance, Dictionary<ISymbol, ISymbol> rootMap) =>
+        CanonicalRoot(instance, rootMap) is not null;
+
+    /// <summary>Returns the canonical root a receiver chain bottoms at, or null when it bottoms at none.</summary>
+    /// <param name="instance">The receiver operation under inspection, or null when the call has none.</param>
+    /// <param name="rootMap">The receiver symbols mapped to the canonical root each one aliases.</param>
+    /// <returns>The canonical root symbol the chain reaches, or null.</returns>
+    private static ISymbol? CanonicalRoot(IOperation? instance, Dictionary<ISymbol, ISymbol> rootMap)
     {
         var current = instance;
         while (current is not null)
@@ -741,7 +856,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
                 case IPropertyReferenceOperation property:
                     if (property.Instance is null)
                     {
-                        return rootMap.ContainsKey(property.Property);
+                        return rootMap.TryGetValue(property.Property, out var propertyRoot) ? propertyRoot : null;
                     }
 
                     current = property.Instance;
@@ -749,7 +864,7 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
                 case IFieldReferenceOperation field:
                     if (field.Instance is null)
                     {
-                        return rootMap.ContainsKey(field.Field);
+                        return rootMap.TryGetValue(field.Field, out var fieldRoot) ? fieldRoot : null;
                     }
 
                     current = field.Instance;
@@ -764,11 +879,13 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
                     current = invocation.Instance;
                     break;
                 default:
-                    return ReceiverSymbol(current) is { } symbol && rootMap.ContainsKey(symbol);
+                    return ReceiverSymbol(current) is { } symbol && rootMap.TryGetValue(symbol, out var canonical)
+                        ? canonical
+                        : null;
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>Returns the underlying operation after stripping conversions and parentheses.</summary>
@@ -846,39 +963,19 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
     private static bool IsNullPattern(IIsPatternOperation pattern) =>
         pattern.Pattern is IConstantPatternOperation { Value: { } value } && IsNullConstant(value);
 
-    /// <summary>Returns the root symbols a handler method loads or receives as its aggregate root.</summary>
+    /// <summary>Returns the root symbols every method of the handler type loads or receives as its aggregate root.</summary>
     /// <param name="method">The handler method under inspection.</param>
     /// <param name="declaration">The method declaration under inspection.</param>
     /// <param name="model">The semantic model of the declaration tree.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve the sibling methods.</param>
     /// <param name="hasAggregateBase">True when the compilation or its references declare an AggregateRoot base type.</param>
-    /// <returns>The parameter and local symbols typed as an aggregate root.</returns>
-    private static HashSet<ISymbol> RootSymbols(IMethodSymbol method, MethodDeclarationSyntax declaration, SemanticModel model, bool hasAggregateBase)
+    /// <returns>The parameter and local symbols typed as an aggregate root, across the entry method and its helpers.</returns>
+    private static HashSet<ISymbol> RootSymbols(IMethodSymbol method, MethodDeclarationSyntax declaration, SemanticModel model, Compilation compilation, bool hasAggregateBase)
     {
         var roots = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
 
-        foreach (var parameter in method.Parameters)
-        {
-            if (!parameter.IsImplicitlyDeclared && IsRootType(parameter.Type, hasAggregateBase))
-            {
-                roots.Add(parameter);
-            }
-        }
-
-        foreach (var declarator in declaration.DescendantNodes().OfType<VariableDeclaratorSyntax>())
-        {
-            if (model.GetDeclaredSymbol(declarator) is ILocalSymbol local && IsRootType(local.Type, hasAggregateBase))
-            {
-                roots.Add(local);
-            }
-        }
-
-        foreach (var designation in declaration.DescendantNodes().OfType<SingleVariableDesignationSyntax>())
-        {
-            if (model.GetDeclaredSymbol(designation) is ILocalSymbol local && IsRootType(local.Type, hasAggregateBase))
-            {
-                roots.Add(local);
-            }
-        }
+        CollectMethodRoots(method, declaration, model, hasAggregateBase, roots);
+        CollectSiblingMethodRoots(method.ContainingType, compilation, hasAggregateBase, roots);
 
         if (method.ContainingType is INamedTypeSymbol handler)
         {
@@ -903,6 +1000,71 @@ public sealed class SingleAggregateActAnalyzer : LayerAnalyzer
         }
 
         return roots;
+    }
+
+    /// <summary>Collects the root parameters and locals of one method into the root set.</summary>
+    /// <param name="method">The method under inspection.</param>
+    /// <param name="declaration">The method declaration under inspection.</param>
+    /// <param name="model">The semantic model of the declaration tree.</param>
+    /// <param name="hasAggregateBase">True when the compilation or its references declare an AggregateRoot base type.</param>
+    /// <param name="roots">The root symbols collected so far.</param>
+    private static void CollectMethodRoots(IMethodSymbol method, MethodDeclarationSyntax declaration, SemanticModel model, bool hasAggregateBase, HashSet<ISymbol> roots)
+    {
+        foreach (var parameter in method.Parameters)
+        {
+            if (!parameter.IsImplicitlyDeclared && IsRootType(parameter.Type, hasAggregateBase))
+            {
+                roots.Add(parameter);
+            }
+        }
+
+        foreach (var declarator in declaration.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        {
+            if (model.GetDeclaredSymbol(declarator) is ILocalSymbol local && IsRootType(local.Type, hasAggregateBase))
+            {
+                roots.Add(local);
+            }
+        }
+
+        foreach (var designation in declaration.DescendantNodes().OfType<SingleVariableDesignationSyntax>())
+        {
+            if (model.GetDeclaredSymbol(designation) is ILocalSymbol local && IsRootType(local.Type, hasAggregateBase))
+            {
+                roots.Add(local);
+            }
+        }
+    }
+
+    /// <summary>Collects the root parameters and locals of every sibling method the handler type declares, entry points and private helpers alike.</summary>
+    /// <param name="handler">The handler type holding the method under inspection.</param>
+    /// <param name="compilation">The compilation whose semantic models resolve the sibling methods.</param>
+    /// <param name="hasAggregateBase">True when the compilation or its references declare an AggregateRoot base type.</param>
+    /// <param name="roots">The root symbols collected so far.</param>
+    private static void CollectSiblingMethodRoots(INamedTypeSymbol? handler, Compilation compilation, bool hasAggregateBase, HashSet<ISymbol> roots)
+    {
+        if (handler is null)
+        {
+            return;
+        }
+
+        foreach (var reference in handler.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is not TypeDeclarationSyntax typeDeclaration)
+            {
+                continue;
+            }
+
+#pragma warning disable RS1030 // The collection reads only the handler own method bodies.
+            var model = compilation.GetSemanticModel(typeDeclaration.SyntaxTree);
+#pragma warning restore RS1030
+            foreach (var sibling in typeDeclaration.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (model.GetDeclaredSymbol(sibling) is IMethodSymbol siblingSymbol)
+                {
+                    CollectMethodRoots(siblingSymbol, sibling, model, hasAggregateBase, roots);
+                }
+            }
+        }
     }
 
     /// <summary>Returns true when the compilation or any referenced assembly declares an AggregateRoot generic base type; otherwise false.</summary>

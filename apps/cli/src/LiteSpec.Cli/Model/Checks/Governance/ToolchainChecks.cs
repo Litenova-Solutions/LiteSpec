@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Files;
+using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using static LiteSpec.Cli.Model.Checks.ProseText;
@@ -60,7 +61,16 @@ internal static class ToolchainChecks
         }
 
         var tool = ReadToolPin(root);
-        var analyzer = ReadAnalyzerPin(root);
+        var projectFiles = ProjectFiles(root).ToList();
+        var analyzer = ReadAnalyzerPin(projectFiles);
+
+        // A claimed .NET implementation with a central package file or a tool manifest but no analyzer
+        // reference reports drift even when every stated pin agrees: the missing reference is the drift.
+        if (MissingAnalyzer(model, root, projectFiles) is { } missing)
+        {
+            findings.Add(missing);
+            return;
+        }
 
         if (tool is null && analyzer is null)
         {
@@ -108,6 +118,94 @@ internal static class ToolchainChecks
         var runningText = running is null ? "the running CLI names no version" : $"the running CLI is {running}";
 
         return $"The toolchain names different LiteSpec builds: {toolText}, {analyzerText}, and {runningText}; move all three to one LiteSpec build.";
+    }
+
+    /// <summary>The drift finding for a claimed .NET implementation that references no LiteSpec.Analyzers package.</summary>
+    /// <param name="model">The loaded project model that holds the project configuration.</param>
+    /// <param name="root">The consumer root.</param>
+    /// <param name="projectFiles">Every central package file and project under the root.</param>
+    /// <returns>The finding, or null when the project claims no .NET implementation project, states neither a central package file nor a tool manifest, or references the analyzers somewhere in its build files.</returns>
+    private static Finding? MissingAnalyzer(ProjectModel model, string root, List<string> projectFiles)
+    {
+        var apiSrc = Path.Combine(root, "apps", "api", "src");
+        var backendRoots = SourceRoots.BackendRoots(model.Config);
+        string? claimed = null;
+
+        foreach (var file in projectFiles)
+        {
+            if (!file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (SourceRoots.IsUnder(apiSrc, file) || backendRoots.Any(backend => SourceRoots.IsUnder(backend, file)))
+            {
+                claimed = file;
+                break;
+            }
+        }
+
+        if (claimed is null)
+        {
+            return null;
+        }
+
+        var central = projectFiles
+            .Where(file => Path.GetFileName(file).Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .FirstOrDefault();
+        var toolManifest = Path.Combine(root, ".config", "dotnet-tools.json");
+        var hasToolManifest = File.Exists(toolManifest);
+
+        if (central is null && !hasToolManifest)
+        {
+            return null;
+        }
+
+        if (ReferencesAnalyzers(root))
+        {
+            return null;
+        }
+
+        var place = central ?? (hasToolManifest ? toolManifest : claimed);
+        var source = central is not null ? "Directory.Packages.props" : "the tool manifest";
+        var project = Path.GetFileName(claimed);
+        var running = RunningVersion();
+        var message = running is null
+            ? $"No build file references LiteSpec.Analyzers, but the .NET implementation project '{project}' and {source} name one LiteSpec build; reference LiteSpec.Analyzers in the build files."
+            : $"No build file references LiteSpec.Analyzers, but the .NET implementation project '{project}' and {source} name one LiteSpec build; reference LiteSpec.Analyzers {running} in the build files.";
+
+        return new Finding(DriftCode, message, place, 1, null);
+    }
+
+    /// <summary>Whether any build file under the root names the LiteSpec.Analyzers package in a package element, with or without a version.</summary>
+    /// <param name="root">The consumer root.</param>
+    /// <returns>True when a props, targets or project file references the analyzers; otherwise false.</returns>
+    private static bool ReferencesAnalyzers(string root)
+    {
+        foreach (var file in SourceTree.Files(root, ".props", ".targets", ".csproj"))
+        {
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (Match element in PackageElement.Matches(text))
+            {
+                if (AnalyzerName.IsMatch(element.Groups[2].Value))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the consumer root sits inside the LiteSpec checkout the running tool belongs to.</summary>
@@ -179,12 +277,17 @@ internal static class ToolchainChecks
     /// <summary>Reads the LiteSpec.Analyzers version the build references.</summary>
     /// <param name="root">The consumer root.</param>
     /// <returns>The first pin in central package files, then in projects, or null when nothing references the analyzers.</returns>
-    internal static Pin? ReadAnalyzerPin(string root)
+    internal static Pin? ReadAnalyzerPin(string root) => ReadAnalyzerPin(ProjectFiles(root).ToList());
+
+    /// <summary>Reads the LiteSpec.Analyzers version the given build files reference.</summary>
+    /// <param name="projectFiles">Every central package file and project under the root.</param>
+    /// <returns>The first pin in central package files, then in projects, or null when nothing references the analyzers.</returns>
+    private static Pin? ReadAnalyzerPin(List<string> projectFiles)
     {
         var central = new List<string>();
         var projects = new List<string>();
 
-        foreach (var file in ProjectFiles(root))
+        foreach (var file in projectFiles)
         {
             if (Path.GetFileName(file).Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase))
             {
