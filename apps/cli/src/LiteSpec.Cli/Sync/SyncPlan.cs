@@ -4430,6 +4430,7 @@ static partial class SyncPlan
         foreach (var bound in OptionsClassReader.Read(model))
         {
             if (ModuleOfFile(bound.File, modules) is { } module
+                && IsOptionsActivatable(model, bound.File, bound.Class)
                 && options[module].All(entry => entry.OptionsName != bound.Class))
             {
                 options[module].Add(new ModuleWiringRenderer.OptionsRegistration(bound.Class, bound.SectionName));
@@ -4480,6 +4481,67 @@ static partial class SyncPlan
         }
 
         return byModule;
+    }
+
+    /// <summary>Returns true when the named type in <paramref name="file"/> can be constructed by <c>Microsoft.Extensions.Options.OptionsFactory&lt;T&gt;</c> (non-static, non-abstract, with a public parameterless constructor).</summary>
+    /// <param name="model">The built project model holding cached syntax trees.</param>
+    /// <param name="file">The source file declaring the type.</param>
+    /// <param name="className">The simple type name.</param>
+    /// <returns>True when the type has a parameterless constructor suitable for <c>AddOptions&lt;T&gt;</c>; otherwise false.</returns>
+    internal static bool IsOptionsActivatable(ProjectModel model, string file, string className)
+    {
+        if (!model.SourceTrees.TryGetValue(file, out var tree))
+        {
+            try
+            {
+                if (!File.Exists(file))
+                {
+                    return true;
+                }
+
+                tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(file));
+            }
+            catch (IOException)
+            {
+                return true;
+            }
+        }
+
+        foreach (var typeDecl in tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax>())
+        {
+            if (!string.Equals(typeDecl.Identifier.ValueText, className, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (typeDecl.Modifiers.Any(token =>
+                    token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword
+                    || token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.AbstractKeyword))
+            {
+                return false;
+            }
+
+            if (typeDecl.ParameterList is { Parameters.Count: > 0 })
+            {
+                return false;
+            }
+
+            var instanceCtors = typeDecl.Members
+                .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax>()
+                .Where(ctor => !ctor.Modifiers.Any(token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
+                .ToList();
+
+            if (instanceCtors.Count == 0)
+            {
+                return true;
+            }
+
+            return instanceCtors.Any(ctor =>
+                ctor.ParameterList.Parameters.Count == 0
+                && ctor.Modifiers.Any(token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.PublicKeyword));
+        }
+
+        return true;
     }
 
     /// <summary>Reads the first declared namespace from one C# source file, or null when unreadable or in the global namespace.</summary>

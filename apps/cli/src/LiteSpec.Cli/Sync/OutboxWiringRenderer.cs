@@ -1663,6 +1663,7 @@ static class OutboxWiringRenderer
         foreach (var bound in OptionsClassReader.Read(model))
         {
             if (ModuleOfFile(bound.File, modules) is { } module
+                && SyncPlan.IsOptionsActivatable(model, bound.File, bound.Class)
                 && options[module].All(entry => entry.OptionsName != bound.Class))
             {
                 options[module].Add(new ModuleWiringRenderer.OptionsRegistration(bound.Class, bound.SectionName));
