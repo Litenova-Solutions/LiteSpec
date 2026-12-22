@@ -22,6 +22,7 @@ static class ScaffoldPlan
     /// <param name="RowFields">The row fields of a list input carrying rows, or the group fields of an object input, or null.</param>
     /// <param name="ScalarItem">The item type of a list input carrying scalars, or null.</param>
     /// <param name="Identifies">The identifies value the record states, or null.</param>
+    /// <param name="HeldOpaque">Whether the input declares <c>held: opaque</c>, keeping its identifier as a plain <see cref="Guid" />.</param>
     public sealed record ScaffoldInput(
         string Name,
         string Meaning,
@@ -30,7 +31,8 @@ static class ScaffoldPlan
         string Origin,
         IReadOnlyList<FieldShape>? RowFields,
         string? ScalarItem,
-        string? Identifies);
+        string? Identifies,
+        bool HeldOpaque = false);
 
     /// <summary>One output value, as the result reads it.</summary>
     /// <param name="Name">The value name as written.</param>
@@ -333,7 +335,8 @@ static class ScaffoldPlan
                 TextOf(entry, "origin") ?? "caller",
                 rows,
                 scalar,
-                TextOf(entry, RecordFields.Identifies)));
+                TextOf(entry, RecordFields.Identifies),
+                string.Equals(TextOf(entry, "held"), "opaque", StringComparison.Ordinal)));
         }
 
         return inputs;

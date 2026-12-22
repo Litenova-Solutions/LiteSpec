@@ -2338,7 +2338,7 @@ public sealed class WebApiTransportSyncTests
         var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
         Assert.Contains("using Library.Platform.Http.Session;", endpoint.Content);
         Assert.Contains("VerifiedSession session", endpoint.Content);
-        Assert.Contains("new BorrowCopyCommand(session.PersonId)", endpoint.Content);
+        Assert.Contains("new BorrowCopyCommand(ReaderId.From(session.PersonId))", endpoint.Content);
     }
 
     /// <summary>Endpoints whose verified-claim inputs require a Session member absent from the resolved session binder, or whose hand-written endpoints use upload/file/redirect/cookie/different-binder shapes, are shape-refused cleanly without sync-suppressed findings.</summary>

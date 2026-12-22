@@ -2134,6 +2134,58 @@ static partial class SyncPlan
     }
 
     /// <summary>
+    ///     Whether a contract event's cross-module identifier field is downgraded to a raw scalar
+    ///     (<c>Guid</c>) because the event module's <c>.Contracts</c> project does not reference
+    ///     the target aggregate's <c>.Contracts</c> project.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="eventModule">The owning module of the contract event in kebab-case.</param>
+    /// <param name="identifies">The aggregate identifier target declared on the field.</param>
+    /// <returns>True when the emitted contract event field is downgraded to a raw scalar; otherwise false.</returns>
+    internal static bool IsCrossModuleContractIdDowngraded(
+        ProjectModel model,
+        SyncTarget target,
+        string eventModule,
+        string? identifies)
+    {
+        if (string.IsNullOrWhiteSpace(eventModule)
+            || !SyncNaming.TrySplitAggregateIdentifies(identifies, out var targetModule, out _))
+        {
+            return false;
+        }
+
+        if (targetModule is null)
+        {
+            var bare = SyncNaming.StripFragment(identifies!);
+            targetModule = model.Records
+                .FirstOrDefault(record => record.Type == RecordTypes.Aggregate
+                    && string.Equals(record.Id, bare, StringComparison.Ordinal))
+                ?.Module;
+        }
+
+        if (targetModule is not { Length: > 0 }
+            || string.Equals(targetModule, eventModule, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, eventModule);
+        var contractsFolder = ResolveContractsFolder(moduleFolder);
+        var contractsRefs = ReferencedProjectsOf(contractsFolder);
+
+        if (contractsRefs is null)
+        {
+            return false;
+        }
+
+        var targetModuleFolder = ResolveDotnetFolder(model.Config.Root, target, targetModule);
+        var targetContractsFolder = ResolveContractsFolder(targetModuleFolder);
+
+        return !IsCrossModuleContractsReferenced(contractsRefs.Value, targetModule, targetModuleFolder, targetContractsFolder);
+    }
+
+    /// <summary>
     ///     When a separate <c>{Module}.Contracts</c> project file exists on disk, downgrades
     ///     any cross-module typed ID whose target <c>.Contracts</c> project is not referenced
     ///     by <c>&lt;ProjectReference&gt;</c> to its underlying scalar type (<c>Guid</c> or

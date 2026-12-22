@@ -62,12 +62,14 @@ static class ReactionDispatchRenderer
     /// <param name="Type">The LiteSpec field type, or empty when inferred from a string list.</param>
     /// <param name="Identifies">The optional aggregate or actor identifier target.</param>
     /// <param name="Required">Whether the field is required.</param>
+    /// <param name="IsRawGuid">Whether the emitted CLR event property carries a plain <see cref="Guid" /> instead of a typed identifier.</param>
     internal sealed record TriggerField(
         string Name,
         string PropertyName,
         string Type,
         string? Identifies,
-        bool Required);
+        bool Required,
+        bool IsRawGuid = false);
 
     /// <summary>One resolved command use case dispatched by a reaction, process step, or job.</summary>
     /// <param name="UseCaseId">The use case identifier.</param>
@@ -472,7 +474,7 @@ static class ReactionDispatchRenderer
 
                 files.Add(new SyncPlan.SyncedFile(
                     generatedPath,
-                    RenderReactionDotnet(spec)));
+                    RenderReactionDotnet(spec, model, target)));
             }
         }
     }
@@ -704,8 +706,10 @@ static class ReactionDispatchRenderer
 
     /// <summary>Renders one generated sealed reaction handler class.</summary>
     /// <param name="spec">The resolved reaction handler specification.</param>
+    /// <param name="model">Optional built project model used to resolve typed-identifier namespaces.</param>
+    /// <param name="target">Optional active sync target used to resolve typed-identifier namespaces.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
-    public static string RenderReactionDotnet(ReactionHandlerSpec spec)
+    public static string RenderReactionDotnet(ReactionHandlerSpec spec, ProjectModel? model = null, SyncTarget? target = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ValidateTriggerVisibility(spec);
@@ -767,7 +771,8 @@ static class ReactionDispatchRenderer
                     var dispatchInput = dispatch.Command.Inputs[index];
 
                     if (dispatchInput.Type != "id"
-                        || !dispatch.ArgumentExpressions[index].Contains(".From(Guid.Parse(", StringComparison.Ordinal)
+                        || dispatchInput.HeldOpaque
+                        || !dispatch.ArgumentExpressions[index].Contains(".From(", StringComparison.Ordinal)
                         || ScaffoldNaming.IdType(dispatchInput.Identifies) == "Guid"
                         || dispatchInput.Identifies is not { Length: > 0 } identifies
                         || !Identifiers.TrySplit(identifies, out _, out var identifiesModule, out var identifiesName)
@@ -778,7 +783,7 @@ static class ReactionDispatchRenderer
 
                     var module = identifiesModule is { Length: > 0 } ? identifiesModule : spec.Module;
                     var ownerNamespace = $"{spec.RootNamespace}.{SyncNaming.ModulePascal(module)}";
-                    usings.Add(SyncPlan.TypedIdUsingNamespaceOf(null, null, module, identifiesName, "Domain", ownerNamespace));
+                    usings.Add(SyncPlan.TypedIdUsingNamespaceOf(model, target, module, identifiesName, "Domain", ownerNamespace));
                 }
             }
         }
@@ -1445,7 +1450,12 @@ static class ReactionDispatchRenderer
                 defaultTypeName,
                 defaultNamespace,
                 isIntegration: false);
-            var domainFields = ReadTriggerObjectFields(domainEvent.Objects(RecordFields.Fields))
+            var domainFields = ReadTriggerObjectFields(
+                    domainEvent.Objects(RecordFields.Fields),
+                    isContractEvent: true,
+                    model: model,
+                    contractTarget: contractTarget,
+                    eventModule: module)
                 .ToDictionary(field => field.Name, StringComparer.OrdinalIgnoreCase);
             var fields = new List<TriggerField>();
 
@@ -1468,7 +1478,12 @@ static class ReactionDispatchRenderer
                     }
                     else if (entry.ValueKind == JsonValueKind.Object)
                     {
-                        fields.AddRange(ReadTriggerObjectFields([entry]));
+                        fields.AddRange(ReadTriggerObjectFields(
+                            [entry],
+                            isContractEvent: true,
+                            model: model,
+                            contractTarget: contractTarget,
+                            eventModule: module));
                     }
                 }
             }
@@ -1511,7 +1526,12 @@ static class ReactionDispatchRenderer
             defaultIntType,
             defaultIntNamespace,
             isIntegration: true);
-        var intObjectFields = ReadTriggerObjectFields(trigger.Objects(RecordFields.Fields));
+        var intObjectFields = ReadTriggerObjectFields(
+            trigger.Objects(RecordFields.Fields),
+            isContractEvent: true,
+            model: model,
+            contractTarget: contractTarget,
+            eventModule: intModule);
         var intFields = intObjectFields.Count > 0
             ? intObjectFields
             : trigger.Strings(RecordFields.Fields)
@@ -3638,8 +3658,17 @@ static class ReactionDispatchRenderer
 
     /// <summary>Reads the trigger field list from YAML object nodes.</summary>
     /// <param name="nodes">The JSON field object nodes.</param>
+    /// <param name="isContractEvent">Whether the trigger is a module or integration contract event whose unreferenced cross-module identifiers downgrade to raw <see cref="Guid" />.</param>
+    /// <param name="model">Optional built project model.</param>
+    /// <param name="contractTarget">Optional contract-events sync target.</param>
+    /// <param name="eventModule">Optional owning module of the contract event.</param>
     /// <returns>The parsed trigger fields.</returns>
-    private static List<TriggerField> ReadTriggerObjectFields(IEnumerable<JsonElement> nodes)
+    private static List<TriggerField> ReadTriggerObjectFields(
+        IEnumerable<JsonElement> nodes,
+        bool isContractEvent = false,
+        ProjectModel? model = null,
+        SyncTarget? contractTarget = null,
+        string? eventModule = null)
     {
         var fields = new List<TriggerField>();
 
@@ -3656,13 +3685,22 @@ static class ReactionDispatchRenderer
             var identifies = SyncPlan.EntryText(node, RecordFields.Identifies);
             var required = node.ValueKind == JsonValueKind.Object
                 && (!node.TryGetProperty(RecordFields.Required, out var req) || req.ValueKind != JsonValueKind.False);
+            var opaque = string.Equals(SyncPlan.EntryText(node, "held"), "opaque", StringComparison.Ordinal);
+            var isRawGuid = type == "id" && (opaque
+                || string.Equals(ScaffoldNaming.IdType(identifies.Length > 0 ? identifies : null), "Guid", StringComparison.Ordinal)
+                || (isContractEvent
+                    && model is not null
+                    && contractTarget is not null
+                    && eventModule is { Length: > 0 }
+                    && SyncPlan.IsCrossModuleContractIdDowngraded(model, contractTarget, eventModule, identifies)));
 
             fields.Add(new TriggerField(
                 name,
                 ScaffoldNaming.PropertyName(name),
                 type.Length > 0 ? type : "text",
                 identifies.Length > 0 ? identifies : null,
-                required));
+                required,
+                isRawGuid));
         }
 
         return fields;
@@ -3847,16 +3885,56 @@ static class ReactionDispatchRenderer
     /// <returns>The converted C# expression, or <paramref name="accessor"/> unchanged when no conversion applies.</returns>
     private static string ConvertEventFieldExpression(string accessor, TriggerField sourceField, ScaffoldPlan.ScaffoldInput input)
     {
-        if (input.Type != "id" || sourceField.Type is not ("text" or "email" or "choice" or ""))
+        if (input.Type != "id")
         {
             return accessor;
         }
 
-        var idType = ScaffoldNaming.IdType(input.Identifies);
-        var parseArgument = sourceField.Required ? accessor : accessor + "!";
-        var core = idType == "Guid" ? $"Guid.Parse({parseArgument})" : $"{idType}.From(Guid.Parse({parseArgument}))";
+        var targetIdType = input.HeldOpaque ? "Guid" : ScaffoldNaming.IdType(input.Identifies);
 
-        return input.Required ? core : $"string.IsNullOrWhiteSpace({accessor}) ? null : {core}";
+        if (sourceField.Type is "text" or "email" or "choice" or "")
+        {
+            var parseArgument = sourceField.Required ? accessor : accessor + "!";
+            var core = targetIdType == "Guid" ? $"Guid.Parse({parseArgument})" : $"{targetIdType}.From(Guid.Parse({parseArgument}))";
+
+            return input.Required ? core : $"string.IsNullOrWhiteSpace({accessor}) ? null : {core}";
+        }
+
+        if (sourceField.Type == "id")
+        {
+            var sourceIdType = sourceField.IsRawGuid ? "Guid" : ScaffoldNaming.IdType(sourceField.Identifies);
+
+            if (string.Equals(sourceIdType, targetIdType, StringComparison.Ordinal))
+            {
+                return accessor;
+            }
+
+            if (sourceIdType == "Guid" && targetIdType != "Guid")
+            {
+                if (sourceField.Required)
+                {
+                    return $"{targetIdType}.From({accessor})";
+                }
+
+                return input.Required
+                    ? $"{targetIdType}.From({accessor}!.Value)"
+                    : $"{accessor} is {{ }} value ? {targetIdType}.From(value) : null";
+            }
+
+            if (sourceIdType != "Guid" && targetIdType == "Guid")
+            {
+                if (sourceField.Required)
+                {
+                    return $"{accessor}.Value";
+                }
+
+                return input.Required
+                    ? $"{accessor}!.Value.Value"
+                    : $"{accessor}?.Value";
+            }
+        }
+
+        return accessor;
     }
 
     /// <summary>Wraps a C# expression as a string expression unless it is already a text field.</summary>

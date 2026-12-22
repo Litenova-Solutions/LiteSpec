@@ -1384,7 +1384,7 @@ static class WebApiTransportRenderer
         }
 
         var responseValue = hasResponse
-            ? BuildResponseValue(useCase, stem, responseTargetFields, responseShape, resultShape, hasQuery, queryShape)
+            ? BuildResponseValue(useCase, stem, responseTargetFields, responseShape, resultShape, hasQuery, queryShape, model, target, webNamespace, targetNamespace, endpointTypedIdSegment, usings)
             : "";
 
         if (ContainsListPart(messageTargetFields)
@@ -1757,7 +1757,7 @@ static class WebApiTransportRenderer
                     ? SessionValueOf(input)
                     : IsServerMinted(input)
                         ? DerivedValueOf(input)
-                        : PartValueOf((queryNames is not null && queryNames.Contains(name) ? "query." : "request.") + property, field, useInitProperties: useInitProperties);
+                        : PartValueOf((queryNames is not null && queryNames.Contains(name) ? "query." : "request.") + property, field, useInitProperties: useInitProperties, isMessageTarget: true);
         }).ToList();
 
         if (values.Count == 0)
@@ -2182,11 +2182,43 @@ static class WebApiTransportRenderer
     /// <param name="depth">The list projection depth, naming each projection parameter item0, item1 and so on.</param>
     /// <param name="useInitProperties">Whether nested part records use init-property object initializers when no on-disk nested type states its shape.</param>
     /// <param name="messageShape">The optional on-disk message shape holding the nested input types in its Inputs folder.</param>
+    /// <param name="isMessageTarget">Whether this projection maps an HTTP DTO field onto a Command/Query message field whose scalar identity lists hold <see cref="Guid" />.</param>
+    /// <param name="isResponseTarget">Whether this projection maps a Command/Query result field onto an HTTP Response field whose scalar identity lists hold typed identifiers.</param>
     /// <returns>The mapping expression.</returns>
-    private static string PartValueOf(string source, TransportField field, int depth = 0, bool useInitProperties = false, DeclaredTypeShape? messageShape = null)
+    private static string PartValueOf(
+        string source,
+        TransportField field,
+        int depth = 0,
+        bool useInitProperties = false,
+        DeclaredTypeShape? messageShape = null,
+        bool isMessageTarget = false,
+        bool isResponseTarget = false)
     {
         if (field.NestedFields is null || field.NestedName is null)
         {
+            if (ExtractTypedIdListElement(field.CSharpType) is { } listIdType)
+            {
+                var isNullable = field.CSharpType.EndsWith('?');
+                var memberType = FindDeclaredMemberForName(messageShape, field.Name)?.TypeName;
+                var memberElement = memberType is not null ? ExtractGenericTypeArgument(memberType) : null;
+                var memberUsesTypedId = memberElement is not null
+                    && string.Equals(SimpleTypeNameText(memberElement), listIdType, StringComparison.Ordinal);
+
+                if (isMessageTarget && !memberUsesTypedId)
+                {
+                    return isNullable
+                        ? $"{source}?.Select(id => id.Value).ToList()"
+                        : $"{source}.Select(id => id.Value).ToList()";
+                }
+
+                if (isResponseTarget && !memberUsesTypedId)
+                {
+                    return isNullable
+                        ? $"{source}?.Select({listIdType}.From).ToList()"
+                        : $"{source}.Select({listIdType}.From).ToList()";
+                }
+            }
+
             return source;
         }
 
@@ -2202,8 +2234,8 @@ static class WebApiTransportRenderer
         {
             var itemName = "item" + depth;
             var projection = partInit
-                ? $"new {field.NestedName} {{ {string.Join(", ", field.NestedFields.Select(child => $"{TargetName(child)} = {PartValueOf(itemName + "." + ScaffoldNaming.PropertyName(child.Name), child, depth + 1, useInitProperties, messageShape)}"))} }}"
-                : $"new {field.NestedName}({string.Join(", ", field.NestedFields.Select(child => PartValueOf(itemName + "." + ScaffoldNaming.PropertyName(child.Name), child, depth + 1, useInitProperties, messageShape)))})";
+                ? $"new {field.NestedName} {{ {string.Join(", ", field.NestedFields.Select(child => $"{TargetName(child)} = {PartValueOf(itemName + "." + ScaffoldNaming.PropertyName(child.Name), child, depth + 1, useInitProperties, nestedShape, isMessageTarget, isResponseTarget)}"))} }}"
+                : $"new {field.NestedName}({string.Join(", ", field.NestedFields.Select(child => PartValueOf(itemName + "." + ScaffoldNaming.PropertyName(child.Name), child, depth + 1, useInitProperties, nestedShape, isMessageTarget, isResponseTarget)))})";
 
             return field.CSharpType.EndsWith('?')
                 ? $"{source}?.Select({itemName} => {projection}).ToList()"
@@ -2211,10 +2243,36 @@ static class WebApiTransportRenderer
         }
 
         var construction = partInit
-            ? $"new {field.NestedName} {{ {string.Join(", ", field.NestedFields.Select(child => $"{TargetName(child)} = {PartValueOf(source + "." + ScaffoldNaming.PropertyName(child.Name), child, depth, useInitProperties, messageShape)}"))} }}"
-            : $"new {field.NestedName}({string.Join(", ", field.NestedFields.Select(child => PartValueOf(source + "." + ScaffoldNaming.PropertyName(child.Name), child, depth, useInitProperties, messageShape)))})";
+            ? $"new {field.NestedName} {{ {string.Join(", ", field.NestedFields.Select(child => $"{TargetName(child)} = {PartValueOf(source + "." + ScaffoldNaming.PropertyName(child.Name), child, depth, useInitProperties, nestedShape, isMessageTarget, isResponseTarget)}"))} }}"
+            : $"new {field.NestedName}({string.Join(", ", field.NestedFields.Select(child => PartValueOf(source + "." + ScaffoldNaming.PropertyName(child.Name), child, depth, useInitProperties, nestedShape, isMessageTarget, isResponseTarget)))})";
 
         return field.CSharpType.EndsWith('?') ? $"{source} is null ? null : {construction}" : construction;
+    }
+
+    /// <summary>Extracts the typed identifier element name from a list C# type such as <c>IReadOnlyList&lt;ProductId&gt;</c>, or returns null when the type is not a typed-ID list.</summary>
+    /// <param name="csharpType">The C# type text to inspect.</param>
+    /// <returns>The typed identifier name (for example <c>ProductId</c>), or null.</returns>
+    private static string? ExtractTypedIdListElement(string csharpType)
+    {
+        if (!csharpType.Contains("IReadOnlyList<", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var element = ExtractGenericTypeArgument(csharpType);
+
+        if (element is null)
+        {
+            return null;
+        }
+
+        var simple = SimpleTypeNameText(element);
+
+        return simple.EndsWith("Id", StringComparison.Ordinal)
+            && !string.Equals(simple, "Guid", StringComparison.Ordinal)
+            && !simple.Contains('<', StringComparison.Ordinal)
+            ? simple
+            : null;
     }
 
     /// <summary>Finds the on-disk nested part type named <paramref name="nestedName" /> among the sibling types of <paramref name="messageShape" />.</summary>
@@ -2266,11 +2324,12 @@ static class WebApiTransportRenderer
     /// <summary>The response construction of the generated endpoint: one positional value per declared output, mapping each result part record onto its response part record. The generated response record declares one positional parameter per field, so the construction always passes its values positionally in declaration order, whatever the field count.</summary>
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="targetFields">The typed response fields.</param>
+    /// <param name="resultShape">The optional inspected on-disk query or command result shape.</param>
     /// <returns>The response construction expression.</returns>
-    private static string ResponseValueOf(string stem, IReadOnlyList<TransportField> targetFields)
+    private static string ResponseValueOf(string stem, IReadOnlyList<TransportField> targetFields, DeclaredTypeShape? resultShape = null)
     {
         var values = targetFields
-            .Select(field => PartValueOf("result." + ScaffoldNaming.PropertyName(field.Name), field))
+            .Select(field => PartValueOf("result." + ScaffoldNaming.PropertyName(field.Name), field, messageShape: resultShape, isResponseTarget: true))
             .ToList();
 
         return $"new {stem}Response({string.Join(", ", values)})";
@@ -5017,7 +5076,7 @@ static class WebApiTransportRenderer
             }
         }
 
-        return PartValueOf(sourceExpr, targetField, useInitProperties: useInitProperties, messageShape: messageShape);
+        return PartValueOf(sourceExpr, targetField, useInitProperties: useInitProperties, messageShape: messageShape, isMessageTarget: true);
     }
 
     /// <summary>Resolves a session-binder expression for an unmapped on-disk message claim property such as <c>Workspace</c>, <c>WorkspaceId</c>, <c>Person</c>, <c>PersonId</c>, <c>AccountId</c>, or <c>ActingAccountId</c>.</summary>
@@ -5152,6 +5211,12 @@ static class WebApiTransportRenderer
     /// <param name="resultShape">The optional inspected on-disk query/command result shape.</param>
     /// <param name="hasQuery">Whether a query-string parameter is bound.</param>
     /// <param name="queryShape">The optional inspected hand-written query-string DTO shape.</param>
+    /// <param name="model">Optional built project model resolving typed identifier namespaces.</param>
+    /// <param name="target">Optional active sync target resolving typed identifier placement.</param>
+    /// <param name="webNamespace">Optional WebApi namespace of the endpoint.</param>
+    /// <param name="targetNamespace">Optional sync target namespace pattern.</param>
+    /// <param name="typedIdSegment">Optional typed identifier namespace segment.</param>
+    /// <param name="extraUsings">Optional set receiving typed identifier namespaces used by response list conversions.</param>
     /// <returns>The response construction expression.</returns>
     private static string BuildResponseValue(
         Record useCase,
@@ -5160,9 +5225,23 @@ static class WebApiTransportRenderer
         DeclaredTypeShape? responseShape,
         DeclaredTypeShape? resultShape,
         bool hasQuery,
-        DeclaredTypeShape? queryShape)
+        DeclaredTypeShape? queryShape,
+        ProjectModel? model = null,
+        SyncTarget? target = null,
+        string? webNamespace = null,
+        string? targetNamespace = null,
+        string typedIdSegment = "Domain",
+        SortedSet<string>? extraUsings = null)
     {
         var responseTypeName = stem + "Response";
+
+        if (extraUsings is not null && webNamespace is not null && targetNamespace is not null)
+        {
+            foreach (var usingName in CollectResponseListIdUsings(responseTargetFields, webNamespace, targetNamespace, typedIdSegment, model, target))
+            {
+                extraUsings.Add(usingName);
+            }
+        }
 
         if (responseShape is not null)
         {
@@ -5221,7 +5300,7 @@ static class WebApiTransportRenderer
                 {
                     var resultListProp = resultListMember?.Name
                         ?? (rawOutputListField is not null ? ScaffoldNaming.PropertyName(rawOutputListField.Name) : "Items");
-                    values.Add(PartValueOf("result." + resultListProp, field));
+                    values.Add(PartValueOf("result." + resultListProp, field, messageShape: resultShape, isResponseTarget: true));
                 }
                 else if (string.Equals(propName, "Page", StringComparison.Ordinal) && field.NestedName is { } pageTypeName)
                 {
@@ -5230,14 +5309,83 @@ static class WebApiTransportRenderer
                 }
                 else
                 {
-                    values.Add(PartValueOf("result." + propName, field));
+                    values.Add(PartValueOf("result." + propName, field, messageShape: resultShape, isResponseTarget: true));
                 }
             }
 
             return $"new {responseTypeName}({string.Join(", ", values)})";
         }
 
-        return ResponseValueOf(stem, responseTargetFields);
+        return ResponseValueOf(stem, responseTargetFields, resultShape);
+    }
+
+    /// <summary>Collects typed identifier namespaces needed when a response expression converts <c>IReadOnlyList&lt;Guid&gt;</c> into a list of typed identifiers via <c>{IdType}.From</c>.</summary>
+    /// <param name="fields">The response transport fields to inspect recursively.</param>
+    /// <param name="webNamespace">The WebApi namespace of the endpoint.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern.</param>
+    /// <param name="typedIdSegment">The typed identifier namespace segment.</param>
+    /// <param name="model">Optional built project model.</param>
+    /// <param name="target">Optional active sync target.</param>
+    /// <returns>The required using namespaces.</returns>
+    private static SortedSet<string> CollectResponseListIdUsings(
+        IReadOnlyList<TransportField> fields,
+        string webNamespace,
+        string targetNamespace,
+        string typedIdSegment,
+        ProjectModel? model,
+        SyncTarget? target)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        void Visit(IReadOnlyList<TransportField> list)
+        {
+            foreach (var field in list)
+            {
+                if (field.NestedFields is not null)
+                {
+                    Visit(field.NestedFields);
+                    continue;
+                }
+
+                if (ExtractTypedIdListElement(field.CSharpType) is not { } idType)
+                {
+                    continue;
+                }
+
+                if (model is not null
+                    && PlatformTypeLocator.ResolveKernelTypeNamespace(model, idType) is { Length: > 0 } kernelNamespace)
+                {
+                    usings.Add(kernelNamespace);
+                    continue;
+                }
+
+                if (field.Identifies is { Length: > 0 } identifies)
+                {
+                    var name = NameOfIdentifies(identifies);
+                    if (name.Length > 0)
+                    {
+                        var module = ModuleOf(identifies);
+                        var moduleNamespace = module.Length > 0
+                            ? SyncNaming.ResolveModule(targetNamespace, module)
+                            : ModuleNamespaceOf(webNamespace);
+                        var homeModule = module.Length > 0
+                            ? module
+                            : Naming.Kebab(moduleNamespace.Split('.')[^1]);
+                        usings.Add(SyncPlan.TypedIdUsingNamespaceOf(model, target, homeModule, name, typedIdSegment, moduleNamespace));
+                        continue;
+                    }
+                }
+
+                if (model is not null
+                    && PlatformTypeLocator.ResolveAnyTypeNamespace(model, idType) is { Length: > 0 } resolvedNs)
+                {
+                    usings.Add(resolvedNs);
+                }
+            }
+        }
+
+        Visit(fields);
+        return usings;
     }
 
     /// <summary>Maps one member of an existing on-disk response type from <paramref name="resultShape" /> and paging context.</summary>

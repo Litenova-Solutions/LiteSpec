@@ -2535,7 +2535,7 @@ static class ParsersRenderer
     /// <param name="fieldName">The list field name.</param>
     /// <returns>The row record name suffix.</returns>
     private static string RowNameOf(string fieldName) =>
-        ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)) + "Row";
+        SyncNaming.AppendSuffixOnce(ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)), "Row");
 
     /// <summary>Reads an optional string property or returns null.</summary>
     /// <param name="node">The JSON element to inspect.</param>
