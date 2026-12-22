@@ -21,7 +21,7 @@ static class SyncCommand
 {
     /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--verify] [--module <module>] [--kind <kind>] [--scaffold <id> [--diff] [--no-tests]] [--help]
+        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--verify] [--changed] [--module <module>] [--kind <kind>] [--scaffold <id> [--diff] [--no-tests]] [--help]
 
         Formats records, renders derived artifacts, writes all convention-derived sealed
         generated files for the project's stacks, persistence binding, and selected
@@ -43,6 +43,7 @@ static class SyncCommand
           --check      Write nothing; list each file that would change and exit 1 when any would.
           --clients    Run each configured OpenAPI export and client regeneration step.
           --verify     Run chunked 'fuse check --brief' over generated C# files written by sync.
+          --changed    Sync only the single module whose records changed in git status (exits 0 when none changed; falls back to full sync when multiple modules changed).
           --module     Write only the named module's files (kebab-case or PascalCase).
           --kind       Write only the named sync kind's files.
           --scaffold   Scaffold hand-owned starter files for one record id.
@@ -66,7 +67,7 @@ static class SyncCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--check", "--clients", "--verify", "--diff", "--no-tests", "--verbose"],
+            ["--check", "--clients", "--verify", "--changed", "--diff", "--no-tests", "--verbose"],
             ["--root", "--scaffold", "--module", "--kind"],
             maxPositionals: 0);
 
@@ -168,12 +169,37 @@ static class SyncCommand
 
         var check = parsed.Has("--check");
         var verbose = parsed.Has("--verbose");
+        var changedOnly = parsed.Has("--changed");
+
+        if (changedOnly && (moduleFilter is not null || scaffoldId is not null))
+        {
+            return CommandFailure.UsageError("--changed cannot be combined with --module or --scaffold.", Usage, json: false);
+        }
+
+        if (changedOnly)
+        {
+            var changedModules = ChangedModulesInGit(config.Root);
+            if (changedModules.Count == 0)
+            {
+                CliHost.Out.WriteLine(check ? "0 files would change." : "No changed module records; nothing to sync.");
+                return 0;
+            }
+
+            if (changedModules.Count == 1)
+            {
+                moduleFilter = changedModules[0];
+                filtered = true;
+            }
+        }
+
         var syncWatch = System.Diagnostics.Stopwatch.StartNew();
         var phaseStartMs = 0L;
         var modelPhaseMs = 0L;
         var planPhaseMs = 0L;
         var writePhaseMs = 0L;
-        var (formattedFiles, formatInvalid) = RecordFormatter.Format(config, check);
+        var (formattedFiles, formatInvalid) = changedOnly && filtered
+            ? (new List<string>(), new List<string>())
+            : RecordFormatter.Format(config, check);
         phaseStartMs = syncWatch.ElapsedMilliseconds;
 
         if (formatInvalid.Count > 0)
@@ -762,4 +788,48 @@ static class SyncCommand
     private static bool IsParseFailure(Finding finding) =>
         finding.Message.Contains("could not be read", StringComparison.Ordinal)
         || finding.Message.StartsWith("The glossary is not YAML", StringComparison.Ordinal);
+
+    /// <summary>Reads changed module record folders from <c>git status --porcelain</c>.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <returns>The distinct changed module names under behavior/modules/, sorted ordinally.</returns>
+    private static List<string> ChangedModulesInGit(string root)
+    {
+        var status = ProcessRunner.Capture("git", ["status", "--porcelain", "--untracked-files=all"], root, TimeSpan.FromSeconds(15));
+        if (status.Status != 0)
+        {
+            return [];
+        }
+
+        var modules = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        const string marker = "/behavior/modules/";
+        foreach (var rawLine in status.Stdout.Split('\n'))
+        {
+            if (rawLine.Length < 4)
+            {
+                continue;
+            }
+
+            var path = rawLine[3..].Trim().Trim('"').Replace('\\', '/');
+            var arrow = path.IndexOf(" -> ", StringComparison.Ordinal);
+            if (arrow >= 0)
+            {
+                path = path[(arrow + 4)..];
+            }
+
+            var idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                continue;
+            }
+
+            var rest = path[(idx + marker.Length)..];
+            var slash = rest.IndexOf('/');
+            if (slash > 0)
+            {
+                modules.Add(rest[..slash]);
+            }
+        }
+
+        return [.. modules];
+    }
 }
