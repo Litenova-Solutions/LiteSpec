@@ -204,9 +204,10 @@ internal static class SweepPersistenceRenderer
                 files.Add(new SyncPlan.SyncedFile(readerPath, RenderMartenReader(spec, readerClass, readerNamespace, portInterface, portNamespace, moduleNamespace, idType, idNamespace)));
             }
 
-            var handlerFolder = Path.Combine(moduleFolder, "Application", "UseCases", spec.AggregatePlural, useCasePascal);
+            var handlerSegment = SegmentOfUseCase(record, spec.AggregatePlural);
+            var handlerFolder = Path.Combine(moduleFolder, "Application", "UseCases", handlerSegment, useCasePascal);
             var handlerPath = Path.Combine(handlerFolder, $"{useCasePascal}CommandHandler.generated.cs");
-            var handlerNamespace = $"{moduleNamespace}.Application.UseCases.{spec.AggregatePlural}.{useCasePascal}";
+            var handlerNamespace = $"{moduleNamespace}.Application.UseCases.{handlerSegment}.{useCasePascal}";
             var commandNamespace = $"{handlerNamespace}.Inputs";
             var resultNamespace = $"{handlerNamespace}.Outputs";
             var targetAggregatePlural = spec.AggregatePlural;
@@ -218,7 +219,8 @@ internal static class SweepPersistenceRenderer
                 targetAggregatePlural = Naming.PluralPascal(targetAggName);
             }
 
-            var targetCommandNamespace = $"{moduleNamespace}.Application.UseCases.{targetAggregatePlural}.{targetUseCasePascal}.Inputs";
+            var targetSegment = SegmentOfUseCase(targetUseCase, targetAggregatePlural);
+            var targetCommandNamespace = $"{moduleNamespace}.Application.UseCases.{targetSegment}.{targetUseCasePascal}.Inputs";
             var targetCommandType = $"{targetUseCasePascal}Command";
             var outputs = record.Objects(RecordFields.Outputs).Select(o => JsonText(o, "name") ?? "").Where(n => n.Length > 0).ToList();
 
@@ -627,6 +629,18 @@ internal static class SweepPersistenceRenderer
         }
 
         return $"{moduleNamespace}.Domain.{aggregatePlural}.Identifiers";
+    }
+
+    private static string SegmentOfUseCase(Record record, string fallbackPlural)
+    {
+        var normalized = record.File.Replace('\\', '/');
+        if (normalized.Contains("/use-cases/", StringComparison.OrdinalIgnoreCase)
+            && !normalized.Contains("/aggregates/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Module";
+        }
+
+        return fallbackPlural;
     }
 
     private static string? JsonText(JsonElement obj, string name) =>
