@@ -897,11 +897,17 @@ static class ReadModelProjectorsRenderer
 
                 if (seenTypes.Add(resolved!.TypeName))
                 {
+                    var handlerName = HandlerNameOf(pascal, resolved.TypeName);
+                    if (handlers.Any(existing => string.Equals(existing.HandlerName, handlerName, StringComparison.Ordinal)))
+                    {
+                        handlerName = $"Project{pascal}On{resolved.TypeName}EventHandler";
+                    }
+
                     handlers.Add(new EventHandlerSpec(
                         eventId,
                         resolved.TypeName,
                         resolved.Namespace,
-                        HandlerNameOf(pascal, resolved.TypeName),
+                        handlerName,
                         keyExpression!,
                         IdentityExpressionOf(eventId, resolved),
                         SourceVersionExpressionOf(resolved)));

@@ -63,7 +63,7 @@ Every driven port lives in `Ports/{Port}/` as the single sealed generated interf
 
 **Rationale:** A file named for its type lets a reader and a tool find the type by the path. Two top-level types in one file break that lookup and merge their histories in review. Only a small private or file-scoped nested type stays with its owner. The `.generated` segment marks generated code without hiding the type name, so `ExpenseApprovedDomainEvent.generated.cs` resolves to `ExpenseApprovedDomainEvent` by its stem alone.
 
-**Checked by:** `dotnet build` reports `LS3003` for a C# file whose name differs from its primary type, including a `.generated.cs` file whose stem differs from its primary type.
+**Checked by:** `dotnet build` reports `LS3003` for a hand-written C# file whose name differs from its primary type, and `litespec sync` self-check rejects a `.generated.cs` file whose stem differs from its primary type, declares multiple top-level types, or declares a nested type.
 
 ### Put the Cancellation Token Last
 

@@ -63,6 +63,12 @@ internal static class SyncVerifyRunner
     /// <summary>The self-check code reported when a rendered file declares a nested type.</summary>
     internal const string SelfCheckNestedTypeCode = "nested-type";
 
+    /// <summary>The self-check code reported when a rendered file declares more than one top-level type.</summary>
+    internal const string SelfCheckMultipleTopLevelTypesCode = "multiple-top-level-types";
+
+    /// <summary>The self-check code reported when a rendered file's primary top-level type name differs from the file stem.</summary>
+    internal const string SelfCheckPrimaryTypeNameCode = "primary-type-name-mismatch";
+
     /// <summary>The self-check code reported when a rendered file carries a placeholder <c>{TypeName}.</c> summary.</summary>
     internal const string SelfCheckPlaceholderSummaryCode = "placeholder-summary";
 
@@ -206,7 +212,88 @@ internal static class SyncVerifyRunner
                 "rendered file carries no '<implements>', '<follows>', or '<proves>' trace mark"));
         }
 
+        CheckTopLevelTypes(absolutePath, root, errors);
+
         return errors;
+    }
+
+    /// <summary>Checks that a rendered generated C# file declares at most one primary top-level type matching its file stem.</summary>
+    /// <param name="absolutePath">The rendered file path.</param>
+    /// <param name="root">The parsed compilation unit.</param>
+    /// <param name="errors">The list collecting self-check errors.</param>
+    private static void CheckTopLevelTypes(string absolutePath, CompilationUnitSyntax root, List<string> errors)
+    {
+        var fileName = Path.GetFileName(absolutePath);
+        const string suffix = ".generated.cs";
+        var expected = fileName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+            ? fileName[..^suffix.Length]
+            : string.Empty;
+
+        if (expected.Length == 0)
+        {
+            return;
+        }
+
+        var topLevel = new List<(string Name, int Arity)>();
+        foreach (var node in root.DescendantNodes())
+        {
+            if (node.Parent is not (CompilationUnitSyntax or BaseNamespaceDeclarationSyntax))
+            {
+                continue;
+            }
+
+            if (node is BaseTypeDeclarationSyntax typeDeclaration)
+            {
+                if (typeDeclaration.Modifiers.Any(m => m.IsKind(SyntaxKind.FileKeyword)))
+                {
+                    continue;
+                }
+
+                var arity = typeDeclaration is TypeDeclarationSyntax parameterized
+                    ? parameterized.TypeParameterList?.Parameters.Count ?? 0
+                    : 0;
+                var name = typeDeclaration.Identifier.ValueText;
+                if (name.Length > 0 && !topLevel.Contains((name, arity)))
+                {
+                    topLevel.Add((name, arity));
+                }
+            }
+            else if (node is DelegateDeclarationSyntax delegateDeclaration)
+            {
+                if (delegateDeclaration.Modifiers.Any(m => m.IsKind(SyntaxKind.FileKeyword)))
+                {
+                    continue;
+                }
+
+                var arity = delegateDeclaration.TypeParameterList?.Parameters.Count ?? 0;
+                var name = delegateDeclaration.Identifier.ValueText;
+                if (name.Length > 0 && !topLevel.Contains((name, arity)))
+                {
+                    topLevel.Add((name, arity));
+                }
+            }
+        }
+
+        if (topLevel.Count == 0)
+        {
+            return;
+        }
+
+        if (!string.Equals(topLevel[0].Name, expected, StringComparison.Ordinal))
+        {
+            errors.Add(SelfCheckError(
+                SelfCheckPrimaryTypeNameCode,
+                absolutePath,
+                $"primary type '{topLevel[0].Name}' does not match generated file stem '{expected}'"));
+        }
+
+        for (var i = 1; i < topLevel.Count; i++)
+        {
+            errors.Add(SelfCheckError(
+                SelfCheckMultipleTopLevelTypesCode,
+                absolutePath,
+                $"additional top-level type '{topLevel[i].Name}' is not allowed in '{fileName}'; hoist it to its own file"));
+        }
     }
 
     /// <summary>The path reported for one rendered file: relative to the consumer root when both paths are rooted, otherwise the path as given.</summary>

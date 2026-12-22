@@ -705,6 +705,8 @@ static partial class SyncPlan
                 files.AddRange(RenderBrowserFrontends(model, errors));
             }
 
+            CheckPathCollisions(files, model.Config.Root, errors);
+
             List<DeletedFile> deletions;
             IReadOnlyList<string> skippedOrphans;
 
@@ -734,6 +736,36 @@ static partial class SyncPlan
         finally
         {
             CurrentOptionsSlot.Value = previous;
+        }
+    }
+
+    /// <summary>Validates that no two rendered files in one sync plan claim the same case-insensitive output path.</summary>
+    /// <param name="files">The rendered files collected across all targets and frontends.</param>
+    /// <param name="root">The consumer root used to display relative paths in diagnostics.</param>
+    /// <param name="errors">The error list receiving collision diagnostics.</param>
+    internal static void CheckPathCollisions(IReadOnlyList<SyncedFile> files, string root, List<string> errors)
+    {
+        var seen = new Dictionary<string, SyncedFile>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in files)
+        {
+            var normalized = string.IsNullOrWhiteSpace(file.AbsolutePath)
+                ? file.AbsolutePath
+                : Path.GetFullPath(file.AbsolutePath);
+
+            if (seen.TryGetValue(normalized, out var existing))
+            {
+                var display = !string.IsNullOrWhiteSpace(root) && Path.IsPathRooted(normalized)
+                    ? Path.GetRelativePath(root, normalized).Replace('\\', '/')
+                    : normalized.Replace('\\', '/');
+                var kind = string.Equals(existing.Content, file.Content, StringComparison.Ordinal)
+                    ? "duplicate identical output"
+                    : "conflicting output content";
+                errors.Add($"sync-path-collision: '{display}' is claimed by multiple sync targets ({kind}).");
+                continue;
+            }
+
+            seen[normalized] = file;
         }
     }
 

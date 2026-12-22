@@ -13278,7 +13278,7 @@
       "anchor": "match-c-files-and-primary-types",
       "kind": "rule",
       "mark": "checkable",
-      "evidence": "\u0060dotnet build\u0060 reports \u0060LS3003\u0060 for a C# file whose name differs from its primary type, including a \u0060.generated.cs\u0060 file whose stem differs from its primary type.",
+      "evidence": "\u0060dotnet build\u0060 reports \u0060LS3003\u0060 for a hand-written C# file whose name differs from its primary type, and \u0060litespec sync\u0060 self-check rejects a \u0060.generated.cs\u0060 file whose stem differs from its primary type, declares multiple top-level types, or declares a nested type.",
       "stack": "dotnet",
       "concern": "workspace",
       "artifact": "",
