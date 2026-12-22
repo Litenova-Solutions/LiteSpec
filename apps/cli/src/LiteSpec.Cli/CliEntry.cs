@@ -30,7 +30,7 @@ static partial class CliEntry
         Commands in a consumer repository:
           init      Write .litespec/project.yaml and optional starter from a preset.
           record    Create, rename, query, inspect edges, or list rules for records (new|rename|query|edges|rules).
-          sync      Format records, render derived files, generate sealed code, write AGENTS.md and .agents/rules/, or scaffold a slice (--check, --clients, --scaffold <id>).
+          sync      Format records, render derived files, generate sealed code, write AGENTS.md and .agents/rules/, or scaffold a slice (--check, --clients, --module <module>, --kind <kind>, --scaffold <id>).
           check     Run the closed-world static gate: schema, graph, placement, design smells, sync freshness, waivers, and prose review (--since <ref>, --review).
           plan      Generate a disjoint plan-compile wave ledger from the model graph, findings, or diff (--format ledger, --from-findings <path>, --since <ref>).
           verify    Run full factory verification by default, or one lane (--probes, --adversarial, --persistence, --production, --ui, --explore).

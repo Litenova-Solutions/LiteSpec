@@ -70,9 +70,10 @@
         the file.
     -->
     <PropertyGroup Condition="'$(LiteSpecProjectFile)' != ''">
-        <_LiteSpecLayers>$([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('$(LiteSpecProjectFile)')), '(?m)^layers:'))</_LiteSpecLayers>
-        <_LiteSpecImplementation>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(LiteSpecProjectFile)')), '(?m)^layers:(?:\r?\n[ \t]+[^\r\n]*)*?\r?\n[ \t]+implementation:[ \t]*[\x22\x27]?(litespec|own)').Groups[1].Value)</_LiteSpecImplementation>
-        <_LiteSpecProof>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(LiteSpecProjectFile)')), '(?m)^layers:(?:\r?\n[ \t]+[^\r\n]*)*?\r?\n[ \t]+proof:[ \t]*[\x22\x27]?(litespec|own)').Groups[1].Value)</_LiteSpecProof>
+        <_LiteSpecProjectYamlText>$([System.IO.File]::ReadAllText('$(LiteSpecProjectFile)'))</_LiteSpecProjectYamlText>
+        <_LiteSpecLayers>$([System.Text.RegularExpressions.Regex]::IsMatch($(_LiteSpecProjectYamlText), '(?m)^layers:'))</_LiteSpecLayers>
+        <_LiteSpecImplementation>$([System.Text.RegularExpressions.Regex]::Match($(_LiteSpecProjectYamlText), '(?m)^layers:(?:\r?\n[ \t]+[^\r\n]*)*?\r?\n[ \t]+implementation:[ \t]*[\x22\x27]?(litespec|own)').Groups[1].Value)</_LiteSpecImplementation>
+        <_LiteSpecProof>$([System.Text.RegularExpressions.Regex]::Match($(_LiteSpecProjectYamlText), '(?m)^layers:(?:\r?\n[ \t]+[^\r\n]*)*?\r?\n[ \t]+proof:[ \t]*[\x22\x27]?(litespec|own)').Groups[1].Value)</_LiteSpecProof>
     </PropertyGroup>
     <PropertyGroup>
         <LiteSpecImplementation Condition="'$(LiteSpecImplementation)' == '' and '$(_LiteSpecLayers)' != 'True'">litespec</LiteSpecImplementation>

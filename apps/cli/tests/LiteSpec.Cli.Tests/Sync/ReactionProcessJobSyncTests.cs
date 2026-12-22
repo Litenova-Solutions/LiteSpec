@@ -1233,7 +1233,7 @@ public sealed class ReactionProcessJobSyncTests
             {
                 using Library.Lending.Domain.Loans.Identifiers;
                 using Library.Tenancy.Domain.Tenants.Identifiers;
-                public sealed record LoanLoanBorrowedModuleEvent(LoanId LoanId, TenantId TenantId, int ExtensionDays) : LiteBus.Events.Abstractions.IEvent;
+                public sealed record LoanBorrowedModuleEvent(LoanId LoanId, TenantId TenantId, int ExtensionDays) : LiteBus.Events.Abstractions.IEvent;
             }
             namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
             {

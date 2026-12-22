@@ -64,6 +64,114 @@ public sealed class CompilationRecordsCacheTests
         Assert.Equal("Cache probe changed", second!.Index.ById("use-case/spending.cache-probe")?.Field("title"));
     }
 
+    /// <summary>Loading the same analyzer options twice returns the same instance without reading any file text again.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Loading the same analyzer options twice returns the same instance without reading text again")]
+    public void LoadingTheSameOptionsTwiceReturnsTheSameInstanceWithoutReadingAgain()
+    {
+        var additional = AdditionalFiles(
+            TraceabilityFixtures.ProjectFile(),
+            TraceabilityFixtures.UseCase());
+        var options = OptionsFor(additional);
+
+        var first = CompilationRecords.Load(options, CancellationToken.None);
+        var reads = additional.Sum(file => file.Reads);
+        var second = CompilationRecords.Load(options, CancellationToken.None);
+
+        Assert.NotNull(first);
+        Assert.Same(first, second);
+        Assert.True(reads > 0, "The first load must read the file texts.");
+        Assert.Equal(reads, additional.Sum(file => file.Reads));
+    }
+
+    /// <summary>Loading equal analyzer options under a new instance returns the same records and reads the texts again.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Loading equal analyzer options under a new instance returns the same records")]
+    public void LoadingEqualOptionsUnderANewInstanceReturnsTheSameRecords()
+    {
+        var additional = AdditionalFiles(
+            TraceabilityFixtures.ProjectFile(),
+            TraceabilityFixtures.UseCase());
+
+        var first = CompilationRecords.Load(OptionsFor(additional), CancellationToken.None);
+        var reads = additional.Sum(file => file.Reads);
+        var second = CompilationRecords.Load(OptionsFor(additional), CancellationToken.None);
+
+        Assert.NotNull(first);
+        Assert.Same(first, second);
+        Assert.True(additional.Sum(file => file.Reads) > reads, "A new options instance must read the file texts again.");
+    }
+
+    /// <summary>Changing one file under new analyzer options returns fresh records.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Changing one file under new analyzer options returns fresh records")]
+    public void ChangingOneOptionsFileReturnsFreshRecords()
+    {
+        var project = TraceabilityFixtures.ProjectFile();
+        var before = TraceabilityFixtures.UseCase("use-case/spending.options-cache-probe", "Options probe");
+        var after = TraceabilityFixtures.UseCase("use-case/spending.options-cache-probe", "Options probe changed");
+
+        var first = CompilationRecords.Load(OptionsFor(AdditionalFiles(project, before)), CancellationToken.None);
+        var second = CompilationRecords.Load(OptionsFor(AdditionalFiles(project, after)), CancellationToken.None);
+
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.NotSame(first, second);
+        Assert.Equal("Options probe", first!.Index.ById("use-case/spending.options-cache-probe")?.Field("title"));
+        Assert.Equal("Options probe changed", second!.Index.ById("use-case/spending.options-cache-probe")?.Field("title"));
+    }
+
+    /// <summary>Analyzer options with no project file stay silent on both loads, and the second reads no text.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Analyzer options with no project file stay silent without reading text again")]
+    public void OptionsWithNoProjectFileStaySilentWithoutReadingAgain()
+    {
+        var additional = AdditionalFiles(TraceabilityFixtures.UseCase());
+        var options = OptionsFor(additional);
+
+        var first = CompilationRecords.Load(options, CancellationToken.None);
+        var reads = additional.Sum(file => file.Reads);
+        var second = CompilationRecords.Load(options, CancellationToken.None);
+
+        Assert.Null(first);
+        Assert.Null(second);
+        Assert.True(reads > 0, "The first load must read the record file text.");
+        Assert.Equal(reads, additional.Sum(file => file.Reads));
+    }
+
+    /// <summary>Loading the same analyzer options concurrently returns the same instance to every caller and reads each text once.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Loading the same analyzer options concurrently returns the same instance to every caller")]
+    public void LoadingTheSameOptionsConcurrentlyReturnsTheSameInstance()
+    {
+        var additional = AdditionalFiles(
+            TraceabilityFixtures.ProjectFile(),
+            TraceabilityFixtures.UseCase());
+        var options = OptionsFor(additional);
+        var results = new CompilationRecords?[8];
+
+        Parallel.For(0, results.Length, index => results[index] = CompilationRecords.Load(options, CancellationToken.None));
+
+        Assert.NotNull(results[0]);
+        Assert.All(results, result => Assert.Same(results[0], result));
+        Assert.Equal(additional.Count, additional.Sum(file => file.Reads));
+    }
+
+    /// <summary>Loading already loaded analyzer options with a cancelled token throws.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "Loading loaded analyzer options with a cancelled token throws")]
+    public void LoadingLoadedOptionsWithACancelledTokenThrows()
+    {
+        var options = OptionsFor(AdditionalFiles(
+            TraceabilityFixtures.ProjectFile(),
+            TraceabilityFixtures.UseCase()));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        Assert.NotNull(CompilationRecords.Load(options, CancellationToken.None));
+        Assert.ThrowsAny<OperationCanceledException>(() => CompilationRecords.Load(options, cancelled.Token));
+    }
+
     /// <summary>A handler with no loop write loads no records.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#issue-per-record-work-from-a-job</proves>
@@ -265,6 +373,14 @@ public sealed class CompilationRecordsCacheTests
     /// <returns>The counting additional files.</returns>
     private static IReadOnlyList<CountingAdditionalText> AdditionalFiles(params IReadOnlyList<(string Path, string Source)> files) =>
         files.Select(file => new CountingAdditionalText(file.Path, file.Source)).ToList();
+
+    /// <summary>Builds the analyzer options carrying the additional files.</summary>
+    /// <param name="additional">The additional files counting each text read.</param>
+    /// <returns>The analyzer options.</returns>
+    private static AnalyzerOptions OptionsFor(IReadOnlyList<CountingAdditionalText> additional) =>
+        new AnalyzerOptions(
+            additional.Select(file => (AdditionalText)file).ToImmutableArray(),
+            new EmptyOptionsProvider());
 
     /// <summary>Reads the record-file text reads across the additional files, excluding the project file the claim gate reads.</summary>
     /// <param name="additional">The additional files counting each text read.</param>

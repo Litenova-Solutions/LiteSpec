@@ -828,7 +828,7 @@ static partial class ModelBuilder
     /// <param name="config">The consumer configuration.</param>
     /// <param name="onlyModule">The module the backend read is limited to, or null for every project.</param>
     /// <param name="collectTimings">Whether to record the wall-clock milliseconds each load phase took.</param>
-    /// <param name="forSync">Whether to skip frontend, scenario, test-run, and proof-ledger readers unused by sync.</param>
+    /// <param name="forSync">Whether to skip frontend, scenario, test-run, and proof-ledger readers unused by sync, plus the syntax-cache prime the one-shot backend read replaces.</param>
     /// <param name="noSemanticCompile">Whether to skip the in-process semantic compilation on the dotnet backend read.</param>
     /// <returns>The built project model.</returns>
     public static ProjectModel Build(ConsumerConfig config, string? onlyModule = null, bool collectTimings = false, bool forSync = false, bool noSemanticCompile = false)
@@ -851,7 +851,11 @@ static partial class ModelBuilder
         // otherReaders, so wall time that overlaps the concurrent reads is
         // never counted twice.
         var stacks = config.ReadsCode ? StackReaders.For(config, includeFrontends: !forSync) : null;
-        var primedSyntaxFiles = stacks?.Backend is DotnetBackendReader
+
+        // A one-shot sync build never reuses the primed trees after its single
+        // backend read, and that read already parses beside the record read, so
+        // priming first would hash and parse every backend file twice in one run.
+        var primedSyntaxFiles = !forSync && stacks?.Backend is DotnetBackendReader
             ? PrimeSyntaxCache(config, onlyModule, model)
             : new HashSet<string>(StringComparer.Ordinal);
         var backendRun = stacks is null

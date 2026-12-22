@@ -5,7 +5,7 @@
     <CentralPackageVersionOverrideEnabled>true</CentralPackageVersionOverrideEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="Marten" Version="9.62.0" />
+    <PackageVersion Include="Marten" Version="9.64.2" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
     <PackageVersion Include="LiteBus.Auditing" Version="8.3.0" />
@@ -26,6 +26,6 @@
     <PackageVersion Include="LiteBus.Queries" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Queries.Abstractions" Version="8.3.0" />
     <PackageVersion Include="Microsoft.Testing.Platform" Version="2.5.2" />
-    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -18,18 +19,30 @@ namespace LiteSpec.Analyzers.Records;
 ///     (returns null) when no project file is in reach, when it does not read
 ///     through <see cref="ProjectPaths" />, or when no record page sits under its
 ///     docs roots; the CLI owns those configuration errors. Results are cached under
-///     a key of file paths and content checksums, so a keystroke in C# does not
-///     reparse record files. Only the project file and the record files under its
+///     a key of file paths and content checksums, and each analyzer options instance
+///     loads them once, so every analyzer of one compilation shares the load and a
+///     keystroke in C# does not reparse record files. Only the project file and the record files under its
 ///     docs roots are read, and their texts are materialized only on a cache miss.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public sealed class CompilationRecords
 {
+    /// <summary>The most entries the shared records cache holds before it clears.</summary>
+    private const int MaxCacheEntries = 128;
+
     /// <summary>Guards the shared records cache against concurrent access.</summary>
     private static readonly object CacheLock = new object();
     /// <summary>Holds the cache used by the containing code.</summary>
     private static readonly Dictionary<string, CompilationRecords?> Cache =
         new Dictionary<string, CompilationRecords?>(StringComparer.Ordinal);
+
+    /// <summary>Holds the checksum each source text produced, so every load reuses it instead of copying and encoding the bytes again.</summary>
+    private static readonly ConditionalWeakTable<SourceText, string> Checksums =
+        new ConditionalWeakTable<SourceText, string>();
+
+    /// <summary>Holds the records each analyzer options instance loaded, so the analyzers of one compilation load them once.</summary>
+    private static readonly ConditionalWeakTable<AnalyzerOptions, OptionsLoad> OptionsLoads =
+        new ConditionalWeakTable<AnalyzerOptions, OptionsLoad>();
 
     /// <summary>Holds the use case by home collected for this operation, keyed or ordered as the type states.</summary>
     private readonly Dictionary<string, string> useCaseByHome;
@@ -72,30 +85,47 @@ public sealed class CompilationRecords
 
     /// <summary>
     ///     Loads the records from an analyzer's additional files: the project file
-    ///     plus every record file. Returns null when the rules must stay silent.
+    ///     plus every record file. The host creates one options instance per
+    ///     compilation, so the first analyzer to load fills the instance's entry
+    ///     and every later analyzer returns it without reading a file again.
+    ///     Returns null when the rules must stay silent.
     /// </summary>
     /// <param name="options">The analyzer options carrying the additional files.</param>
     /// <param name="cancellationToken">The analysis cancellation token.</param>
     /// <returns>The records, or null when the rules stay silent.</returns>
     internal static CompilationRecords? Load(AnalyzerOptions options, CancellationToken cancellationToken)
     {
-        var pending = new List<PendingFile>(options.AdditionalFiles.Length);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        foreach (var file in options.AdditionalFiles)
+        var load = OptionsLoads.GetValue(options, static _ => new OptionsLoad());
+
+        lock (load)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if (load.Completed)
+            {
+                return load.Records;
+            }
 
-            if (ProjectPaths.IsProjectFile(file.Path) || RecordFiles.IsRecordFile(file.Path))
+            var pending = new List<PendingFile>(options.AdditionalFiles.Length);
+
+            foreach (var file in options.AdditionalFiles)
             {
-                pending.Add(new PendingFile(file.Path, file.GetText(cancellationToken), null));
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (ProjectPaths.IsProjectFile(file.Path) || RecordFiles.IsRecordFile(file.Path))
+                {
+                    pending.Add(new PendingFile(file.Path, file.GetText(cancellationToken), null));
+                }
+                else
+                {
+                    pending.Add(new PendingFile(file.Path, null, null));
+                }
             }
-            else
-            {
-                pending.Add(new PendingFile(file.Path, null, null));
-            }
+
+            load.Records = LoadCore(pending);
+            load.Completed = true;
+            return load.Records;
         }
-
-        return LoadCore(pending);
     }
 
     /// <summary>
@@ -231,7 +261,7 @@ public sealed class CompilationRecords
 
         lock (CacheLock)
         {
-            if (Cache.Count > 32)
+            if (Cache.Count > MaxCacheEntries)
             {
                 Cache.Clear();
             }
@@ -287,7 +317,9 @@ public sealed class CompilationRecords
     {
         if (entry.Source is not null)
         {
-            return Convert.ToBase64String(entry.Source.GetChecksum().ToArray());
+            return Checksums.GetValue(
+                entry.Source,
+                static source => Convert.ToBase64String(source.GetChecksum().ToArray()));
         }
 
         if (entry.Text is not null)
@@ -407,7 +439,7 @@ public sealed class CompilationRecords
                 return cached;
             }
 
-            if (Cache.Count > 32)
+            if (Cache.Count > MaxCacheEntries)
             {
                 Cache.Clear();
             }
@@ -464,5 +496,15 @@ public sealed class CompilationRecords
 
         /// <summary>Gets a value indicating whether the file has text to read.</summary>
         public bool HasText => Source is not null || Text is not null;
+    }
+
+    /// <summary>One load of the records for an analyzer options instance, held by the options until the host drops it.</summary>
+    private sealed class OptionsLoad
+    {
+        /// <summary>Gets or sets a value indicating whether the load completed.</summary>
+        public bool Completed { get; set; }
+
+        /// <summary>Gets or sets the records the load produced, or null when the rules stay silent.</summary>
+        public CompilationRecords? Records { get; set; }
     }
 }

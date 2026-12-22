@@ -500,7 +500,7 @@ jobs:
             {"runner":"ubuntu-24.04-arm","image":""},
             {"runner":"windows-2025","image":""},
             {"runner":"macos-15","image":""},
-            {"runner":"ubuntu-24.04-arm","image":"mcr.microsoft.com/dotnet/sdk:10.0-alpine"}
+            {"runner":"ubuntu-24.04-arm","image":"mcr.microsoft.com/dotnet/sdk:11.0-alpine"}
           ]}
           JSON
               echo "MATRIX_EOF"

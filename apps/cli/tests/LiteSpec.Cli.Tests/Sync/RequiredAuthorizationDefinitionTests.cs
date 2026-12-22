@@ -43,7 +43,7 @@ public sealed class RequiredAuthorizationDefinitionTests
             Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "ExtendLoan", "Definitions", "ExtendLoanCommandRequiredAuthorizationDefinition.generated.cs"),
             generated.AbsolutePath);
         Assert.Contains("internal sealed class ExtendLoanCommandRequiredAuthorizationDefinition : IMessageDefinition<ExtendLoanCommand, RequiredAuthorization>", generated.Content);
-        Assert.Contains("public RequiredAuthorization Value => new() { Subject = AuthorizationSubject.TargetRecord<Loan, ExtendLoanCommand>(message => message.LoanId.Value) };", generated.Content);
+        Assert.Contains("public RequiredAuthorization Value => new() { Subject = AuthorizationSubject.TargetRecord<global::Library.Lending.Domain.Loans.Loan, ExtendLoanCommand>(message => message.LoanId.Value) };", generated.Content);
         Assert.Contains("<implements>use-case/lending.extend-loan#authorization</implements>", generated.Content);
         Assert.Contains("<follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>", generated.Content);
         Assert.Contains("[GeneratedCode(\"LiteSpec.Cli\", \"7.0.0\")]", generated.Content);
@@ -99,7 +99,7 @@ public sealed class RequiredAuthorizationDefinitionTests
         var resolvedFile = Assert.Single(
             resolved.Files,
             candidate => candidate.AbsolutePath.EndsWith("ExtendLoanCommandRequiredAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("AlsoInScope = [ScopeCheck.SameOrganizerAs<Copy, ExtendLoanCommand>(message => message.CopyId.Value)]", resolvedFile.Content);
+        Assert.Contains("AlsoInScope = [ScopeCheck.SameOrganizerAs<global::Library.Lending.Domain.Copies.Copy, ExtendLoanCommand>(message => message.CopyId.Value)]", resolvedFile.Content);
         Assert.Contains("using Library.Lending.Domain.Copies;", resolvedFile.Content);
 
         var unresolved = Build(temp.Path, ExtendLoanRecord(temp.Path, "mysteryId", "aggregate/lending.mystery"));

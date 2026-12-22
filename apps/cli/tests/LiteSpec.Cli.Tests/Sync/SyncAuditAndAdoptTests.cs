@@ -300,8 +300,6 @@ public sealed class SyncAuditAndAdoptTests
             ("--diff-suppressed", (string?)null),
             ("--adopt", (string?)null),
             ("--dry-run", (string?)null),
-            ("--kind", "use-case-messages"),
-            ("--module", "lending"),
             ("--record", "use-case/lending.borrow-copy"),
             ("--format", "json"),
         })

@@ -21,7 +21,7 @@ static class SyncCommand
 {
     /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--verify] [--scaffold <id> [--diff] [--no-tests]] [--help]
+        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--verify] [--module <module>] [--kind <kind>] [--scaffold <id> [--diff] [--no-tests]] [--help]
 
         Formats records, renders derived artifacts, writes all convention-derived sealed
         generated files for the project's stacks, persistence binding, and selected
@@ -34,11 +34,17 @@ static class SyncCommand
         files written by sync. --verify cannot combine with --check or --scaffold.
         With --scaffold <id> it writes the starter hand-owned files of one use case,
         aggregate, reaction, job, process, or screen record (skipping existing files).
+        With --module <module> or --kind <kind> it writes only that module's or kind's
+        files, deletes only files inside that filtered scope, and stands down the
+        global orphan sweep, generated-region, frontend-record, model-bridge, and
+        agent-file passes, so other modules' and kinds' files stay untouched.
 
           --root       The consumer repository to read. Defaults to the working directory.
           --check      Write nothing; list each file that would change and exit 1 when any would.
           --clients    Run each configured OpenAPI export and client regeneration step.
           --verify     Run chunked 'fuse check --brief' over generated C# files written by sync.
+          --module     Write only the named module's files (kebab-case or PascalCase).
+          --kind       Write only the named sync kind's files.
           --scaffold   Scaffold hand-owned starter files for one record id.
           --diff       With --scaffold, print each file that would be created without writing.
           --no-tests   With --scaffold, omit starter test files.
@@ -61,7 +67,7 @@ static class SyncCommand
         var parsed = CliArgs.Parse(
             args,
             ["--check", "--clients", "--verify", "--diff", "--no-tests", "--verbose"],
-            ["--root", "--scaffold"],
+            ["--root", "--scaffold", "--module", "--kind"],
             maxPositionals: 0);
 
         if (parsed.Help)
@@ -75,6 +81,23 @@ static class SyncCommand
             return CommandFailure.UsageError(error, Usage, json: false);
         }
 
+        var moduleFilter = parsed.Value("--module");
+        var kindFilter = parsed.Value("--kind");
+
+        if (moduleFilter is { Length: 0 })
+        {
+            return CommandFailure.UsageError("Option --module needs a module name.", Usage, json: false);
+        }
+
+        if (kindFilter is { Length: 0 })
+        {
+            return CommandFailure.UsageError("Option --kind needs a sync kind.", Usage, json: false);
+        }
+
+        moduleFilter = string.IsNullOrWhiteSpace(moduleFilter) ? null : moduleFilter;
+        kindFilter = string.IsNullOrWhiteSpace(kindFilter) ? null : kindFilter;
+        var filtered = moduleFilter is not null || kindFilter is not null;
+
         var scaffoldId = parsed.Value("--scaffold");
 
         if (scaffoldId is not null)
@@ -87,6 +110,11 @@ static class SyncCommand
             if (parsed.Has("--check") || parsed.Has("--clients") || parsed.Has("--verify"))
             {
                 return CommandFailure.UsageError("--scaffold cannot be combined with --check, --clients, or --verify.", Usage, json: false);
+            }
+
+            if (filtered)
+            {
+                return CommandFailure.UsageError("--scaffold cannot be combined with --module or --kind.", Usage, json: false);
             }
 
             var scaffoldArgs = new List<string> { scaffoldId };
@@ -159,7 +187,7 @@ static class SyncCommand
             return 2;
         }
 
-        var model = ModelBuilder.Build(config, forSync: true);
+        var model = ModelBuilder.Build(config, onlyModule: moduleFilter, forSync: true);
 
         // A synced file must never be quietly short: when a record file
         // does not parse, sync writes nothing and names each invalid file instead.
@@ -183,7 +211,23 @@ static class SyncCommand
 
         modelPhaseMs = syncWatch.ElapsedMilliseconds - phaseStartMs;
         phaseStartMs = syncWatch.ElapsedMilliseconds;
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterModule: moduleFilter, FilterKind: kindFilter));
+
+        // A filtered plan already stands the recursive orphan sweep down, but its
+        // folder-level and legacy collectors can still name a file outside the
+        // module: keep only deletions the module filter names, so a targeted sync
+        // never deletes another module's generated files.
+        if (!string.IsNullOrWhiteSpace(moduleFilter))
+        {
+            var scopedDeletions = plan.Deletions
+                .Where(deleted => PathInModuleScope(deleted.AbsolutePath, moduleFilter))
+                .ToList();
+
+            if (scopedDeletions.Count != plan.Deletions.Count)
+            {
+                plan = plan with { Deletions = scopedDeletions };
+            }
+        }
         planPhaseMs = syncWatch.ElapsedMilliseconds - phaseStartMs;
         phaseStartMs = syncWatch.ElapsedMilliseconds;
 
@@ -200,8 +244,31 @@ static class SyncCommand
             CliHost.Error.WriteLine($"warning: {warning}");
         }
 
+        // The read-and-compare runs in parallel into a pre-sized status array;
+        // the changed list is then taken in plan order, so the reported and
+        // written order stays exactly the sequential pass's order.
+        var isChanged = new bool[plan.Files.Count];
+        Parallel.For(
+            0,
+            plan.Files.Count,
+            index =>
+            {
+                var file = plan.Files[index];
+
+                try
+                {
+                    isChanged[index] = !File.Exists(file.AbsolutePath)
+                        || File.ReadAllText(file.AbsolutePath) != file.Content;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // An unreadable file counts as changed; the write below
+                    // surfaces the real failure for that file.
+                    isChanged[index] = true;
+                }
+            });
         var changed = plan.Files
-            .Where(file => !File.Exists(file.AbsolutePath) || File.ReadAllText(file.AbsolutePath) != file.Content)
+            .Where((_, index) => isChanged[index])
             .ToList();
 
         if (!check)
@@ -237,11 +304,17 @@ static class SyncCommand
 
             PruneEmptyParents(plan.Deletions, config);
 
-            ModelBridgeRenderer.WriteIfChanged(model);
+            if (!filtered)
+            {
+                ModelBridgeRenderer.WriteIfChanged(model);
+            }
         }
 
-        var renderedRegions = GeneratedRegions.Render(model, check);
-        var renderedFrontend = FrontendRecords.Write(model, check);
+        // A filtered sync writes only its scope: the generated-region and
+        // frontend-record passes rewrite record pages and frontend files for
+        // every module and kind, so they stand down while filtered.
+        IReadOnlyList<string> renderedRegions = filtered ? [] : GeneratedRegions.Render(model, check);
+        IReadOnlyList<string> renderedFrontend = filtered ? [] : FrontendRecords.Write(model, check);
         writePhaseMs = syncWatch.ElapsedMilliseconds - phaseStartMs;
         var reported = new List<string>();
         reported.AddRange(formattedFiles);
@@ -261,7 +334,7 @@ static class SyncCommand
 
         var exit = plan.Errors.Count > 0 || (check && total > 0) ? 1 : 0;
 
-        if (LiteSpecHome.Root is not null && File.Exists(Path.Combine(config.Root, "AGENTS.md")))
+        if (!filtered && LiteSpecHome.Root is not null && File.Exists(Path.Combine(config.Root, "AGENTS.md")))
         {
             string[] agentArgs = check
                 ? ["sync", "--root", config.Root, "--check"]
@@ -313,6 +386,18 @@ static class SyncCommand
         }
 
         return exit;
+    }
+
+    /// <summary>Whether <paramref name="absolutePath"/> lies inside the scope the module filter names, by the same PascalCase or kebab-case path test the plan applies to its rendered files.</summary>
+    /// <param name="absolutePath">The absolute candidate file path.</param>
+    /// <param name="moduleFilter">The module filter as passed on the command line.</param>
+    /// <returns>True when the path names the filtered module in either form.</returns>
+    private static bool PathInModuleScope(string absolutePath, string moduleFilter)
+    {
+        var pascal = SyncNaming.Pascal(moduleFilter);
+        var kebab = moduleFilter.ToLowerInvariant();
+        return absolutePath.Contains(pascal, StringComparison.OrdinalIgnoreCase)
+            || absolutePath.Contains(kebab, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
