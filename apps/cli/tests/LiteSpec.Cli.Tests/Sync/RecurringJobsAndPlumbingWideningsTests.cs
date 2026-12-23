@@ -286,6 +286,75 @@ public sealed class RecurringJobsAndPlumbingWideningsTests
         Assert.Empty(files);
     }
 
+    /// <summary>Scope owner generation prefers the owning module's Contracts ID over an alphabetically earlier foreign module declaring a namesake ID.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ScopeOwnerPrefersOwningModuleIdOverForeignNamesake()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SetPersistence(temp.Path, "postgresql", "efcore");
+
+        var foreignIdDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Alpha.Contracts", "Reviews", "Identifiers");
+        var owningContractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts");
+        var owningIdDir = Path.Combine(owningContractsDir, "Subscriptions");
+        Directory.CreateDirectory(foreignIdDir);
+        Directory.CreateDirectory(owningIdDir);
+        File.WriteAllText(Path.Combine(owningContractsDir, "Library.Lending.Contracts.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(Path.Combine(foreignIdDir, "SubscriptionId.cs"), "namespace Library.Alpha.Contracts.Reviews.Identifiers;\npublic readonly record struct SubscriptionId;\n");
+        File.WriteAllText(Path.Combine(owningIdDir, "SubscriptionId.generated.cs"), "namespace Library.Lending.Contracts;\npublic readonly record struct SubscriptionId;\n");
+
+        var model = TenantScopedModel(temp.Path);
+        var target = new SyncTarget("efcore-repositories", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}", "efcore");
+
+        var files = ScopeOwnerAndEraserRenderer.Render(model, target);
+
+        var owner = Assert.Single(files, file => file.AbsolutePath.EndsWith("EfCoreSubscriptionScopeOwner.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts;", owner.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Library.Alpha.Contracts.Reviews.Identifiers", owner.Content, StringComparison.Ordinal);
+    }
+
+    /// <summary>Adapter-to-port matching never binds an adapter to another module's private Ports folder, preferring shared or Contracts ports instead.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void MatchAdapterPortIgnoresForeignModulePrivatePorts()
+    {
+        var adapter = new LiteSpec.Cli.Model.Code.MarkedElement(
+            LiteSpec.Model.CodeKind.Adapter,
+            "ViesVatRegistryAdapter",
+            null,
+            "apps/api/src/Modules/Library.Billing/Infrastructure/VatRegistry/ViesVatRegistryAdapter.cs",
+            1,
+            [new LiteSpec.Cli.Model.Code.CodeMark("external-system/vat-registry", LiteSpec.Model.MarkStyle.Xml, LiteSpec.Model.MarkVerb.Implements, "apps/api/src/Modules/Library.Billing/Infrastructure/VatRegistry/ViesVatRegistryAdapter.cs", 1)],
+            InTests: false);
+
+        var foreignPrivatePort = new LiteSpec.Cli.Model.Code.MarkedElement(
+            LiteSpec.Model.CodeKind.Port,
+            "IVatRegistry",
+            null,
+            "apps/api/src/Modules/Library.Organizations/Ports/VatRegistry/IVatRegistry.generated.cs",
+            1,
+            [new LiteSpec.Cli.Model.Code.CodeMark("external-system/vat-registry", LiteSpec.Model.MarkStyle.Xml, LiteSpec.Model.MarkVerb.Implements, "apps/api/src/Modules/Library.Organizations/Ports/VatRegistry/IVatRegistry.generated.cs", 1)],
+            InTests: false);
+
+        var sharedPort = new LiteSpec.Cli.Model.Code.MarkedElement(
+            LiteSpec.Model.CodeKind.Port,
+            "IVatRegistry",
+            null,
+            "apps/api/src/Library.Capabilities/Vat/IVatRegistry.cs",
+            1,
+            [],
+            InTests: false);
+
+        var baseTypes = new HashSet<string>(StringComparer.Ordinal) { "IVatRegistry" };
+
+        var matchedWithOnlyForeign = SyncPlan.MatchAdapterPort(adapter, [foreignPrivatePort], baseTypes);
+        Assert.Null(matchedWithOnlyForeign);
+
+        var matchedWithShared = SyncPlan.MatchAdapterPort(adapter, [foreignPrivatePort, sharedPort], baseTypes);
+        Assert.NotNull(matchedWithShared);
+        Assert.Equal(sharedPort.File, matchedWithShared.File);
+    }
+
     /// <summary>Builds the fan-out job model: a subscription aggregate, its expire command taking the subscription identity and a reason, and a fan-out job selecting due subscriptions by deadline with the reason defaulted.</summary>
     /// <param name="root">The fixture repository root path.</param>
     /// <returns>The constructed project model.</returns>

@@ -124,7 +124,8 @@ internal static class ScopeOwnerAndEraserRenderer
                 continue;
             }
 
-            var idNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, aggregate.Pascal + "Id")
+            var idNamespace = SyncPlan.TypedIdNamespaceOf(model, target, aggregate.Module, Naming.Kebab(aggregate.Pascal))
+                ?? PlatformTypeLocator.ResolveAnyTypeNamespace(model, aggregate.Pascal + "Id")
                 ?? moduleNamespace + ".Domain." + aggregate.Plural + ".Identifiers";
             var tenantTypeNamespace = aggregate.TenantTypeName is not ("Guid" or "string")
                 ? PlatformTypeLocator.ResolveAnyTypeNamespace(model, aggregate.TenantTypeName)

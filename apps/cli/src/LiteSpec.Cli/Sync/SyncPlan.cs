@@ -4824,12 +4824,18 @@ static partial class SyncPlan
         var marks = adapter.Marks.Select(mark => mark.RecordId).ToHashSet(StringComparer.Ordinal);
         var adapterFolder = ModuleFolderSegmentOf(adapter.File);
 
+        static bool IsAccessibleFrom(string? candidateFolder, string? consumerFolder) =>
+            candidateFolder is null
+            || candidateFolder.EndsWith(".Contracts", StringComparison.OrdinalIgnoreCase)
+            || (consumerFolder is not null && string.Equals(candidateFolder, consumerFolder, StringComparison.OrdinalIgnoreCase));
+
         MarkedElement? Pick(Func<MarkedElement, bool> predicate) =>
             (adapterFolder is not null
                 ? ports.FirstOrDefault(candidate => predicate(candidate)
                     && string.Equals(ModuleFolderSegmentOf(candidate.File), adapterFolder, StringComparison.OrdinalIgnoreCase))
                 : null)
-            ?? ports.FirstOrDefault(predicate);
+            ?? ports.FirstOrDefault(candidate => predicate(candidate)
+                && IsAccessibleFrom(ModuleFolderSegmentOf(candidate.File), adapterFolder));
 
         if (baseTypes.Count > 0)
         {
