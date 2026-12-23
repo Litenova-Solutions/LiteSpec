@@ -53,7 +53,7 @@ static class EfCoreRepositoriesRenderer
     {
         var pascal = SyncNaming.ModulePascal(repository.Aggregate);
         var kebab = Naming.Kebab(repository.Aggregate);
-        var variable = char.ToLowerInvariant(pascal[0]) + pascal[1..];
+        var variable = SyncNaming.EscapeIdentifier(char.ToLowerInvariant(pascal[0]) + pascal[1..]);
         var domain = @namespace + ".Domain." + Naming.PluralPascal(repository.Aggregate);
         var repositoryNamespace = @namespace + ".Infrastructure.Persistence." + Naming.PluralPascal(repository.Aggregate);
         var typedIdNamespace = repository.TypedIdNamespace ?? (domain + ".Identifiers");
@@ -561,6 +561,11 @@ static class EfCoreRepositoriesRenderer
 
                 foreach (var usingDirective in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
                 {
+                    if (usingDirective.Alias is not null || usingDirective.StaticKeyword.RawKind != 0)
+                    {
+                        continue;
+                    }
+
                     var usingName = usingDirective.Name?.ToString();
 
                     if (usingName is { Length: > 0 })
