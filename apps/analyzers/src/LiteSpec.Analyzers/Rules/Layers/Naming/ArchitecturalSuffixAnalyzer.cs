@@ -584,7 +584,8 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
         }
 
         if (name.EndsWith("Configuration", StringComparison.Ordinal)
-            && name.Length > "Configuration".Length)
+            && name.Length > "Configuration".Length
+            && !Aggregates.IsRoot(type))
         {
             return ("*Configuration", "Infrastructure/Persistence/");
         }

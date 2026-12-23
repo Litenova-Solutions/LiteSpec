@@ -68,7 +68,8 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
         if (symbol is null
             || IsGeneratedMethod(symbol)
             || HasAttribute(symbol, "Scenario")
-            || !HasFactOrTheoryAttribute(symbol))
+            || !HasFactOrTheoryAttribute(symbol)
+            || IsDeclarativeScenarioRun(body))
         {
             return;
         }
@@ -289,6 +290,52 @@ public sealed class TestArrangeActAssertCommentAnalyzer : LayerAnalyzer
 
             if (statement is IfStatementSyntax guard
                 && guard.DescendantNodes().OfType<ThrowStatementSyntax>().Any())
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the test body delegates directly to a declarative Given/When/Then scenario runner; otherwise false.</summary>
+    /// <param name="body">The method body or expression body under inspection.</param>
+    /// <returns>True when the body invokes RunScenario or RunScenarioAsync with at least one when and one then phase lambda; otherwise false.</returns>
+    private static bool IsDeclarativeScenarioRun(SyntaxNode body)
+    {
+        foreach (var invocation in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+        {
+            var invokedName = invocation.Expression switch
+            {
+                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                _ => string.Empty,
+            };
+
+            if (invokedName is not ("RunScenario" or "RunScenarioAsync"))
+            {
+                continue;
+            }
+
+            var hasWhen = false;
+            var hasThen = false;
+            foreach (var argument in invocation.ArgumentList.Arguments)
+            {
+                if (argument.Expression is SimpleLambdaExpressionSyntax lambda)
+                {
+                    var parameter = lambda.Parameter.Identifier.ValueText;
+                    if (parameter.Equals("when", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasWhen = true;
+                    }
+                    else if (parameter.Equals("then", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasThen = true;
+                    }
+                }
+            }
+
+            if (hasWhen && hasThen)
             {
                 return true;
             }

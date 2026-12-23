@@ -143,6 +143,11 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
             return false;
         }
 
+        if (IsScenarioRunWithThenStep(invocation))
+        {
+            return true;
+        }
+
         var hasSourceBody = GetSourceBodies(target, cancellationToken, out var bodies);
         if (IsAssertionLibraryType(target.ContainingType) && (!hasSourceBody || !IsAssertionName(target.Name)))
         {
@@ -155,6 +160,30 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         }
 
         return IsAssertionName(target.Name) || IsAssertionChain(invocation);
+    }
+
+    /// <summary>Returns true when a BDD scenario runner invocation carries at least one non-empty then phase lambda; otherwise false.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>True when the invocation calls RunScenario or RunScenarioAsync with a then step lambda that invokes a step method; otherwise false.</returns>
+    private static bool IsScenarioRunWithThenStep(IInvocationOperation invocation)
+    {
+        if (invocation.TargetMethod.Name is not ("RunScenario" or "RunScenarioAsync"))
+        {
+            return false;
+        }
+
+        foreach (var operation in invocation.Descendants())
+        {
+            if (operation is IAnonymousFunctionOperation lambda
+                && lambda.Symbol.Parameters.Length == 1
+                && lambda.Symbol.Parameters[0].Name.Equals("then", StringComparison.OrdinalIgnoreCase)
+                && lambda.Body.Descendants().OfType<IInvocationOperation>().Any())
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether a called method declared in source calls a real assertion in its body.</summary>

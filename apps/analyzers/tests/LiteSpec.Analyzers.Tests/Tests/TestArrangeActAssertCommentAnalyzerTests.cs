@@ -792,4 +792,40 @@ public sealed class TestArrangeActAssertCommentAnalyzerTests
                 }
             }
             """, assemblyName: "Shop.Acceptance.Tests");
+
+    /// <summary>LS4010 accepts a declarative RunScenarioAsync test whose when and then lambdas mark its phases.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/testing#mark-arrange-act-assert-in-every-test</proves>
+    [Fact(DisplayName = "LS4010 accepts a declarative RunScenarioAsync test with when and then lambdas")]
+    public Task AcceptsADeclarativeRunScenarioAsyncTestWithWhenAndThenLambdas() =>
+        Verify.AnalyzerAsync<TestArrangeActAssertCommentAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class Runner
+            {
+                public Task RunScenarioAsync(params Func<object?, Task>[] steps) => Task.CompletedTask;
+            }
+
+            public sealed class StepDriver
+            {
+                public Task PlaceOrder() => Task.CompletedTask;
+                public Task RequestSucceeds() => Task.CompletedTask;
+            }
+
+            public sealed class OrderScenarioTests
+            {
+                private readonly Runner _runner = new();
+                private readonly StepDriver _steps = new();
+
+                [Fact]
+                public Task OrderPlacedSucceeds() => _runner.RunScenarioAsync(
+                    when => _steps.PlaceOrder(),
+                    then => _steps.RequestSucceeds());
+            }
+            """, assemblyName: "Shop.Acceptance.Tests");
 }

@@ -1046,6 +1046,35 @@ public sealed class ArchitecturalSuffixAnalyzerTests
         Assert.DoesNotContain("; for this type:", message, StringComparison.Ordinal);
     }
 
+    /// <summary>LS2061 accepts a Domain aggregate root whose domain noun ends in Configuration.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2061 accepts a Domain aggregate root whose name ends in Configuration")]
+    public async Task AcceptsADomainAggregateRootEndingInConfiguration()
+    {
+        var diagnostics = await AnalyzeManyAsync(
+        [
+            ("Claimwick.Spending/Domain/Stubs.cs", """
+                namespace Claimwick.Spending.Domain;
+
+                public abstract class AggregateRoot<TId>;
+
+                public readonly record struct TaxConfigurationId(System.Guid Value);
+                """),
+            ("Claimwick.Spending/Domain/TaxConfigurations/TaxConfiguration.cs", """
+                using Claimwick.Spending.Domain;
+
+                namespace Claimwick.Spending.Domain.TaxConfigurations;
+
+                public sealed class TaxConfiguration : AggregateRoot<TaxConfigurationId>
+                {
+                }
+                """),
+        ]);
+
+        Assert.Empty(diagnostics);
+    }
+
     /// <summary>Runs LS2061 over one source at its path and returns the diagnostics it reports.</summary>
     /// <param name="path">The file path, whose layer folder places the file.</param>
     /// <param name="source">The C# source text to run the analyzer over.</param>

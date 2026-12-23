@@ -1211,4 +1211,40 @@ public sealed class TestAssertionAnalyzerTests
             ],
             [IntAssertionsModel],
             assemblyName: "Shop.Domain.Tests");
+
+    /// <summary>LS4001 accepts a declarative BDD scenario invoking a step inside a then lambda.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact(DisplayName = "LS4001 accepts a declarative scenario invoking a step in a then lambda")]
+    public Task AcceptsADeclarativeScenarioWithThenStep() =>
+        Verify.AnalyzerAsync<TestAssertionAnalyzer>("""
+            using System;
+            using System.Threading.Tasks;
+
+            namespace Shop.Orders.Tests;
+
+            public sealed class FactAttribute : Attribute;
+
+            public sealed class Runner
+            {
+                public Task RunScenarioAsync(params Func<object?, Task>[] steps) => Task.CompletedTask;
+            }
+
+            public sealed class StepDriver
+            {
+                public Task PlaceOrder() => Task.CompletedTask;
+                public Task RequestSucceeds() => Task.CompletedTask;
+            }
+
+            public sealed class OrderScenarioTests
+            {
+                private readonly Runner _runner = new();
+                private readonly StepDriver _steps = new();
+
+                [Fact]
+                public Task OrderPlacedSucceeds() => _runner.RunScenarioAsync(
+                    when => _steps.PlaceOrder(),
+                    then => _steps.RequestSucceeds());
+            }
+            """, assemblyName: "Shop.AcceptanceTests");
 }
