@@ -257,34 +257,18 @@ public sealed class MartenPlatformKitTemplateTests
             "WaitAsync counts a pass woken by Open even when Close runs before the pass resumes.");
     }
 
-    /// <summary>The starter wires the model bridge file as an additional file when the file exists.</summary>
+    /// <summary>The starter wires the model bridge file unconditionally as an additional file so Lock 1 catches a missing bridge.</summary>
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
     [Fact(DisplayName = "the starter wires the model bridge file as an additional file")]
     public void ModelBridgeFileIsAnAdditionalFile()
     {
         var text = TemplateText("apps", "api", "Directory.Build.props");
 
-        const string includeMarker = "<AdditionalFiles Include=\"";
-        var includeStart = text.IndexOf(includeMarker, StringComparison.Ordinal);
-        Assert.True(includeStart >= 0, "Directory.Build.props declares an AdditionalFiles item.");
-        includeStart += includeMarker.Length;
-        var includeEnd = text.IndexOf('"', includeStart);
-        Assert.True(includeEnd > includeStart, "The AdditionalFiles Include value is terminated.");
-        var includePath = text[includeStart..includeEnd];
-
-        const string existsMarker = "Condition=\"Exists('";
-        var existsStart = text.IndexOf(existsMarker, StringComparison.Ordinal);
-        Assert.True(existsStart >= 0, "The AdditionalFiles item is conditioned on Exists.");
-        existsStart += existsMarker.Length;
-        var existsEnd = text.IndexOf('\'', existsStart);
-        Assert.True(existsEnd > existsStart, "The Exists value is terminated.");
-        var existsPath = text[existsStart..existsEnd];
-
-        Assert.Equal(
-            "$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json",
-            includePath);
-        Assert.Equal(includePath, existsPath);
-        Assert.Contains("')\" />", text[existsEnd..], StringComparison.Ordinal);
+        Assert.Contains(
+            "<AdditionalFiles Include=\"$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json\" />",
+            text,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Condition=\"Exists(", text, StringComparison.Ordinal);
     }
 
     /// <summary>The starter gitignores the model cache and states the handover-ready enterprise generated code rule.</summary>

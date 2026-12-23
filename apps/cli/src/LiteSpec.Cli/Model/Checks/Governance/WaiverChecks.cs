@@ -1,3 +1,4 @@
+using System.Globalization;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using static LiteSpec.Cli.Model.Checks.FindingText;
@@ -12,36 +13,14 @@ namespace LiteSpec.Cli.Model.Checks.Governance;
 ///     a gap waiver spans at most thirty days; a waiver with no expiry date never holds a
 ///     placement, naming, or analyzer code; a waiver with an expiry date stops holding once
 ///     the date passes; two live waivers never cover the same finding on the same subject or path.
+///     The lasting ban and the banned-family gap caps (target count and span) are the single
+///     rules in <see cref="Suppression" />, read here through
+///     <see cref="Suppression.IsLastingBanned(string?)" /> so every check host agrees.
 /// </summary>
 /// <follows>litespec/core/waivers#record-accepted-gaps-as-waivers</follows>
 /// <follows>litespec/core/waivers#cover-each-finding-with-one-waiver</follows>
 internal static class WaiverChecks
 {
-    /// <summary>The longest span, in days, a gap waiver may run from its start to its <c>expiresOn</c> date.</summary>
-    private const int MaximumGapDays = 30;
-
-    /// <summary>The placement, naming, and analyzer finding codes no lasting waiver holds, matching the ban in <see cref="Suppression" />.</summary>
-    private static readonly HashSet<string> LastingBanCodes = new(StringComparer.Ordinal)
-    {
-        "record-placement-invalid",
-        "code-placement-drift",
-        "shared-type-placement-wide",
-        "on-failure-placement-invalid",
-        "external-system-placement-wide",
-        "folder-ungrouped",
-        "mark-folder-drift",
-        "identifier-invalid",
-        "identifier-title-invalid",
-        "rule-name-invalid",
-        "job-name-invalid",
-        "integration-event-name-invalid",
-        "template-key-invalid",
-        "read-model-key-invalid",
-        "use-case-verb-invalid",
-        "use-case-verb-unknown",
-        "permission-verb-unknown",
-        "analyzer-lowering-unrecorded",
-    };
 
     /// <summary>The MSBuild layer-claim property names a waiver may name as its single item for an analyzer lowering.</summary>
     private static readonly HashSet<string> AnalyzerProperties = new(StringComparer.OrdinalIgnoreCase)
@@ -84,6 +63,10 @@ internal static class WaiverChecks
                 {
                     findings.Add(new Finding("waiver-invalid", $"Waiver '{waiver.Id}' names '{cover}', which no lasting waiver covers, so no waiver covers it; record a dated gap waiver or close the finding.", waiver.File, waiver.Line, SubjectOf(waiver)));
                 }
+                else if (BannedFamilyViolation(waiver, cover, today) is { } violation)
+                {
+                    findings.Add(new Finding("waiver-invalid", $"Waiver '{waiver.Id}' names '{cover}', which {violation}, so no waiver covers it; record a narrow dated gap waiver or close the finding.", waiver.File, waiver.Line, SubjectOf(waiver)));
+                }
             }
 
             foreach (var path in waiver.Ids(RecordFields.Paths).Order(StringComparer.Ordinal))
@@ -98,16 +81,21 @@ internal static class WaiverChecks
                 }
             }
 
-            if (waiver.Field(RecordFields.Kind)?.Trim() == "gap"
+            // A lasting-banned family reports its tighter span and target caps above, so the
+            // general thirty-day gap span judges only the families no ban list names.
+            var bannedFamily = covers.Any(cover => Suppression.IsLastingBanned(cover));
+
+            if (!bannedFamily
+                && waiver.Field(RecordFields.Kind)?.Trim() == "gap"
                 && waiver.Field(RecordFields.ExpiresOn) is { } gapExpiresOn
                 && IsoDate(gapExpiresOn, out var gapExpires))
             {
                 var anchor = waiver.Field(RecordFields.Created) is { } created && IsoDate(created, out var stated) ? stated : today;
                 var span = gapExpires.DayNumber - anchor.DayNumber;
 
-                if (span > MaximumGapDays)
+                if (span > Suppression.MaximumGapDays)
                 {
-                    findings.Add(new Finding("waiver-invalid", $"Waiver '{waiver.Id}' is a gap waiver from {anchor} to its expiresOn {gapExpiresOn}, a span of {span} days, more than the 30-day maximum, so no waiver covers it.", waiver.File, waiver.Line, SubjectOf(waiver)));
+                    findings.Add(new Finding("waiver-invalid", $"Waiver '{waiver.Id}' is a gap waiver from {anchor} to its expiresOn {gapExpiresOn}, a span of {span} days, more than the {Suppression.MaximumGapDays}-day maximum, so no waiver covers it.", waiver.File, waiver.Line, SubjectOf(waiver)));
                 }
             }
 
@@ -216,14 +204,73 @@ internal static class WaiverChecks
         return "which no check emits, and which is no analyzer rule or MSBuild property";
     }
 
-    /// <summary>Whether the waiver is a lasting waiver naming a cover no lasting waiver holds: it carries no expiry date and no gap kind, and its item is a placement, naming, or analyzer code.</summary>
+    /// <summary>Whether the waiver is a lasting waiver naming a cover no lasting waiver holds: it states the lasting kind, or it carries no expiry date and no gap kind, and its item belongs to a family <see cref="Suppression.IsLastingBanned(string?)" /> bans from lasting waivers, or is an exact analyzer rule or MSBuild layer-claim property.</summary>
     /// <param name="waiver">The waiver record.</param>
     /// <param name="cover">The single waives item the waiver names.</param>
     /// <returns>True when the waiver names the item as a lasting waiver and the item is banned for lasting waivers.</returns>
-    private static bool LastingBan(Record waiver, string cover) =>
-        waiver.Field(RecordFields.ExpiresOn) is null
-        && waiver.Field(RecordFields.Kind)?.Trim() != "gap"
-        && (LastingBanCodes.Contains(cover) || IsAnalyzerRule(cover) || AnalyzerProperties.Contains(cover));
+    private static bool LastingBan(Record waiver, string cover)
+    {
+        var kind = waiver.Field(RecordFields.Kind)?.Trim();
+        var heldAsLasting = kind == "lasting"
+            || (waiver.Field(RecordFields.ExpiresOn) is null && kind != "gap");
+
+        return heldAsLasting
+            && (Suppression.IsLastingBanned(cover) || IsAnalyzerRule(cover) || AnalyzerProperties.Contains(cover));
+    }
+
+    /// <summary>
+    ///     Why a waiver on a lasting-banned family holds nothing, or null when it passes: its
+    ///     combined <c>appliesTo</c> and <c>paths</c> targets count against
+    ///     <see cref="Suppression.MaximumBannedFamilyTargets" />, and its <c>expiresOn</c> date
+    ///     must stand present and at most <see cref="Suppression.MaximumBannedFamilyGapDays" />
+    ///     days after its <c>created</c> date, or after today when it states no created date.
+    ///     Covers outside a banned family, and an expiry date no record parses, state no reason here.
+    /// </summary>
+    /// <param name="waiver">The waiver record.</param>
+    /// <param name="cover">The single waives item the waiver names.</param>
+    /// <param name="today">Today's date: the span anchor when the waiver states no created date.</param>
+    /// <returns>The reason the waiver holds nothing, or null when the waiver passes every banned-family cap.</returns>
+    private static string? BannedFamilyViolation(Record waiver, string cover, DateOnly today)
+    {
+        if (!Suppression.IsLastingBanned(cover))
+        {
+            return null;
+        }
+
+        var targets = waiver.Ids(RecordFields.AppliesTo).Count + waiver.Ids(RecordFields.Paths).Count;
+
+        if (targets == 0)
+        {
+            return "names no target in appliesTo or paths, which a gap waiver on a lasting-banned finding family requires";
+        }
+
+        if (targets > Suppression.MaximumBannedFamilyTargets)
+        {
+            return $"names {targets} targets in appliesTo and paths combined, more than the {Suppression.MaximumBannedFamilyTargets}-target maximum for a gap waiver on a lasting-banned finding family";
+        }
+
+        if (waiver.Field(RecordFields.ExpiresOn) is not { } expiresOn)
+        {
+            return "states no expiresOn date, which a gap waiver on a lasting-banned finding family requires";
+        }
+
+        if (!IsoDate(expiresOn, out var expires))
+        {
+            return null;
+        }
+
+        var anchor = waiver.Field(RecordFields.Created) is { } created && IsoDate(created, out var stated) ? stated : today;
+        var span = expires.DayNumber - anchor.DayNumber;
+
+        if (span < 0)
+        {
+            return $"expires on {expiresOn} before its start date {anchor.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+        }
+
+        return span > Suppression.MaximumBannedFamilyGapDays
+            ? $"runs from {anchor.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} to its expiresOn {expiresOn}, a span of {span} days, more than the {Suppression.MaximumBannedFamilyGapDays}-day maximum for a gap waiver on a lasting-banned finding family"
+            : null;
+    }
 
     /// <summary>Whether the item is an exact analyzer rule identifier: LS or LB followed by four digits.</summary>
     /// <param name="item">The waives item.</param>

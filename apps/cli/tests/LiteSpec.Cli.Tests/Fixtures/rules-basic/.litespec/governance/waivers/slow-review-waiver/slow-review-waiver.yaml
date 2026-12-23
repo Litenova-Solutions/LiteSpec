@@ -2,6 +2,7 @@ type: waiver
 id: waiver/slow-review-waiver
 title: Slow Review Waiver
 kind: gap
+created: 2026-12-22
 waives:
 - litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage
 appliesTo:

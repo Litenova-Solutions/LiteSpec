@@ -181,6 +181,23 @@ public sealed class AnalyzerSuppressionHardeningTests
         Assert.Equal(3, finding.Line);
     }
 
+    /// <summary>A Compile Remove entry in a project file reports analyzer-lowering-unrecorded: the detection folded into this check from the deleted escape-hatch check.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void CompileRemoveInProjectFileReports()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, "src/Library.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n    <ItemGroup>\n        <Compile Remove=\"Old.cs\" />\n    </ItemGroup>\n</Project>\n");
+
+        var finding = Assert.Single(Lowerings(TestModel.Model(TestModel.Config(temp.Path))));
+
+        Assert.Equal("analyzer-lowering-unrecorded", finding.Code);
+        Assert.Contains("Compile Remove", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Old.cs", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("Library.csproj", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(3, finding.Line);
+    }
+
     static List<Finding> Lowerings(ProjectModel model) =>
         Checker.Check(model).Findings.Where(finding => finding.Code == "analyzer-lowering-unrecorded").ToList();
 

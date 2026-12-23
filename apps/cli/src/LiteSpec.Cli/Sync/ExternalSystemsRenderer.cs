@@ -52,6 +52,9 @@ static class ExternalSystemsRenderer
     /// <param name="TimeoutTicks">The exact length of the operation timeout in TimeSpan ticks, or 0 when no exact length renders.</param>
     /// <param name="Outcomes">The discriminated outcome cases of the operation when the record states <c>returns: outcomes</c>, or null when the operation returns a flat typed response or plain Task.</param>
     /// <param name="ScalarArguments">Whether the port method takes each scalar request field as its own argument instead of one request record.</param>
+    /// <param name="Placement">Where the request fields are placed on the wire HTTP request: body, query, path, or header; body when the record states none.</param>
+    /// <param name="Envelope">The JSON response wrapper property name the adapter unwraps before deserialization, or an empty string when the record states none.</param>
+    /// <param name="OnStatus">The explicit HTTP status code mappings of the operation, in record order, or null when the record states none.</param>
     public sealed record ExternalOperation(
         string Name,
         string Direction,
@@ -63,7 +66,10 @@ static class ExternalSystemsRenderer
         IReadOnlyList<DomainEventsRenderer.DomainEventField>? WireResponseFields,
         long TimeoutTicks = 0,
         IReadOnlyList<OutcomeCase>? Outcomes = null,
-        bool ScalarArguments = false)
+        bool ScalarArguments = false,
+        string Placement = "body",
+        string Envelope = "",
+        IReadOnlyList<ExternalStatusMapping>? OnStatus = null)
     {
         /// <summary>Gets the PascalCase form of the operation name, such as Charge for charge.</summary>
         public string Pascal => SyncNaming.ModulePascal(Name);
@@ -97,6 +103,33 @@ static class ExternalSystemsRenderer
         public string Pascal => SyncNaming.ModulePascal(Name);
     }
 
+    /// <summary>One explicit HTTP status mapping of an operation: the status code answered and the action the adapter takes for it, such as return-null or a refusal/&lt;refusal&gt; token.</summary>
+    /// <param name="StatusCode">The HTTP status code the mapping answers, such as 404.</param>
+    /// <param name="Action">The declared outcome name, return-null token, or refusal token the adapter answers with for the status code.</param>
+    public sealed record ExternalStatusMapping(
+        int StatusCode,
+        string Action);
+
+    /// <summary>The HTTP client authentication of one external system as the record states it under <c>httpClient.auth</c>.</summary>
+    /// <param name="Scheme">The authentication scheme as written: bearer, api-key, basic, custom, or hmac.</param>
+    /// <param name="Header">The header carrying the credential for a header scheme such as api-key, or null when the record states none.</param>
+    /// <param name="OptionProperty">The adapter option property holding the credential when the record states one, or null to derive it from the secret setting or scheme.</param>
+    /// <param name="SecretSetting">The configuration setting naming where the credential is bound from, or null when the record states none.</param>
+    public sealed record HttpClientAuth(
+        string Scheme,
+        string? Header = null,
+        string? OptionProperty = null,
+        string? SecretSetting = null);
+
+    /// <summary>The HTTP client retry settings of one external system as the record states them under <c>httpClient.retry</c>.</summary>
+    /// <param name="MaxAttempts">The maximum retry attempts, or null when the record states none.</param>
+    /// <param name="BackoffTicks">The exact retry backoff in TimeSpan ticks, or 0 when the record states no backoff.</param>
+    /// <param name="RetryOnStatus">The HTTP status codes a retry repeats for, in record order, or null when the record states none.</param>
+    public sealed record HttpClientRetry(
+        int? MaxAttempts = null,
+        long BackoffTicks = 0,
+        IReadOnlyList<int>? RetryOnStatus = null);
+
     /// <summary>One module-owned external system the records determine a typed port, adapter, and port stub for.</summary>
     /// <param name="RecordId">The external-system identifier, such as external-system/text-gateway.</param>
     /// <param name="Name">The external-system name in kebab-case, such as text-gateway.</param>
@@ -107,6 +140,8 @@ static class ExternalSystemsRenderer
     /// <param name="SectionName">The configuration section binding the adapter options, such as TextGateway.</param>
     /// <param name="Resilience">The HTTP client resilience setting: standard or none.</param>
     /// <param name="Transport">The adapter transport mode the record states: http-json for the generated HTTP JSON adapter, custom for a hand-written bespoke adapter behind the generated port.</param>
+    /// <param name="Auth">The HTTP client authentication the record states under <c>httpClient.auth</c>, or null when it states none.</param>
+    /// <param name="Retry">The HTTP client retry settings the record states under <c>httpClient.retry</c>, or null when it states none.</param>
     public sealed record ExternalSystem(
         string RecordId,
         string Name,
@@ -116,7 +151,9 @@ static class ExternalSystemsRenderer
         string ClientName,
         string SectionName,
         string Resilience = "standard",
-        string Transport = "http-json")
+        string Transport = "http-json",
+        HttpClientAuth? Auth = null,
+        HttpClientRetry? Retry = null)
     {
         /// <summary>Gets the PascalCase form of the system name, such as TextGateway for text-gateway.</summary>
         public string Pascal => SyncNaming.ModulePascal(Name);
@@ -182,6 +219,63 @@ static class ExternalSystemsRenderer
             nameof(pascal));
     }
 
+    /// <summary>The adapter option property holding the credential of one HTTP client authentication: the stated option property, else the stated secret setting in PascalCase, else the closed property of the scheme.</summary>
+    /// <param name="auth">The HTTP client authentication to name the property for.</param>
+    /// <returns>The option property name, such as BearerToken or ApiKey.</returns>
+    private static string AuthOptionPropertyOf(HttpClientAuth auth)
+    {
+        if (auth.OptionProperty is { Length: > 0 } stated)
+        {
+            return SyncNaming.SanitizeConstName(stated);
+        }
+
+        if (auth.SecretSetting is { Length: > 0 } secret)
+        {
+            return SyncNaming.SanitizeConstName(secret);
+        }
+
+        return auth.Scheme switch
+        {
+            "bearer" => "BearerToken",
+            "api-key" => "ApiKey",
+            "basic" => "BasicCredentials",
+            _ => "AuthSecret",
+        };
+    }
+
+    /// <summary>The header carrying the credential of one header-scheme HTTP client authentication: the stated header, else the closed default header of the scheme.</summary>
+    /// <param name="auth">The HTTP client authentication to name the header for.</param>
+    /// <returns>The header name, such as X-Api-Key.</returns>
+    private static string AuthHeaderOf(HttpClientAuth auth)
+    {
+        if (auth.Header is { Length: > 0 } stated)
+        {
+            return stated;
+        }
+
+        return auth.Scheme switch
+        {
+            "api-key" => "X-Api-Key",
+            "custom" or "hmac" => "X-Auth",
+            _ => "Authorization",
+        };
+    }
+
+    /// <summary>Refuses direct rendering of a system carrying a receive operation: a receive operation declares an inbound surface sync does not generate, so rendering it would silently invent a port stub for a call the product never sends.</summary>
+    /// <param name="system">The external system about to render.</param>
+    /// <exception cref="InvalidOperationException">One operation of the system declares the receive direction.</exception>
+    private static void ThrowIfReceiveOperation(ExternalSystem system)
+    {
+        foreach (var operation in system.Operations)
+        {
+            if (string.Equals(operation.Direction, "receive", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"External system '{system.RecordId}' operation '{operation.Name}' is a receive operation, which sync does not render as a port method; declare its handler or webhook mapping in the record instead.");
+            }
+        }
+    }
+
     /// <summary>The ISO 8601 duration shape the timeout conversion accepts, with one group per named part.</summary>
     private static readonly Regex DurationPattern = new(
         @"^P(?:(\d+(?:\.\d+)?)Y)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)W)?(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$",
@@ -199,6 +293,7 @@ static class ExternalSystemsRenderer
     public static string RenderPortDotnet(ExternalSystem system, string @namespace)
     {
         ArgumentNullException.ThrowIfNull(system);
+        ThrowIfReceiveOperation(system);
         var pascal = system.Pascal;
         var lines = new List<string>();
         lines.Add($"namespace {@namespace};");
@@ -661,6 +756,22 @@ static class ExternalSystemsRenderer
             lines.Add($"    public TimeSpan Timeout {{ get; init; }} = TimeSpan.FromTicks({TimeoutTicksOf(system)});");
         }
 
+        if (system.Auth is { } auth)
+        {
+            var property = AuthOptionPropertyOf(auth);
+            var header = AuthHeaderOf(auth);
+            var meaning = auth.Scheme switch
+            {
+                "bearer" => $"The bearer token the {system.Kebab} client sends as the Authorization header.",
+                "basic" => $"The credentials the {system.Kebab} client sends as the Basic Authorization header.",
+                "api-key" => $"The API key the {system.Kebab} client sends in the {header} header.",
+                _ => $"The credential the {system.Kebab} client sends in the {header} header.",
+            };
+            lines.Add("");
+            lines.Add($"    /// <summary>{SyncNaming.EscapeXml(meaning)}</summary>");
+            lines.Add($"    public string? {property} {{ get; init; }}");
+        }
+
         lines.Add("}");
         var usings = SyncNaming.TrimUsings(["System"], string.Join('\n', lines), @namespace);
         var fileLines = new List<string>(SyncNaming.FileHeaderLines());
@@ -744,7 +855,7 @@ static class ExternalSystemsRenderer
     {
         ArgumentNullException.ThrowIfNull(system);
         var pascal = system.Pascal;
-        var resilient = !string.Equals(system.Resilience, "none", StringComparison.Ordinal);
+        var resilient = !string.Equals(system.Resilience, "none", StringComparison.Ordinal) || system.Retry is not null;
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "Microsoft.Extensions.Configuration",
@@ -756,6 +867,21 @@ static class ExternalSystemsRenderer
         if (resilient)
         {
             usings.Add("Microsoft.Extensions.Http.Resilience");
+        }
+
+        if (system.Auth is { Scheme: "bearer" or "basic" })
+        {
+            usings.Add("System.Net.Http.Headers");
+        }
+
+        if (system.Auth is { Scheme: "basic" })
+        {
+            usings.Add("System.Text");
+        }
+
+        if (system.Retry?.RetryOnStatus is { Count: > 0 })
+        {
+            usings.Add("Polly");
         }
 
         var lines = new List<string>(SyncNaming.FileHeaderLines());
@@ -795,10 +921,58 @@ static class ExternalSystemsRenderer
             lines.Add($"            httpClient.Timeout = TimeSpan.FromTicks({TimeoutTicksOf(system)});");
         }
 
+        if (system.Auth is { } auth)
+        {
+            var property = AuthOptionPropertyOf(auth);
+            lines.Add($"            if (!string.IsNullOrWhiteSpace(options.{property}))");
+
+            switch (auth.Scheme)
+            {
+                case "bearer":
+                    lines.Add("            {");
+                    lines.Add($"                httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(\"Bearer\", options.{property});");
+                    lines.Add("            }");
+                    break;
+                case "basic":
+                    lines.Add("            {");
+                    lines.Add($"                httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(\"Basic\", Convert.ToBase64String(Encoding.UTF8.GetBytes(options.{property})));");
+                    lines.Add("            }");
+                    break;
+                default:
+                    lines.Add("            {");
+                    lines.Add($"                httpClient.DefaultRequestHeaders.Add(\"{SyncNaming.EscapeLiteral(AuthHeaderOf(auth))}\", options.{property});");
+                    lines.Add("            }");
+                    break;
+            }
+        }
+
         lines.Add("        })");
         lines.Add("        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler());");
 
-        if (resilient)
+        if (system.Retry is { } retry)
+        {
+            lines.Add("        client.AddStandardResilienceHandler(options =>");
+            lines.Add("        {");
+
+            if (retry.MaxAttempts is { } maxAttempts)
+            {
+                lines.Add($"            options.Retry.MaxRetryAttempts = {maxAttempts.ToString(CultureInfo.InvariantCulture)};");
+            }
+
+            if (retry.BackoffTicks > 0)
+            {
+                lines.Add($"            options.Retry.Delay = TimeSpan.FromTicks({retry.BackoffTicks.ToString(CultureInfo.InvariantCulture)});");
+            }
+
+            if (retry.RetryOnStatus is { Count: > 0 } retryStatuses)
+            {
+                var predicate = string.Join(" || ", retryStatuses.Select(code => $"(int)response.StatusCode == {code.ToString(CultureInfo.InvariantCulture)}"));
+                lines.Add($"            options.Retry.ShouldHandle = new PredicateBuilder<HttpResponseMessage>().HandleResult(response => {predicate});");
+            }
+
+            lines.Add("        });");
+        }
+        else if (resilient)
         {
             lines.Add("        client.AddStandardResilienceHandler();");
         }
@@ -823,6 +997,7 @@ static class ExternalSystemsRenderer
     public static string RenderAdapterDotnet(ExternalSystem system, string @namespace)
     {
         ArgumentNullException.ThrowIfNull(system);
+        ThrowIfReceiveOperation(system);
         var pascal = system.Pascal;
         var portsNamespace = PortsNamespaceOf(@namespace, system.PortName);
         var usings = new SortedSet<string>(StringComparer.Ordinal)
@@ -897,6 +1072,7 @@ static class ExternalSystemsRenderer
     public static string RenderPortStubDotnet(ExternalSystem system, string @namespace)
     {
         ArgumentNullException.ThrowIfNull(system);
+        ThrowIfReceiveOperation(system);
         var pascal = system.Pascal;
         var portsNamespace = PortsNamespaceOfStub(@namespace, system.PortName);
         var usings = new SortedSet<string>(StringComparer.Ordinal)
@@ -1235,19 +1411,54 @@ static class ExternalSystemsRenderer
             lines.Add($"        timeout.CancelAfter(TimeSpan.FromTicks({operation.TimeoutTicks}));");
         }
 
-        lines.Add("        using var message = new HttpRequestMessage(HttpMethod.Post, _options.BaseAddress)");
-        lines.Add("        {");
-        lines.Add($"            Content = JsonContent.Create(new {pascal}{opPascal}WireRequest({MappingOf(operation.RequestFields, "request", operation.WireRequestFields, $"{pascal}{opPascal}WireRequest", usings)}), options: WebJsonOptions),");
-        lines.Add("        };");
+        var placement = string.Equals(operation.Placement, "route", StringComparison.Ordinal) ? "path" : operation.Placement;
+
+        if (string.Equals(placement, "query", StringComparison.Ordinal))
+        {
+            var parts = WireValuePartsOf(operation, "query");
+            lines.Add($"        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(_options.BaseAddress + \"?\" + string.Join(\"&\", new[] {{ {string.Join(", ", parts)} }})));");
+        }
+        else if (string.Equals(placement, "path", StringComparison.Ordinal))
+        {
+            var parts = WireValuePartsOf(operation, "path");
+            lines.Add($"        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(_options.BaseAddress.TrimEnd('/') + \"/\" + string.Join(\"/\", new[] {{ {string.Join(", ", parts)} }})));");
+        }
+        else if (string.Equals(placement, "header", StringComparison.Ordinal))
+        {
+            lines.Add("        using var message = new HttpRequestMessage(HttpMethod.Post, _options.BaseAddress);");
+
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var field in operation.RequestFields)
+            {
+                var property = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+                lines.Add($"        message.Headers.Add(\"{SyncNaming.EscapeLiteral(Naming.Kebab(field.Name))}\", Convert.ToString(request.{SyncNaming.EscapeIdentifier(property)}, System.Globalization.CultureInfo.InvariantCulture) ?? \"\");");
+            }
+        }
+        else
+        {
+            lines.Add("        using var message = new HttpRequestMessage(HttpMethod.Post, _options.BaseAddress)");
+            lines.Add("        {");
+            lines.Add($"            Content = JsonContent.Create(new {pascal}{opPascal}WireRequest({MappingOf(operation.RequestFields, "request", operation.WireRequestFields, $"{pascal}{opPascal}WireRequest", usings)}), options: WebJsonOptions),");
+            lines.Add("        };");
+        }
         lines.Add("        try");
         lines.Add("        {");
         lines.Add($"            var client = _httpClientFactory.CreateClient(\"{SyncNaming.EscapeLiteral(system.ClientName)}\");");
         lines.Add("            using var response = await client.SendAsync(message, timeout.Token).ConfigureAwait(false);");
-        lines.Add("            response.EnsureSuccessStatusCode();");
+        AddOnStatusMappings(lines, system, operation);
 
         if (operation.HasResponse)
         {
-            lines.Add($"            var wireResponse = await response.Content.ReadFromJsonAsync<{pascal}{opPascal}WireResponse>(WebJsonOptions, timeout.Token).ConfigureAwait(false);");
+            if (operation.Envelope is { Length: > 0 } envelope)
+            {
+                lines.Add("            var envelope = await response.Content.ReadFromJsonAsync<JsonElement>(WebJsonOptions, timeout.Token).ConfigureAwait(false);");
+                lines.Add($"            var wireResponse = envelope.ValueKind == JsonValueKind.Object && envelope.TryGetProperty(\"{SyncNaming.EscapeLiteral(envelope)}\", out var payload) ? payload.Deserialize<{pascal}{opPascal}WireResponse>(WebJsonOptions) : envelope.Deserialize<{pascal}{opPascal}WireResponse>(WebJsonOptions);");
+            }
+            else
+            {
+                lines.Add($"            var wireResponse = await response.Content.ReadFromJsonAsync<{pascal}{opPascal}WireResponse>(WebJsonOptions, timeout.Token).ConfigureAwait(false);");
+            }
             lines.Add($"            return wireResponse is null");
             lines.Add($"                ? throw new {pascal}AdapterException(\"The {SyncNaming.EscapeLiteral(opKebab)} operation answered no response.\", \"{SyncNaming.EscapeLiteral(opKebab)}\")");
             lines.Add("                {");
@@ -1299,6 +1510,87 @@ static class ExternalSystemsRenderer
         lines.Add("            };");
         lines.Add("        }");
         lines.Add("    }");
+    }
+
+    /// <summary>The wire value parts placing every request field of one operation in the query string or the route path: one escaped &lt;name&gt;=&lt;value&gt; part per field for a query, one escaped value part per field for a path, in record order.</summary>
+    /// <param name="operation">The operation whose request fields are placed.</param>
+    /// <param name="placement">The placement the parts serve: query or path.</param>
+    /// <returns>The generated expression parts, in field order.</returns>
+    private static List<string> WireValuePartsOf(ExternalOperation operation, string placement)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var parts = new List<string>();
+
+        foreach (var field in operation.RequestFields)
+        {
+            var property = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+            var value = $"Uri.EscapeDataString(Convert.ToString(request.{SyncNaming.EscapeIdentifier(property)}, System.Globalization.CultureInfo.InvariantCulture) ?? \"\")";
+            parts.Add(string.Equals(placement, "query", StringComparison.Ordinal)
+                ? $"\"{SyncNaming.EscapeLiteral(SyncNaming.Camel(field.Name))}=\" + {value}"
+                : value);
+        }
+
+        return parts;
+    }
+
+    /// <summary>Adds the explicit status mappings of one operation after the response arrives: a return-null mapping returns, a mapping naming a declared outcome case returns that case with default field values, and every other mapping throws the adapter exception with the answered status code. Unmapped statuses keep the success check that follows.</summary>
+    /// <param name="lines">The file lines being built.</param>
+    /// <param name="system">The external system the operation belongs to.</param>
+    /// <param name="operation">The operation whose status mappings render.</param>
+    private static void AddOnStatusMappings(List<string> lines, ExternalSystem system, ExternalOperation operation)
+    {
+        var pascal = system.Pascal;
+        var opKebab = Naming.Kebab(operation.Name);
+
+        if (operation.OnStatus is { Count: > 0 } mappings)
+        {
+            foreach (var mapping in mappings)
+            {
+                var code = mapping.StatusCode.ToString(CultureInfo.InvariantCulture);
+                lines.Add($"            if ((int)response.StatusCode == {code})");
+                lines.Add("            {");
+
+                if (string.Equals(mapping.Action, "return-null", StringComparison.OrdinalIgnoreCase))
+                {
+                    lines.Add(operation.HasResponse ? "                return null;" : "                return;");
+                }
+                else if (operation.Outcomes is { } cases
+                    && cases.FirstOrDefault(candidate => string.Equals(Naming.Kebab(candidate.Name), Naming.Kebab(mapping.Action), StringComparison.Ordinal)) is { } outcomeCase)
+                {
+                    var caseTypeName = OutcomeCaseTypeNameOf(pascal, operation, outcomeCase);
+                    var arguments = string.Join(", ", outcomeCase.Fields.Select(field => DefaultValueOf(field.CSharpType)));
+                    lines.Add($"                return new {caseTypeName}({arguments});");
+                }
+                else
+                {
+                    lines.Add($"                throw new {pascal}AdapterException(\"The {SyncNaming.EscapeLiteral(opKebab)} operation answered status {code} ({SyncNaming.EscapeLiteral(mapping.Action)}).\", \"{SyncNaming.EscapeLiteral(opKebab)}\")");
+                    lines.Add("                {");
+                    lines.Add($"                    StatusCode = {code},");
+                    lines.Add("                };");
+                }
+
+                lines.Add("            }");
+            }
+        }
+
+        lines.Add("            response.EnsureSuccessStatusCode();");
+    }
+
+    /// <summary>The default constructor argument of one outcome case field answered by a status mapping: default for a value type or nullable field, and the null-forgiving default for a reference field.</summary>
+    /// <param name="csharpType">The field type as written.</param>
+    /// <returns>The default argument expression.</returns>
+    private static string DefaultValueOf(string csharpType)
+    {
+        var core = csharpType.TrimEnd('?');
+        var valueTypes = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "bool", "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong", "float", "double",
+            "decimal", "char", "DateTime", "DateOnly", "TimeOnly", "Guid", "TimeSpan", "Money",
+        };
+
+        return csharpType.EndsWith('?') || valueTypes.Contains(core) || core.EndsWith("Id", StringComparison.Ordinal)
+            ? "default"
+            : "default!";
     }
 
     /// <summary>The positional property accesses mapping one record onto the record of the same field order: each source property in field order, comma-separated.</summary>
@@ -1384,7 +1676,8 @@ static class ExternalSystemsRenderer
     /// <summary>
     ///     Collects the generated port, model, options, exception, registration, adapter,
     ///     wire model, and port stub files of every module-owned external-system record:
-    ///     receive operations never generate a port method, an untyped send operation,
+    ///     receive operations never generate a port method, and a typed receive operation
+    ///     with no declared handler mapping, an untyped send operation,
     ///     a duplicate operation name, a year or month timeout, and a dedupe-key operation
     ///     without a deduplicationKey field each record a sync error while typed siblings
     ///     still generate. Two systems of one module that map to the same port interface or the
@@ -1482,7 +1775,7 @@ static class ExternalSystemsRenderer
             portOwners.Add(portKey, record.Id);
             stemOwners.Add(stemKey, (portName, record.Id));
 
-            var (clientName, sectionName, resilience) = HttpClientOf(record, pascal);
+            var (clientName, sectionName, resilience, auth, retry) = HttpClientOf(record, pascal, errors);
             var (adapterExists, adapterFile) = HandWrittenAdapterFacts(
                 scanCache,
                 scanSnapshot,
@@ -1497,7 +1790,9 @@ static class ExternalSystemsRenderer
                 clientName,
                 sectionName,
                 resilience,
-                transport);
+                transport,
+                Auth: auth,
+                Retry: retry);
             var suppressor = isCustom
                 ? HandWrittenInterfaceFacts(scanCache, scanSnapshot, moduleFolder, portName)
                 : HandWrittenPortFacts(scanCache, scanSnapshot, moduleFolder, portName);
@@ -2009,7 +2304,7 @@ static class ExternalSystemsRenderer
         }
     }
 
-    /// <summary>The generated typed send operations of one external-system record, in record order: receive operations are ignored, and each untyped send operation, duplicate normalized operation name, inexact timeout, and dedupe-key operation without a deduplicationKey field records a sync error and generates no method.</summary>
+    /// <summary>The generated typed send operations of one external-system record, in record order: receive operations generate no port method, a typed receive operation with no handler mapping records a sync error, and each untyped send operation, duplicate normalized operation name, inexact timeout, and dedupe-key operation without a deduplicationKey field records a sync error and generates no method.</summary>
     /// <param name="record">The external-system record holding the operations.</param>
     /// <param name="pascal">The system name in PascalCase.</param>
     /// <param name="errors">The target error list.</param>
@@ -2034,6 +2329,15 @@ static class ExternalSystemsRenderer
             if (!seen.Add(opPascal))
             {
                 errors.Add($"External system '{record.Id}' declares the operation name '{name}' more than once after normalization to '{opPascal}', so only the first operation generates.");
+                continue;
+            }
+
+            var isReceive = string.Equals(TextOf(entry, RecordFields.Direction), "receive", StringComparison.Ordinal)
+                || string.Equals(TextOf(entry, RecordFields.Kind), "receive", StringComparison.Ordinal);
+
+            if (isReceive)
+            {
+                ReportUnhandledReceive(record, entry, name, errors);
                 continue;
             }
 
@@ -2105,6 +2409,26 @@ static class ExternalSystemsRenderer
                 wireResponseFields = DomainEventsRenderer.FieldsOf(responseNodes, pascal + opPascal + "WireResponse");
             }
 
+            if (!TryPlacementOf(entry, record.Id, name, errors, out var placement))
+            {
+                continue;
+            }
+
+            var envelope = TextOf(entry, RecordFields.Envelope);
+
+            if (envelope.Length > 0 && !EnvelopePattern.IsMatch(envelope))
+            {
+                errors.Add($"External system '{record.Id}' operation '{name}' declares envelope '{envelope}', which is not a JSON property name, so no port method can be generated for it.");
+                continue;
+            }
+
+            var onStatus = OnStatusOf(entry, record.Id, name, errors, out var onStatusInvalid);
+
+            if (onStatusInvalid)
+            {
+                continue;
+            }
+
             operations.Add(new ExternalOperation(
                 name,
                 "send",
@@ -2116,10 +2440,123 @@ static class ExternalSystemsRenderer
                 wireResponseFields,
                 ticks,
                 outcomes,
-                scalarArguments));
+                scalarArguments,
+                placement,
+                envelope,
+                onStatus));
         }
 
         return operations;
+    }
+
+    /// <summary>The JSON property name shape an envelope states: a letter or underscore followed by letters, digits, underscores, or hyphens.</summary>
+    private static readonly Regex EnvelopePattern = new(
+        @"^[A-Za-z_][A-Za-z0-9_-]*$",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>The handler or webhook mapping member names a receive operation can declare to name the surface that handles its arrivals.</summary>
+    private static readonly string[] ReceiveHandlerMembers =
+        ["handler", "handledBy", "webhook", "via", "entryPoint", "integrationEvent", "consumedBy", "customHandler"];
+
+    /// <summary>Records a sync error for one receive operation that declares a typed payload shape but names no handler or webhook mapping: sync generates no inbound surface for it, so collecting it silently would lose the operation. A receive operation with no typed payload is a declarative arrival the port never sends, and a receive operation naming a handler mapping is handled outside the port; both generate nothing and record no error.</summary>
+    /// <param name="record">The external-system record holding the operation.</param>
+    /// <param name="entry">The operation entry object.</param>
+    /// <param name="name">The operation name as written.</param>
+    /// <param name="errors">The target error list.</param>
+    private static void ReportUnhandledReceive(Record record, JsonElement entry, string name, List<string> errors)
+    {
+        var declaresHandler = ReceiveHandlerMembers.Any(member =>
+            entry.TryGetProperty(member, out var value)
+            && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+            && !(value.ValueKind == JsonValueKind.String && (value.GetString() ?? "").Length == 0)
+            && !(value.ValueKind == JsonValueKind.False));
+
+        if (declaresHandler)
+        {
+            return;
+        }
+
+        var declaresTypedShape = ArrayOf(entry, "request").Count > 0
+            || ArrayOf(entry, "response").Count > 0
+            || (entry.TryGetProperty("returns", out var returns) && returns.ValueKind == JsonValueKind.Object)
+            || TextOf(entry, RecordFields.Placement).Length > 0
+            || TextOf(entry, RecordFields.Envelope).Length > 0
+            || (entry.TryGetProperty(RecordFields.OnStatus, out var onStatus) && onStatus.ValueKind == JsonValueKind.Object);
+
+        if (declaresTypedShape)
+        {
+            errors.Add($"External system '{record.Id}' operation '{name}' is a receive operation with typed fields but no declared handler or webhook mapping, so sync cannot generate its inbound surface; declare a handler mapping on the operation or remove its typed fields.");
+        }
+    }
+
+    /// <summary>The wire placement of one operation: the stated placement normalized, with route read as path, or body when the record states none. An unknown placement records a sync error and refuses the operation.</summary>
+    /// <param name="entry">The operation entry object.</param>
+    /// <param name="recordId">The external-system identifier, for the error text.</param>
+    /// <param name="name">The operation name as written.</param>
+    /// <param name="errors">The target error list.</param>
+    /// <param name="placement">The normalized placement when the read succeeds.</param>
+    /// <returns>True when the placement generates; otherwise false.</returns>
+    private static bool TryPlacementOf(JsonElement entry, string recordId, string name, List<string> errors, out string placement)
+    {
+        var stated = TextOf(entry, RecordFields.Placement).Trim();
+        placement = "body";
+
+        if (stated.Length == 0)
+        {
+            return true;
+        }
+
+        if (string.Equals(stated, "route", StringComparison.Ordinal))
+        {
+            placement = "path";
+            return true;
+        }
+
+        if (stated is "body" or "query" or "path" or "header")
+        {
+            placement = stated;
+            return true;
+        }
+
+        errors.Add($"External system '{recordId}' operation '{name}' declares placement '{stated}', which is not body, query, path, or header, so no port method can be generated for it.");
+        return false;
+    }
+
+    /// <summary>The explicit HTTP status mappings of one operation entry, in record order. A mapping whose key is not a status code or whose action is empty records a sync error and refuses the operation.</summary>
+    /// <param name="entry">The operation entry object.</param>
+    /// <param name="recordId">The external-system identifier, for the error text.</param>
+    /// <param name="name">The operation name as written.</param>
+    /// <param name="errors">The target error list.</param>
+    /// <param name="invalid">Whether a stated mapping refuses generation.</param>
+    /// <returns>The status mappings in record order, or null when the record states none.</returns>
+    private static List<ExternalStatusMapping>? OnStatusOf(JsonElement entry, string recordId, string name, List<string> errors, out bool invalid)
+    {
+        invalid = false;
+
+        if (entry.ValueKind != JsonValueKind.Object
+            || !entry.TryGetProperty(RecordFields.OnStatus, out var onStatus)
+            || onStatus.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var mappings = new List<ExternalStatusMapping>();
+
+        foreach (var member in onStatus.EnumerateObject())
+        {
+            var action = member.Value.ValueKind == JsonValueKind.String ? member.Value.GetString() ?? "" : "";
+
+            if (!int.TryParse(member.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out var code) || code < 100 || code > 599 || action.Length == 0)
+            {
+                errors.Add($"External system '{recordId}' operation '{name}' declares onStatus mapping '{member.Name}': '{action}', which is not an HTTP status code with a declared action, so no port method can be generated for it.");
+                invalid = true;
+                return null;
+            }
+
+            mappings.Add(new ExternalStatusMapping(code, action));
+        }
+
+        return mappings.Count > 0 ? mappings : null;
     }
 
     /// <summary>The discriminated outcome cases of one operation entry when the record states <c>returns: outcomes</c>, or null when it states none: a returns object of another kind, a case list with no cases, and duplicate normalized case names each record a sync error and refuse the operation.</summary>
@@ -2296,15 +2733,18 @@ static class ExternalSystemsRenderer
         }
     }
 
-    /// <summary>The named HttpClient registration settings of one external-system record: the client name, the configuration section, and the resilience setting, each defaulted from the system name or the standard handler.</summary>
+    /// <summary>The named HttpClient registration settings of one external-system record: the client name, the configuration section, the resilience setting, the stated authentication, and the stated retry settings, each defaulted from the system name or absent.</summary>
     /// <param name="record">The external-system record holding the optional httpClient object.</param>
     /// <param name="pascal">The system name in PascalCase.</param>
-    /// <returns>The client name, section name, and resilience setting.</returns>
-    private static (string ClientName, string SectionName, string Resilience) HttpClientOf(Record record, string pascal)
+    /// <param name="errors">The target error list.</param>
+    /// <returns>The client name, section name, resilience setting, authentication, and retry settings.</returns>
+    private static (string ClientName, string SectionName, string Resilience, HttpClientAuth? Auth, HttpClientRetry? Retry) HttpClientOf(Record record, string pascal, List<string> errors)
     {
         var clientName = pascal;
         var sectionName = pascal;
         var resilience = "standard";
+        HttpClientAuth? auth = null;
+        HttpClientRetry? retry = null;
 
         if (record.Raw.ValueKind == JsonValueKind.Object
             && record.Raw.TryGetProperty("httpClient", out var httpClient)
@@ -2324,9 +2764,135 @@ static class ExternalSystemsRenderer
             {
                 resilience = setting;
             }
+
+            auth = AuthOf(httpClient, record.Id, errors);
+            retry = RetryOf(httpClient, record.Id, errors);
         }
 
-        return (clientName, sectionName, resilience);
+        return (clientName, sectionName, resilience, auth, retry);
+    }
+
+    /// <summary>The HTTP client authentication one record states under <c>httpClient.auth</c>: the scheme, the stated header, the stated option property, and the stated secret setting. An unknown scheme records a sync error and generates no authentication.</summary>
+    /// <param name="httpClient">The httpClient object of the record.</param>
+    /// <param name="recordId">The external-system identifier, for the error text.</param>
+    /// <param name="errors">The target error list.</param>
+    /// <returns>The authentication, or null when the record states none or an unknown scheme.</returns>
+    private static HttpClientAuth? AuthOf(JsonElement httpClient, string recordId, List<string> errors)
+    {
+        if (httpClient.ValueKind != JsonValueKind.Object
+            || !httpClient.TryGetProperty(RecordFields.Auth, out var auth)
+            || auth.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var scheme = TextOf(auth, "scheme").Trim();
+
+        if (scheme is not ("bearer" or "api-key" or "basic" or "custom" or "hmac"))
+        {
+            errors.Add($"External system '{recordId}' declares httpClient.auth scheme '{scheme}', which is not bearer, api-key, basic, custom, or hmac, so no authentication generates for it.");
+            return null;
+        }
+
+        var header = TextOf(auth, "header");
+        var optionProperty = TextOf(auth, "optionProperty");
+        var secretSetting = TextOf(auth, "secretSetting");
+
+        return new HttpClientAuth(
+            scheme,
+            header.Length > 0 ? header : null,
+            optionProperty.Length > 0 ? optionProperty : null,
+            secretSetting.Length > 0 ? secretSetting : null);
+    }
+
+    /// <summary>The HTTP client retry settings one record states under <c>httpClient.retry</c>: the maximum attempts, the backoff from backoffMs or baseDelay in exact ticks, and the status codes a retry repeats for. An unreadable attempts count or backoff records a sync error and generates no retry settings.</summary>
+    /// <param name="httpClient">The httpClient object of the record.</param>
+    /// <param name="recordId">The external-system identifier, for the error text.</param>
+    /// <param name="errors">The target error list.</param>
+    /// <returns>The retry settings, or null when the record states none or an unreadable value.</returns>
+    private static HttpClientRetry? RetryOf(JsonElement httpClient, string recordId, List<string> errors)
+    {
+        if (httpClient.ValueKind != JsonValueKind.Object
+            || !httpClient.TryGetProperty(RecordFields.Retry, out var retry)
+            || retry.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        int? maxAttempts = null;
+
+        if (retry.TryGetProperty(RecordFields.MaxAttempts, out var attemptsNode))
+        {
+            var attemptsText = attemptsNode.ValueKind == JsonValueKind.Number
+                ? attemptsNode.GetRawText()
+                : attemptsNode.ValueKind == JsonValueKind.String ? attemptsNode.GetString() ?? "" : "";
+
+            if (!int.TryParse(attemptsText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var attempts) || attempts < 1)
+            {
+                errors.Add($"External system '{recordId}' declares httpClient.retry maxAttempts '{attemptsText}', which is not a positive integer, so no retry settings generate for it.");
+                return null;
+            }
+
+            maxAttempts = attempts;
+        }
+
+        long backoffTicks = 0;
+
+        if (retry.TryGetProperty("backoffMs", out var backoffNode))
+        {
+            var backoffText = backoffNode.ValueKind == JsonValueKind.Number
+                ? backoffNode.GetRawText()
+                : backoffNode.ValueKind == JsonValueKind.String ? backoffNode.GetString() ?? "" : "";
+
+            if (!decimal.TryParse(backoffText, NumberStyles.Number, CultureInfo.InvariantCulture, out var milliseconds) || milliseconds < 0)
+            {
+                errors.Add($"External system '{recordId}' declares httpClient.retry backoffMs '{backoffText}', which is not a nonnegative number, so no retry settings generate for it.");
+                return null;
+            }
+
+            backoffTicks = (long)(milliseconds * (TimeSpan.TicksPerSecond / 1000m));
+        }
+        else if (TextOf(retry, "baseDelay") is { Length: > 0 } baseDelay)
+        {
+            if (!TryParseDurationTicks(baseDelay, out backoffTicks, out _))
+            {
+                errors.Add($"External system '{recordId}' declares httpClient.retry baseDelay '{baseDelay}', which is not a valid ISO 8601 duration with an exact TimeSpan length, so no retry settings generate for it.");
+                return null;
+            }
+        }
+
+        List<int>? retryOnStatus = null;
+
+        foreach (var memberName in new[] { "retryOnStatus", "retryOnStatusCodes" })
+        {
+            if (!retry.TryGetProperty(memberName, out var statusNode) || statusNode.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            retryOnStatus = [];
+
+            foreach (var item in statusNode.EnumerateArray())
+            {
+                var codeText = item.ValueKind == JsonValueKind.Number
+                    ? item.GetRawText()
+                    : item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : "";
+
+                if (int.TryParse(codeText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var code) && code >= 100 && code <= 599)
+                {
+                    retryOnStatus.Add(code);
+                }
+            }
+
+            break;
+        }
+
+        if (maxAttempts is null && backoffTicks == 0 && retryOnStatus is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        return new HttpClientRetry(maxAttempts, backoffTicks, retryOnStatus);
     }
 
     /// <summary>Converts one ISO 8601 duration to exact TimeSpan ticks: weeks, days, hours, minutes, and seconds convert exactly, while a year or month part has no exact length and refuses.</summary>

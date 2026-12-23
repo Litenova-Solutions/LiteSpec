@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Consumer;
@@ -139,6 +140,8 @@ static partial class ModelCommand
                 // baseline lacks. The file is read before the model builds, so a
                 // missing or ill-shaped baseline fails fast as a usage error.
                 HashSet<(string Code, string Subject, string Message, string Path, int Line)>? fileBaseline = null;
+                var baselineExcludedBanned = 0;
+                var baselineWaiverDates = BaselineWaiverDates(DateOnly.FromDateTime(DateTime.UtcNow));
 
                 if (checkOptions.BaselinePath is { } baselinePath)
                 {
@@ -160,7 +163,10 @@ static partial class ModelCommand
                         return CommandFailure.UsageError($"Option --baseline file '{baselinePath}' is not a baseline: {baselineError}", Usage, json);
                     }
 
-                    fileBaseline = baselineKeys;
+                    // A baseline entry holds a finding the way a gap waiver does, so it never
+                    // holds a lasting-banned family: those findings stay open and blocking
+                    // however the baseline file names them, and the count excluded is printed.
+                    (fileBaseline, baselineExcludedBanned) = ExcludeLastingBannedBaselineKeys(baselineKeys);
                 }
 
                 // The consumer pass reads only files from disk and never the model, so it
@@ -191,7 +197,8 @@ static partial class ModelCommand
                     parsed.Value("--module") is { Length: > 0 } readModule ? readModule : null,
                     collectTimings,
                     forSync: false,
-                    noSemanticCompile: checkOptions.NoSemanticCompile);
+                    noSemanticCompile: checkOptions.NoSemanticCompile,
+                    changedFiles: changedFiles);
 
                 if (onlyPaths.Paths.Count > 0 && model.OnlyModule is null)
                 {
@@ -395,6 +402,10 @@ static partial class ModelCommand
                     if (checkOptions.BaselinePath is not null)
                     {
                         payload["baseline"] = checkOptions.BaselinePath;
+                        payload["baselineExcludedBanned"] = baselineExcludedBanned;
+                        payload["baselineWaiverKind"] = BaselineWaiverKind;
+                        payload["baselineCreated"] = baselineWaiverDates.Created;
+                        payload["baselineExpiresOn"] = baselineWaiverDates.ExpiresOn;
 
                         if (baseError is null)
                         {
@@ -434,7 +445,7 @@ static partial class ModelCommand
 
                     if (checkOptions.BaselinePath is not null)
                     {
-                        CliHost.Out.WriteLine($"Baseline {checkOptions.BaselinePath}: {newFindings} new findings, {shown.Count(entry => entry.Baselined)} baselined.");
+                        CliHost.Out.WriteLine($"Baseline {checkOptions.BaselinePath}: {newFindings} new findings, {shown.Count(entry => entry.Baselined)} baselined. Excluded {baselineExcludedBanned} lasting-banned findings from the baseline (baseline waivers: kind {BaselineWaiverKind}, created {baselineWaiverDates.Created}, expiresOn {baselineWaiverDates.ExpiresOn}).");
                     }
 
                     // Each finding prints once. The open blocking findings come first, so the lines
@@ -1031,19 +1042,24 @@ static partial class ModelCommand
                 _ => true,
             });
 
+        if (!release && finding.Code == "semantic-read-degraded" && severity.Outcome == Outcome.Blocking)
+        {
+            return new Severity(Outcome.Reported);
+        }
+
         return release && severity.Outcome != Outcome.Covered && IsReleaseReadiness(finding)
             ? new Severity(Outcome.Blocking)
             : severity;
     }
 
     /// <summary>
-    ///     Whether the finding gates a release: a reader missing for a claimed layer. A
+    ///     Whether the finding gates a release: a reader missing for a claimed layer or a degraded semantic read. A
     ///     waiver with an expiry parks it before it reaches this decision, so a covered finding never gates.
     /// </summary>
     /// <param name="finding">The finding to test.</param>
     /// <returns>True when the finding gates a release.</returns>
     static bool IsReleaseReadiness(Finding finding) =>
-        finding.Code is "reader-missing";
+        finding.Code is "reader-missing" or "semantic-read-degraded";
 
     /// <summary>The identity a <c>--since</c> run matches a finding on: its code, subject and message, never its line.</summary>
     /// <param name="finding">The finding whose identity is wanted.</param>
@@ -1141,6 +1157,35 @@ static partial class ModelCommand
         "R" => 2,
         _ => 3,
     };
+
+    /// <summary>The waiver kind every baseline entry holds as: a baseline demotes a finding for a dated span only, never without an expiry date.</summary>
+    internal const string BaselineWaiverKind = "gap";
+
+    /// <summary>The created and expiry dates a baseline waiver holds: created today, expiring <see cref="Suppression.MaximumBannedFamilyGapDays" /> days after today, the longest span a gap waiver on a lasting-banned family may run.</summary>
+    /// <param name="today">Today's date, the created date every baseline waiver states.</param>
+    /// <returns>The baseline waiver created and expiry dates, each in year-month-day form.</returns>
+    internal static (string Created, string ExpiresOn) BaselineWaiverDates(DateOnly today) =>
+        (
+            today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            today.AddDays(Suppression.MaximumBannedFamilyGapDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+    /// <summary>
+    ///     The baseline keys left after the lasting-banned families are taken out, with the
+    ///     count taken out: a baseline entry holds its finding the way a gap waiver does, and
+    ///     no gap waiver holds a family <see cref="Suppression.IsLastingBanned(string?)" />
+    ///     bans, so those findings stay open and blocking however a baseline file names them.
+    /// </summary>
+    /// <param name="keys">Every baseline key the baseline file named.</param>
+    /// <returns>The keys kept and how many lasting-banned keys were excluded.</returns>
+    internal static (HashSet<(string Code, string Subject, string Message, string Path, int Line)> Keys, int ExcludedBanned) ExcludeLastingBannedBaselineKeys(
+        HashSet<(string Code, string Subject, string Message, string Path, int Line)> keys)
+    {
+        var kept = keys
+            .Where(key => !Suppression.IsLastingBanned(key.Code))
+            .ToHashSet();
+
+        return (kept, keys.Count - kept.Count);
+    }
 
     /// <summary>The printed level: the level, plus unchanged when <c>--since</c> demoted the finding.</summary>
     /// <param name="finding">The finding whose level is printed.</param>

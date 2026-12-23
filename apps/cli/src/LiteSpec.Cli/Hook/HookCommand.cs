@@ -40,7 +40,8 @@ static partial class HookCommand
           --help      Print this text and exit.
 
         Exit codes: 0 the hook printed its context, or pre-stop found no blocking finding,
-        1 a file cannot be read, 2 the options are invalid or pre-stop found a blocking finding.
+        1 a file cannot be read, 2 the options are invalid, pre-stop found a blocking finding,
+        or pre-stop could not determine the changed files (fail-closed).
         """;
 
     /// <summary>The most lines post-edit prints, so the added context stays short.</summary>
@@ -252,9 +253,9 @@ static partial class HookCommand
         return capped;
     }
 
-    /// <summary>Runs pre-stop: the blocking findings on the files changed since HEAD.</summary>
+    /// <summary>Runs pre-stop: the blocking findings on the files changed since HEAD, through the scoped changed-files pipeline.</summary>
     /// <param name="rootOption">The --root value, or null when it was not passed.</param>
-    /// <returns>The exit code: 0 with no blocking finding, 2 when a blocking finding stands.</returns>
+    /// <returns>The exit code: 0 with no blocking finding, 2 when a blocking finding stands or git cannot determine the changed files (fail-closed, never a silent pass).</returns>
     static int PreStop(string? rootOption)
     {
         var config = ConsumerRoot.Open(rootOption, json: false, out var openExit);
@@ -268,8 +269,10 @@ static partial class HookCommand
 
         if (files is null)
         {
-            CliHost.Out.WriteLine($"Pre-stop check skipped: {error}");
-            return 0;
+            return CommandFailure.Fail(
+                $"Pre-stop check failed closed: git could not determine the changed files, so the check did not run. {error}",
+                json: false,
+                code: 2);
         }
 
         var scoped = files
@@ -292,7 +295,11 @@ static partial class HookCommand
             return warmExit;
         }
 
-        var model = ModelBuilder.Build(config);
+        // The cold build takes the change set up front, so only the affected
+        // modules' source files parse: pre-stop finishes on the touched modules.
+        var model = ModelBuilder.Build(
+            config,
+            changedFiles: new HashSet<string>(scoped, StringComparer.OrdinalIgnoreCase));
         List<Finding> findings;
         IReadOnlyList<Finding> covered;
 
@@ -302,8 +309,7 @@ static partial class HookCommand
         }
         catch (FailFast fail)
         {
-            CliHost.Out.WriteLine($"Pre-stop check failed: {fail.Message}");
-            return 2;
+            return CommandFailure.Fail($"Pre-stop check failed: {fail.Message}", json: false, code: 2);
         }
 
         var (exitCode, output) = WarmPreStopOutput(config, model, findings, covered, scoped);

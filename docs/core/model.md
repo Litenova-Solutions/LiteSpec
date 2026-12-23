@@ -441,7 +441,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `steps.carries` | flow | requirement | carries | is carried by |
 | `steps.branches.then` | flow | flow step | continues at | is continued from |
 | `steps.branches.carries` | flow | requirement | carries | is carried by |
-| `triggeredBy` | process | domain event, module event | is triggered by | triggers |
+| `triggeredBy` | process, reaction | domain event, module event, integration event | is triggered by | triggers |
 | `participants` | process | module | coordinates | is coordinated by |
 | `steps.runs` | process | use case | runs | is run by |
 | `steps.compensatedBy` | process | use case | is compensated by | compensates |
@@ -471,6 +471,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `via` | use case | entry point, module | is reached via | reaches |
 | `raises` | use case | domain event | raises | is raised by |
 | `usesShapes` | use case | shape | uses shapes | is used by |
+| `creates` | use case | aggregate | creates | created by |
 | `writes` | use case | aggregate | writes | is written by |
 | `reads` | use case, reaction, job | aggregate, setting, read model, rule table | reads | is read by |
 | `consistency.boundBy` | use case | rule | is kept by | keeps |
@@ -485,7 +486,6 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `effects.onFailure.runbook` | use case | runbook | is answered by | answers |
 | `consentRule` | use case, notification | rule | needs consent under | sets consent for |
 | `steps.cites` | use case | rule, result, setting, domain event, read model, external system, aggregate, rule table | applies | is applied in |
-| `triggeredBy` | reaction | domain event, module event, integration event | is triggered by | triggers |
 | `compensates` | reaction | use case | compensates | is compensated by |
 | `effects.runs` | reaction, job | use case | runs | is run by |
 | `effects.onRefusal` | reaction, job | use case | runs on refusal | records the refusal for |
@@ -495,6 +495,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `schedule.every` | job | setting | runs every | sets interval for |
 | `schedule.timeZone.setting` | job | setting | takes its time zone from | is the time zone of |
 | `schedule.timeZone.field` | job | aggregate field | takes its time zone from | is the time zone of |
+| `selection.aggregate` | job | aggregate | selects from | selected by |
 | `runbook` | job | runbook | is answered by | answers |
 | `audience` | notification | actor | is sent to | is the audience of |
 | `via` | notification | external system | is delivered via | delivers |

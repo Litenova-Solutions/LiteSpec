@@ -288,7 +288,10 @@ sealed class BackendSemantics
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or BadImageFormatException)
         {
-            return (null, null);
+            // A failed semantic build degrades the read to syntax: report the concrete
+            // failure as the unavailable reason instead of swallowing it silently, so
+            // the check can name why semantic facts are missing.
+            return (null, $"semantic compilation failed ({exception.GetType().Name}): {exception.Message}");
         }
     }
 

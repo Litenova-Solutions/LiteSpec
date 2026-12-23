@@ -238,6 +238,7 @@ static partial class SyncPlan
             AddModule("read-models");
             AddModule("read-model-projectors");
             AddModule("cross-module-readers");
+            AddModule("scope-owners-and-erasers");
 
             if (StoredContractsTarget(config, product, dialect) is { } storedContracts)
             {
@@ -834,7 +835,7 @@ static partial class SyncPlan
 
         if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport" or "scenario-harness"
             or "validators" or "parsers" or "settings-accessors" or "aggregate-transition-guards" or "mcp-tools"
-            or "read-model-projectors" or "cross-module-readers" or "outbox-wiring"
+            or "read-model-projectors" or "cross-module-readers" or "scope-owners-and-erasers" or "outbox-wiring"
             or "reaction-dispatch" or "recurring-jobs" or "telemetry-wiring" or "scenario-tests"
             or "command-handlers" or "sweep-persistence" or "query-handlers" or "external-systems" or "notifications")
         {
@@ -1091,6 +1092,12 @@ static partial class SyncPlan
             {
                 var files = new List<SyncedFile>();
                 CollectCrossModuleReaders(model, target, files, errors);
+                return files;
+            }
+            case "scope-owners-and-erasers":
+            {
+                var files = new List<SyncedFile>();
+                ScopeOwnerAndEraserRenderer.Collect(model, target, files, errors);
                 return files;
             }
             case "outbox-wiring":

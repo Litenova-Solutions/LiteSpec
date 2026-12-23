@@ -39,13 +39,15 @@ static class UseCaseMessagesRenderer
     /// <param name="Identifies">The identifies value behind a typed identifier field, or null when the field identifies nothing.</param>
     /// <param name="NestedFields">The fields of the part record an object field or a multi-field list row carries, or null when the field carries no part record.</param>
     /// <param name="NestedTypeName">The top-level name of the part record the field carries, such as BorrowCopyCommandAddress or ListLoansQueryResultLoanRow, or null.</param>
+    /// <param name="From">The closed transform expression the output field record declares in <c>from</c>, such as <c>aggregate.Id</c>, or null when the field declares none.</param>
     public sealed record MessageField(
         string Name,
         string Meaning,
         string CSharpType,
         string? Identifies = null,
         IReadOnlyList<MessageField>? NestedFields = null,
-        string? NestedTypeName = null);
+        string? NestedTypeName = null,
+        string? From = null);
 
     /// <summary>Whether a field is a message input, a result output, or a row leaf of a part record: the contexts type it with the scaffold required rules of each place.</summary>
     private enum FieldContext
@@ -1217,7 +1219,10 @@ static class UseCaseMessagesRenderer
     ///     fallback, and each rendered or suppressed message, result, part, and command
     ///     dispatch records one audit entry when the active build carries an audit sink;
     ///     suppression bypass renders through a hand-written suppressor for diff and adoption.
-    ///     A use case whose <c>access.identityInput</c> names a verified-claim input renders
+    ///     The dispatch factory of a public command renders in the producer Contracts
+    ///     folder beside the command even when a hand-written message suppresses the
+    ///     generated message, and a dispatch path another renderer already planned is
+    ///     never duplicated. A use case whose <c>access.identityInput</c> names a verified-claim input renders
     ///     its message with the acting-account marker of its kind.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
@@ -1331,46 +1336,6 @@ static class UseCaseMessagesRenderer
                     RecordAudit(model, module, record.Id, messagePath, "generated", null, "file-name");
 
                     AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, null, typedIdSegment, files, bypassSuppression, model, target, auditModel: model, auditModule: module);
-
-                    if (kind == "command" && isPublic)
-                    {
-                        var handDispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.cs");
-                        var dispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs");
-
-                        if (!bypassSuppression && File.Exists(handDispatchPath) && !SyncPlan.IsDeletedPath(handDispatchPath))
-                        {
-                            RecordAudit(
-                                model,
-                                module,
-                                record.Id,
-                                dispatchPath,
-                                "suppressed",
-                                handDispatchPath,
-                                "file-name",
-                                "A hand-written dispatch file replaces the generated dispatch.");
-                        }
-                        else
-                        {
-                            var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
-                            files.Add(new SyncPlan.SyncedFile(
-                                dispatchPath,
-                                RenderDispatchDotnet(
-                                    messageName,
-                                    inputFields,
-                                    inputsNamespace,
-                                    target.Namespace,
-                                    null,
-                                    IsKeyedIdempotency(record),
-                                    typedIdSegment,
-                                    tenantIdType,
-                                    tenantIdNamespace,
-                                    model,
-                                    IsTenantNone(record),
-                                    typedIdTarget: target,
-                                    useCaseId: record.Id)));
-                            RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
-                        }
-                    }
                 }
                 else
                 {
@@ -1383,6 +1348,51 @@ static class UseCaseMessagesRenderer
                         messageSuppressor,
                         "file-name",
                         "A hand-written message file replaces the generated message.");
+                }
+
+                // The cross-module dispatch factory belongs to the producer Contracts
+                // project beside the public command, so it renders even when a
+                // hand-written message file suppresses the generated message, and
+                // never into a consuming module folder. A dispatch file another
+                // renderer already planned for the same path is not duplicated.
+                if (kind == "command" && isPublic)
+                {
+                    var handDispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.cs");
+                    var dispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs");
+
+                    if (!bypassSuppression && File.Exists(handDispatchPath) && !SyncPlan.IsDeletedPath(handDispatchPath))
+                    {
+                        RecordAudit(
+                            model,
+                            module,
+                            record.Id,
+                            dispatchPath,
+                            "suppressed",
+                            handDispatchPath,
+                            "file-name",
+                            "A hand-written dispatch file replaces the generated dispatch.");
+                    }
+                    else if (!files.Any(file => string.Equals(file.AbsolutePath, dispatchPath, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
+                        files.Add(new SyncPlan.SyncedFile(
+                            dispatchPath,
+                            RenderDispatchDotnet(
+                                messageName,
+                                inputFields,
+                                inputsNamespace,
+                                target.Namespace,
+                                null,
+                                IsKeyedIdempotency(record),
+                                typedIdSegment,
+                                tenantIdType,
+                                tenantIdNamespace,
+                                model,
+                                IsTenantNone(record),
+                                typedIdTarget: target,
+                                useCaseId: record.Id)));
+                        RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
+                    }
                 }
             }
 
@@ -2344,6 +2354,7 @@ static class UseCaseMessagesRenderer
         var type = TextOf(node, RecordFields.Type);
         var meaning = TextOf(node, RecordFields.Meaning);
         var required = RequiredOf(node, context);
+        var from = TextOf(node, RecordFields.From) is { Length: > 0 } declaredFrom ? declaredFrom : null;
 
         if (type == "object")
         {
@@ -2357,7 +2368,8 @@ static class UseCaseMessagesRenderer
                 required ? body : body + "?",
                 null,
                 children,
-                nestedName);
+                nestedName,
+                from);
         }
 
         if (type == "list"
@@ -2373,12 +2385,13 @@ static class UseCaseMessagesRenderer
                 ScaffoldNaming.FieldType("list", required, nestedName),
                 null,
                 children,
-                nestedName);
+                nestedName,
+                from);
         }
 
         var opaque = IsHeldOpaque(node);
 
-        return new MessageField(name, meaning, ScalarTypeOf(node, context, required), opaque ? null : IdentifiesOf(node));
+        return new MessageField(name, meaning, ScalarTypeOf(node, context, required), opaque ? null : IdentifiesOf(node), From: from);
     }
 
     /// <summary>Whether a field node states <c>held: opaque</c>, keeping its identifier as a raw <see cref="Guid" /> without cross-module typed identifier references.</summary>

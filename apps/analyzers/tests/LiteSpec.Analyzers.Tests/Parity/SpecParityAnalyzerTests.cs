@@ -1614,6 +1614,298 @@ public sealed class SpecParityAnalyzerTests
                 eventsJson: Event("event/shop.order-confirmed", "integration", "OrderConfirmedIntegrationEvent"),
                 reactionsJson: Reaction("reaction/reminders.notify-order", "event/shop.order-confirmed", "integration")))]);
 
+    /// <summary>LS5018 reports a hand-written type suppressing a Bridge v2 generated slot.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 reports a hand-written type suppressing a Bridge v2 generated slot")]
+    public Task ReportsAHandWrittenTypeSuppressingAGeneratedSlot() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Domain/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                internal sealed class {|LS5018:TodoList|}
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                generatedTypesJson: GeneratedType("TodoList", "aggregate", "aggregate/shop.todo-lists", "shop")))]);
+
+    /// <summary>LS5018 stays silent for a type declared only in a generated file.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 stays silent for a type declared only in a generated file")]
+    public Task StaysSilentForATypeDeclaredOnlyInAGeneratedFile() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Domain/TodoList.generated.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                internal sealed class TodoList
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                generatedTypesJson: GeneratedType("TodoList", "aggregate", "aggregate/shop.todo-lists", "shop")))]);
+
+    /// <summary>LS5018 accepts a sanctioned partial declaration of a generated type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts a sanctioned partial declaration of a generated type")]
+    public Task AcceptsASanctionedPartialDeclarationOfAGeneratedType() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [
+                ("Shop.Spending/Domain/TodoList.generated.cs", """
+                    namespace Shop.Loans;
+
+                    public partial class TodoList
+                    {
+                    }
+                    """),
+                ("Shop.Spending/Domain/TodoList.cs", """
+                    namespace Shop.Loans;
+
+                    public partial class TodoList
+                    {
+                    }
+                    """),
+            ],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                generatedTypesJson: GeneratedType("TodoList", "aggregate", "aggregate/shop.todo-lists", "shop"),
+                sanctionedPartialsJson: SanctionedPartial("TodoList", "aggregate", "aggregate/shop.todo-lists")))]);
+
+    /// <summary>LS5018 reports a non-partial hand-written copy of a sanctioned partial type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 reports a non-partial hand-written copy of a sanctioned partial type")]
+    public Task ReportsANonPartialHandWrittenCopyOfASanctionedPartialType() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Domain/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                internal sealed class {|LS5018:TodoList|}
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                generatedTypesJson: GeneratedType("TodoList", "aggregate", "aggregate/shop.todo-lists", "shop"),
+                sanctionedPartialsJson: SanctionedPartial("TodoList", "aggregate", "aggregate/shop.todo-lists")))]);
+
+    /// <summary>LS5018 reports a custom handler missing its Bridge v2 reason.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 reports a custom handler missing its Bridge v2 reason")]
+    public Task ReportsACustomHandlerMissingItsReason() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                internal sealed class {|LS5018:RenewLoanCommandHandler|}
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                generatedTypesJson: GeneratedType("RenewLoanCommandHandler", "handler", "use-case/shop.renew-loan", "shop"),
+                customHandlersJson: CustomHandler("use-case/shop.renew-loan", "shop", "RenewLoanCommandHandler")))]);
+
+    /// <summary>LS5018 accepts a custom handler carrying its Bridge v2 reason.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts a custom handler carrying its Bridge v2 reason")]
+    public Task AcceptsACustomHandlerCarryingItsReason() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                internal sealed class RenewLoanCommandHandler
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                generatedTypesJson: GeneratedType("RenewLoanCommandHandler", "handler", "use-case/shop.renew-loan", "shop"),
+                customHandlersJson: CustomHandler("use-case/shop.renew-loan", "shop", "RenewLoanCommandHandler", "\"non-declarative-audit\"")))]);
+
+    /// <summary>LS5018 reports an endpoint mapping whose verb disagrees with its Bridge v2 entry.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 reports an endpoint mapping whose verb disagrees with its Bridge v2 entry")]
+    public Task ReportsAnEndpointMappingWithTheWrongHttpVerb() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/WebApi/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                public interface IEndpointRouteBuilderStub
+                {
+                    IEndpointRouteBuilderStub MapGet(string route, Action handler);
+
+                    IEndpointRouteBuilderStub MapPost(string route, Action handler);
+                }
+
+                internal sealed class CreateTodoListEndpoint
+                {
+                    public void Map(IEndpointRouteBuilderStub app) =>
+                        app.{|LS5018:MapPost|}("/todo-lists", static () => { });
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                endpointsJson: Endpoint("use-case/shop.create-todo-list", "shop", "GET", "/todo-lists", "CreateTodoListEndpoint")))]);
+
+    /// <summary>LS5018 accepts an endpoint mapping with the declared Bridge v2 verb.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts an endpoint mapping with the declared Bridge v2 verb")]
+    public Task AcceptsAnEndpointMappingWithTheDeclaredHttpVerb() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/WebApi/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                public interface IEndpointRouteBuilderStub
+                {
+                    IEndpointRouteBuilderStub MapGet(string route, Action handler);
+
+                    IEndpointRouteBuilderStub MapPost(string route, Action handler);
+                }
+
+                internal sealed class CreateTodoListEndpoint
+                {
+                    public void Map(IEndpointRouteBuilderStub app) =>
+                        app.MapGet("/todo-lists", static () => { });
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                endpointsJson: Endpoint("use-case/shop.create-todo-list", "shop", "GET", "/todo-lists", "CreateTodoListEndpoint")))]);
+
+    /// <summary>LS5018 reports a module leaving its generated reader unregistered.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 reports a module leaving its generated reader unregistered")]
+    public Task ReportsAModuleLeavingItsGeneratedReaderUnregistered() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [
+                ("Shop.Spending/Infrastructure/ShopModule.cs", """
+                    using System;
+
+                    namespace Shop.Loans;
+
+                    internal sealed class {|LS5018:ShopModule|}
+                    {
+                        public void Register(object services)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Spending/Infrastructure/EfCoreTodoReader.generated.cs", """
+                    namespace Shop.Loans;
+
+                    public sealed class EfCoreTodoReader
+                    {
+                    }
+                    """),
+            ],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                readerRegistrationsJson: ReaderRegistration("shop", "ITodoReader", "EfCoreTodoReader")))]);
+
+    /// <summary>LS5018 accepts a module calling generated wiring for its reader.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts a module calling generated wiring for its reader")]
+    public Task AcceptsAModuleCallingGeneratedWiringForItsReader() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [
+                ("Shop.Spending/Infrastructure/ShopModule.cs", """
+                    using System;
+
+                    namespace Shop.Loans;
+
+                    public static class GeneratedWiring
+                    {
+                        public static void AddGeneratedReaders(object services)
+                        {
+                        }
+                    }
+
+                    internal sealed class ShopModule
+                    {
+                        public void Register(object services) => GeneratedWiring.AddGeneratedReaders(services);
+                    }
+                    """),
+                ("Shop.Spending/Infrastructure/EfCoreTodoReader.generated.cs", """
+                    namespace Shop.Loans;
+
+                    public sealed class EfCoreTodoReader
+                    {
+                    }
+                    """),
+            ],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                readerRegistrationsJson: ReaderRegistration("shop", "ITodoReader", "EfCoreTodoReader")))]);
+
+    /// <summary>LS5018 stays silent for a module whose generated reader is absent from the compilation.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 stays silent for a module whose generated reader is absent from the compilation")]
+    public Task StaysSilentForAModuleWhoseGeneratedReaderIsAbsent() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Infrastructure/ShopModule.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                internal sealed class ShopModule
+                {
+                    public void Register(object services)
+                    {
+                    }
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                readerRegistrationsJson: ReaderRegistration("shop", "ITodoReader", "EfCoreTodoReader")))]);
+
+    /// <summary>LS5018 accepts a module whose generated wiring references its reader.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts a module whose generated wiring references its reader")]
+    public Task AcceptsAModuleWhoseGeneratedWiringReferencesItsReader() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [
+                ("Shop.Spending/Infrastructure/ShopModule.cs", """
+                    namespace Shop.Loans;
+
+                    public partial class ShopModule
+                    {
+                    }
+                    """),
+                ("Shop.Spending/Infrastructure/ShopModule.generated.cs", """
+                    namespace Shop.Loans;
+
+                    public partial class ShopModule
+                    {
+                        public static EfCoreTodoReader CreateReader() => new EfCoreTodoReader();
+                    }
+                    """),
+                ("Shop.Spending/Infrastructure/EfCoreTodoReader.generated.cs", """
+                    namespace Shop.Loans;
+
+                    public sealed class EfCoreTodoReader
+                    {
+                    }
+                    """),
+            ],
+            [(".litespec/generated/litespec-model.json", ModelV2(
+                readerRegistrationsJson: ReaderRegistration("shop", "ITodoReader", "EfCoreTodoReader")))]);
+
     /// <summary>Builds a complete litespec-model.json payload from entry JSON fragments.</summary>
     /// <param name="useCasesJson">The comma-separated use-case entry objects, or empty for none.</param>
     /// <param name="eventsJson">The comma-separated event entry objects, or empty for none.</param>
@@ -1627,6 +1919,120 @@ public sealed class SpecParityAnalyzerTests
           "useCases": [{{useCasesJson}}],
           "events": [{{eventsJson}}],
           "reactions": [{{reactionsJson}}]
+        }
+        """;
+
+    /// <summary>Builds one generated-type entry of a Bridge v2 litespec-model.json payload.</summary>
+    /// <param name="typeName">The simple CLR type name generated by sync.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="recordId">The record identifier driving generation.</param>
+    /// <param name="module">The owning module slug.</param>
+    /// <returns>The generated-type entry JSON object text.</returns>
+    private static string GeneratedType(string typeName, string kind, string recordId, string module) =>
+        $$"""
+        {
+          "typeName": "{{typeName}}",
+          "kind": "{{kind}}",
+          "recordId": "{{recordId}}",
+          "module": "{{module}}"
+        }
+        """;
+
+    /// <summary>Builds one sanctioned-partial entry of a Bridge v2 litespec-model.json payload.</summary>
+    /// <param name="typeName">The simple CLR type name of the sanctioned partial.</param>
+    /// <param name="kind">The slot kind.</param>
+    /// <param name="recordId">The driving record identifier.</param>
+    /// <returns>The sanctioned-partial entry JSON object text.</returns>
+    private static string SanctionedPartial(string typeName, string kind, string recordId) =>
+        $$"""
+        {
+          "typeName": "{{typeName}}",
+          "kind": "{{kind}}",
+          "recordId": "{{recordId}}"
+        }
+        """;
+
+    /// <summary>Builds one custom-handler entry of a Bridge v2 litespec-model.json payload.</summary>
+    /// <param name="useCaseId">The use-case record identifier.</param>
+    /// <param name="module">The owning module slug.</param>
+    /// <param name="handlerType">The simple CLR handler type name.</param>
+    /// <param name="customHandlerReasonJson">The JSON token for the closed custom handler reason, such as a quoted string or null.</param>
+    /// <returns>The custom-handler entry JSON object text.</returns>
+    private static string CustomHandler(
+        string useCaseId, string module, string handlerType, string customHandlerReasonJson = "null") =>
+        $$"""
+        {
+          "useCaseId": "{{useCaseId}}",
+          "module": "{{module}}",
+          "handlerType": "{{handlerType}}",
+          "customHandlerReason": {{customHandlerReasonJson}}
+        }
+        """;
+
+    /// <summary>Builds one endpoint entry of a Bridge v2 litespec-model.json payload.</summary>
+    /// <param name="useCaseId">The use-case record identifier.</param>
+    /// <param name="module">The owning module slug.</param>
+    /// <param name="method">The uppercase HTTP verb.</param>
+    /// <param name="route">The declared HTTP route template.</param>
+    /// <param name="endpointType">The generated endpoint simple CLR type name.</param>
+    /// <returns>The endpoint entry JSON object text.</returns>
+    private static string Endpoint(string useCaseId, string module, string method, string route, string endpointType) =>
+        $$"""
+        {
+          "useCaseId": "{{useCaseId}}",
+          "module": "{{module}}",
+          "method": "{{method}}",
+          "route": "{{route}}",
+          "endpointType": "{{endpointType}}"
+        }
+        """;
+
+    /// <summary>Builds one reader-registration entry of a Bridge v2 litespec-model.json payload.</summary>
+    /// <param name="module">The owning module slug.</param>
+    /// <param name="interfaceType">The public reader interface simple name.</param>
+    /// <param name="implementationType">The generated reader implementation simple name.</param>
+    /// <returns>The reader-registration entry JSON object text.</returns>
+    private static string ReaderRegistration(string module, string interfaceType, string implementationType) =>
+        $$"""
+        {
+          "module": "{{module}}",
+          "interfaceType": "{{interfaceType}}",
+          "implementationType": "{{implementationType}}"
+        }
+        """;
+
+    /// <summary>Builds a complete Bridge v2 litespec-model.json payload from entry JSON fragments.</summary>
+    /// <param name="useCasesJson">The comma-separated use-case entry objects, or empty for none.</param>
+    /// <param name="eventsJson">The comma-separated event entry objects, or empty for none.</param>
+    /// <param name="reactionsJson">The comma-separated reaction entry objects, or empty for none.</param>
+    /// <param name="generatedTypesJson">The comma-separated generated-type entry objects, or empty for none.</param>
+    /// <param name="sanctionedPartialsJson">The comma-separated sanctioned-partial entry objects, or empty for none.</param>
+    /// <param name="customHandlersJson">The comma-separated custom-handler entry objects, or empty for none.</param>
+    /// <param name="endpointsJson">The comma-separated endpoint entry objects, or empty for none.</param>
+    /// <param name="readerRegistrationsJson">The comma-separated reader-registration entry objects, or empty for none.</param>
+    /// <returns>The complete Bridge v2 model bridge JSON document text.</returns>
+    private static string ModelV2(
+        string useCasesJson = "",
+        string eventsJson = "",
+        string reactionsJson = "",
+        string generatedTypesJson = "",
+        string sanctionedPartialsJson = "",
+        string customHandlersJson = "",
+        string endpointsJson = "",
+        string readerRegistrationsJson = "") =>
+        $$"""
+        {
+          "schemaVersion": 2,
+          "recordsHash": "test-records-hash",
+          "modules": ["shop", "reminders", "tasks"],
+          "useCases": [{{useCasesJson}}],
+          "events": [{{eventsJson}}],
+          "reactions": [{{reactionsJson}}],
+          "generatedTypes": [{{generatedTypesJson}}],
+          "sanctionedPartials": [{{sanctionedPartialsJson}}],
+          "customHandlers": [{{customHandlersJson}}],
+          "endpoints": [{{endpointsJson}}],
+          "readerRegistrations": [{{readerRegistrationsJson}}]
         }
         """;
 }

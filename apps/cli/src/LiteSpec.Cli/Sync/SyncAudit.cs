@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Model;
 using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -1405,5 +1406,32 @@ static class SyncAudit
         }
 
         return operations;
+    }
+
+    /// <summary>
+    ///     Classifies whether a hand-written suppressor stands in a sanctioned slot:
+    ///     a preserved partial companion (aggregate root, module entry, scenario test) or a
+    ///     declared <c>customHandler: true</c> use-case handler with a closed
+    ///     <c>customHandlerReason</c>. Unauthorized suppressors fail Lock 2 (<c>sync --check</c>).
+    /// </summary>
+    /// <param name="pair">The verified suppressed pair.</param>
+    /// <param name="model">The built project model.</param>
+    /// <returns>True when the suppressor occupies a sanctioned slot; otherwise false.</returns>
+    public static bool IsSanctionedSuppressor(SuppressedPair pair, ProjectModel model)
+    {
+        if (pair.PreservesSuppressor)
+        {
+            return true;
+        }
+
+        if (pair.Kind is "command-handlers" or "query-handlers"
+            && pair.RecordId.Length > 0
+            && model.ById.TryGetValue(pair.RecordId, out var useCase)
+            && useCase.Flag(RecordFields.CustomHandler) == true)
+        {
+            return true;
+        }
+
+        return false;
     }
 }

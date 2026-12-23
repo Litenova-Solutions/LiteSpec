@@ -938,6 +938,9 @@ static class ReadModelProjectorsRenderer
                 continue;
             }
 
+            var (keyFieldName, nameMatchedAggregateName, declaredKeyFromEventId, declaredKeyFromField) = NameMatchedKeyOf(record);
+            InferNameMatchedProjections(model, module, projections, keyFieldName, nameMatchedAggregateName, declaredKeyFromEventId, declaredKeyFromField);
+
             var removedBy = record.Ids(RecordFields.RemovedBy)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
@@ -960,9 +963,10 @@ static class ReadModelProjectorsRenderer
             }
 
             var keyedBy = record.Field(RecordFields.KeyedBy);
-            string? keyAggregateName = null;
+            string? keyAggregateName = nameMatchedAggregateName;
 
-            if (keyedBy is not null
+            if (keyAggregateName is null
+                && keyedBy is not null
                 && Identifiers.TrySplit(keyedBy, out _, out _, out var keyName)
                 && keyName.Length > 0)
             {
@@ -995,7 +999,10 @@ static class ReadModelProjectorsRenderer
                     eventId,
                     pascal,
                     keyAggregateName,
-                    record.Id);
+                    record.Id,
+                    keyFieldName,
+                    declaredKeyFromEventId,
+                    declaredKeyFromField);
 
                 if (keyError is not null)
                 {
@@ -1296,6 +1303,218 @@ static class ReadModelProjectorsRenderer
         if (eventId is { Length: > 0 } && !eventIds.Contains(eventId, StringComparer.Ordinal))
         {
             eventIds.Add(eventId);
+        }
+    }
+
+    /// <summary>The name-matched key declaration of one read-model record: the key field name a plain <c>keyedBy</c> field, a single-entry <c>keyedBy</c> object or array names, the keyed aggregate name an aggregate <c>keyedBy</c> names, and the declared key source of a <c>keyedBy</c> object <c>from</c> mapping. An aggregate or tuple <c>keyedBy</c> the document key resolution already handles yields no key field name.</summary>
+    /// <param name="record">The read-model record to read.</param>
+    /// <returns>The key field name, the keyed aggregate name, and the declared key source event and field, each null when the record states none.</returns>
+    private static (string? KeyFieldName, string? KeyAggregateName, string? DeclaredFromEventId, string? DeclaredFromField) NameMatchedKeyOf(Record record)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.KeyedBy, out var keyedBy))
+        {
+            return (null, null, null, null);
+        }
+
+        if (keyedBy.ValueKind == JsonValueKind.String)
+        {
+            var text = (keyedBy.GetString() ?? "").Trim();
+
+            if (text.Length == 0 || text.StartsWith('('))
+            {
+                return (null, null, null, null);
+            }
+
+            if (Identifiers.TrySplit(text, out _, out _, out var keyName) && keyName.Length > 0
+                && string.Equals(text.Split('/')[0], "aggregate", StringComparison.Ordinal))
+            {
+                return (null, keyName, null, null);
+            }
+
+            return (text, null, null, null);
+        }
+
+        if (keyedBy.ValueKind == JsonValueKind.Array)
+        {
+            var entries = keyedBy.EnumerateArray()
+                .Where(entry => entry.ValueKind == JsonValueKind.String)
+                .Select(entry => (entry.GetString() ?? "").Trim())
+                .Where(text => text.Length > 0)
+                .ToList();
+
+            return entries.Count == 1 ? (entries[0], null, null, null) : (null, null, null, null);
+        }
+
+        if (keyedBy.ValueKind == JsonValueKind.Object)
+        {
+            var fieldName = SyncPlan.EntryText(keyedBy, RecordFields.Field);
+
+            if (fieldName.Length == 0
+                && keyedBy.TryGetProperty(RecordFields.Fields, out var fieldsNode)
+                && fieldsNode.ValueKind == JsonValueKind.Array)
+            {
+                var entries = fieldsNode.EnumerateArray()
+                    .Where(entry => entry.ValueKind == JsonValueKind.String)
+                    .Select(entry => (entry.GetString() ?? "").Trim())
+                    .Where(text => text.Length > 0)
+                    .ToList();
+
+                if (entries.Count == 1)
+                {
+                    fieldName = entries[0];
+                }
+            }
+
+            string? aggregateName = null;
+            var aggregate = SyncPlan.EntryText(keyedBy, RecordFields.Aggregate);
+
+            if (aggregate.Length > 0
+                && Identifiers.TrySplit(aggregate, out _, out _, out var aggregateKeyName)
+                && aggregateKeyName.Length > 0
+                && string.Equals(aggregate.Split('/')[0], "aggregate", StringComparison.Ordinal))
+            {
+                aggregateName = aggregateKeyName;
+            }
+            else if (aggregate.Length > 0)
+            {
+                aggregateName = aggregate;
+            }
+
+            string? fromEventId = null;
+            string? fromField = null;
+            var from = SyncPlan.EntryText(keyedBy, RecordFields.From);
+            var hash = from.IndexOf('#');
+
+            if (hash > 0 && hash < from.Length - 1)
+            {
+                fromEventId = from[..hash];
+                fromField = from[(hash + 1)..];
+            }
+
+            return (
+                fieldName.Length > 0 ? fieldName : null,
+                aggregateName,
+                fromEventId,
+                fromField);
+        }
+
+        return (null, null, null, null);
+    }
+
+    /// <summary>Infers the <c>from</c> mapping of every field that states none by name match against the domain events of the keyed aggregate in the read model's own module: the first such event, in identifier order, carrying a field of the same name feeds the field. A key field with a declared <c>keyedBy</c> object source takes that source. Fields no candidate event carries stay unmapped and keep their current default creation behavior.</summary>
+    /// <param name="model">The built project model holding the domain-event records.</param>
+    /// <param name="module">The kebab-case module of the read model.</param>
+    /// <param name="projections">The field projections to infer mappings for, updated in place.</param>
+    /// <param name="keyFieldName">The name-matched key field name, or null.</param>
+    /// <param name="keyAggregateName">The keyed aggregate name, or null.</param>
+    /// <param name="declaredFromEventId">The declared key source event identifier, or null.</param>
+    /// <param name="declaredFromField">The declared key source field name, or null.</param>
+    private static void InferNameMatchedProjections(
+        ProjectModel model,
+        string module,
+        List<FieldProjection> projections,
+        string? keyFieldName,
+        string? keyAggregateName,
+        string? declaredFromEventId,
+        string? declaredFromField)
+    {
+        if (keyFieldName is null && keyAggregateName is null)
+        {
+            return;
+        }
+
+        var candidates = model.Records
+            .Where(candidate => candidate.Type == RecordTypes.DomainEvent && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal)
+            .ToList();
+
+        Dictionary<string, List<DomainEventsRenderer.DomainEventField>>? fieldsByEventId = null;
+
+        List<DomainEventsRenderer.DomainEventField> FieldsOfEvent(Record eventRecord)
+        {
+            fieldsByEventId ??= new Dictionary<string, List<DomainEventsRenderer.DomainEventField>>(StringComparer.Ordinal);
+
+            if (!fieldsByEventId.TryGetValue(eventRecord.Id, out var eventFields))
+            {
+                eventFields = DomainEventsRenderer.FieldsOf(eventRecord.Objects(RecordFields.Fields), SyncNaming.ModulePascal(eventRecord.Id)).ToList();
+                fieldsByEventId[eventRecord.Id] = eventFields;
+            }
+
+            return eventFields;
+        }
+
+        for (var index = 0; index < projections.Count; index++)
+        {
+            var projection = projections[index];
+
+            if (projection.FromEventId is { Length: > 0 })
+            {
+                continue;
+            }
+
+            string? inferredEventId = null;
+            string? inferredSourceField = null;
+
+            if (keyFieldName is not null
+                && SameField(projection.FieldName, keyFieldName)
+                && declaredFromEventId is { Length: > 0 }
+                && declaredFromField is { Length: > 0 }
+                && model.ById.TryGetValue(declaredFromEventId, out var declaredEvent)
+                && FieldsOfEvent(declaredEvent).FirstOrDefault(field => SameField(field.Name, declaredFromField)) is { } declaredField)
+            {
+                inferredEventId = declaredFromEventId;
+                inferredSourceField = declaredField.Name;
+            }
+
+            if (inferredEventId is null)
+            {
+                foreach (var candidate in candidates)
+                {
+                    var candidateModule = candidate.Module ?? RecordPlacement.ModuleOf(candidate.File, model.Config);
+
+                    if (!string.Equals(candidateModule, module, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (keyAggregateName is { Length: > 0 }
+                        && Identifiers.TrySplit(candidate.Id, out _, out var home, out var eventName)
+                        && !string.Equals(home, keyAggregateName, StringComparison.Ordinal)
+                        && !string.Equals(eventName, keyAggregateName, StringComparison.Ordinal)
+                        && !eventName.StartsWith(keyAggregateName + "-", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var eventFields = FieldsOfEvent(candidate);
+
+                    if (keyAggregateName is null
+                        && keyFieldName is { Length: > 0 }
+                        && !eventFields.Any(field => SameField(field.Name, keyFieldName)))
+                    {
+                        continue;
+                    }
+
+                    var matched = eventFields.FirstOrDefault(field => SameField(field.Name, projection.FieldName));
+
+                    if (matched is not null)
+                    {
+                        inferredEventId = candidate.Id;
+                        inferredSourceField = matched.Name;
+                        break;
+                    }
+                }
+            }
+
+            if (inferredEventId is not null)
+            {
+                projections[index] = projection with
+                {
+                    FromEventId = inferredEventId,
+                    SourceFieldName = inferredSourceField,
+                };
+            }
         }
     }
 
@@ -1684,6 +1903,9 @@ static class ReadModelProjectorsRenderer
     /// <param name="pascal">The PascalCase document type name.</param>
     /// <param name="keyAggregateName">The kebab-case aggregate the model is keyed by, or null.</param>
     /// <param name="readModelId">The read-model identifier, for the error message.</param>
+    /// <param name="keyFieldName">The name-matched key field name a plain or object <c>keyedBy</c> states, or null.</param>
+    /// <param name="declaredFromEventId">The declared key source event identifier of a <c>keyedBy</c> object <c>from</c> mapping, or null.</param>
+    /// <param name="declaredFromField">The declared key source field name, or null.</param>
     /// <returns>The key expression, or the error naming the missing key field.</returns>
     private static (string? Expression, string? Error) KeyExpressionOf(
         ResolvedEvent resolved,
@@ -1693,7 +1915,10 @@ static class ReadModelProjectorsRenderer
         string eventId,
         string pascal,
         string? keyAggregateName,
-        string readModelId)
+        string readModelId,
+        string? keyFieldName = null,
+        string? declaredFromEventId = null,
+        string? declaredFromField = null)
     {
         if (keyFields.Count > 0)
         {
@@ -1712,6 +1937,42 @@ static class ReadModelProjectorsRenderer
             }
 
             return ($"new {pascal}Key({string.Join(", ", parts)})", null);
+        }
+
+        if (string.Equals(eventId, declaredFromEventId, StringComparison.Ordinal)
+            && declaredFromField is { Length: > 0 })
+        {
+            var declared = resolved.Fields.FirstOrDefault(field => SameField(field.Name, declaredFromField));
+
+            if (declared is not null)
+            {
+                return ($"@event.{SyncNaming.SanitizeConstName(declared.Name)}", null);
+            }
+        }
+
+        if (keyFieldName is { Length: > 0 })
+        {
+            foreach (var projection in projections)
+            {
+                if (SameField(projection.FieldName, keyFieldName)
+                    && string.Equals(projection.FromEventId, eventId, StringComparison.Ordinal)
+                    && projection.SourceFieldName is { Length: > 0 } sourceName)
+                {
+                    var matched = resolved.Fields.FirstOrDefault(field => SameField(field.Name, sourceName));
+
+                    if (matched is not null)
+                    {
+                        return ($"@event.{SyncNaming.SanitizeConstName(matched.Name)}", null);
+                    }
+                }
+            }
+
+            var byName = resolved.Fields.FirstOrDefault(field => SameField(field.Name, keyFieldName));
+
+            if (byName is not null)
+            {
+                return ($"@event.{SyncNaming.SanitizeConstName(byName.Name)}", null);
+            }
         }
 
         if (keyType is null)
@@ -1742,7 +2003,14 @@ static class ReadModelProjectorsRenderer
             }
         }
 
-        var wanted = new List<string> { "Id" };
+        var wanted = new List<string>();
+
+        if (keyFieldName is { Length: > 0 })
+        {
+            wanted.Add(keyFieldName);
+        }
+
+        wanted.Add("Id");
 
         if (keyAggregateName is { Length: > 0 })
         {

@@ -3,6 +3,7 @@ id: waiver/starter-route-suite-pending
 title: Starter Route Suite Pending
 summary: A freshly initialized starter holds no route suite result yet.
 kind: gap
+created: __GAP_CREATED__
 waives:
 - ui-route-suite-missing
 appliesTo:

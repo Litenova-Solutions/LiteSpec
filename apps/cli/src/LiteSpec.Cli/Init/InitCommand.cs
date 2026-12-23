@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
@@ -566,6 +567,8 @@ static class InitCommand
 
                 CliHost.Out.WriteLine($"Wrote {destination}.");
             }
+
+            ActivateGitHooks(root);
         }
 
         var copied = 0;
@@ -898,8 +901,8 @@ static class InitCommand
     /// <summary>The suffix a starter file carries in the release so no tool treats it as live, dropped on copy.</summary>
     const string TemplateSuffix = ".template";
 
-    /// <summary>The days a fresh starter's gap waiver holds: the time a new project has to run its gates and record the first passing proofs.</summary>
-    const int StarterGapDays = 30;
+    /// <summary>The days a fresh starter's gap waiver holds: the time a new project has to run its gates and record the first passing proofs. A starter gap waiver may sit on a lasting-banned family, so the span is the banned-family maximum every starter waiver passes.</summary>
+    const int StarterGapDays = Suppression.MaximumBannedFamilyGapDays;
 
     /// <summary>Replaces the bootstrap tokens in starter text or a starter path segment.</summary>
     /// <param name="text">The template text holding the tokens.</param>
@@ -907,13 +910,97 @@ static class InitCommand
     /// <param name="namespaceName">The value for <c>__NAMESPACE__</c>.</param>
     /// <param name="scopeName">The value for <c>__SCOPE__</c>.</param>
     /// <param name="version">The LiteSpec package version for <c>__LITESPEC_VERSION__</c>, including any candidate suffix.</param>
-    /// <returns>The text with every token filled; <c>__GAP_EXPIRES_ON__</c> becomes the date <see cref="StarterGapDays"/> days after today.</returns>
-    static string FillBootstrapText(string text, string projectName, string namespaceName, string scopeName, string version) =>
-        text.Replace("__PROJECT__", projectName, StringComparison.Ordinal)
+    /// <returns>The text with every token filled; <c>__GAP_CREATED__</c> becomes today and <c>__GAP_EXPIRES_ON__</c> becomes the date <see cref="StarterGapDays"/> days after today, each in year-month-day form.</returns>
+    static string FillBootstrapText(string text, string projectName, string namespaceName, string scopeName, string version)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        return text.Replace("__PROJECT__", projectName, StringComparison.Ordinal)
             .Replace("__NAMESPACE__", namespaceName, StringComparison.Ordinal)
             .Replace("__SCOPE__", scopeName, StringComparison.Ordinal)
             .Replace("__LITESPEC_VERSION__", version, StringComparison.Ordinal)
-            .Replace("__GAP_EXPIRES_ON__", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(StarterGapDays).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            .Replace("__GAP_CREATED__", today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("__GAP_EXPIRES_ON__", today.AddDays(StarterGapDays).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Activates the starter's repository hooks after the bootstrap files are written: the
+    ///     hook scripts are made executable where the platform supports file modes, and when the
+    ///     target root is a git repository, <c>git config core.hooksPath .githooks</c> runs so
+    ///     git reads the shipped hooks. A root with no hooks folder, no git repository, or no
+    ///     git command on the path keeps its starter files and reports nothing: activation
+    ///     never fails the init that wrote them.
+    /// </summary>
+    /// <param name="root">The consumer root the bootstrap files were written into.</param>
+    static void ActivateGitHooks(string root)
+    {
+        var hooks = Path.Combine(root, ".githooks");
+
+        if (!Directory.Exists(hooks))
+        {
+            return;
+        }
+
+        foreach (var hook in new[] { "pre-commit", "pre-push" })
+        {
+            var script = Path.Combine(hooks, hook);
+
+            try
+            {
+                if (File.Exists(script) && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+                {
+                    File.SetUnixFileMode(
+                        script,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                        | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+                        | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                // A platform without file modes keeps the written files as they are.
+            }
+        }
+
+        var gitEntry = Path.Combine(root, ".git");
+
+        if (!Directory.Exists(gitEntry) && !File.Exists(gitEntry))
+        {
+            return;
+        }
+
+        try
+        {
+            var start = new ProcessStartInfo("git")
+            {
+                WorkingDirectory = root,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.ArgumentList.Add("config");
+            start.ArgumentList.Add("core.hooksPath");
+            start.ArgumentList.Add(".githooks");
+
+            using var process = Process.Start(start);
+
+            if (process is not null && !process.WaitForExit(2000))
+            {
+                try
+                {
+                    process.Kill();
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // The process ended between the wait and the kill.
+                }
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // No git command answers here; the shipped hooks stay for the owner to activate.
+        }
+    }
 
     /// <summary>Decodes starter bytes as text unless they are binary.</summary>
     /// <param name="bytes">The template file bytes.</param>

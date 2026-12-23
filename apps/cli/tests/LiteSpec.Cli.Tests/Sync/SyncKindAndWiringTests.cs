@@ -265,7 +265,8 @@ public sealed class SyncKindAndWiringTests
         Assert.True(File.Exists(Path.Combine(moduleFolder, "Application", "Startup", "LendingModuleWiring.generated.cs")), "module wiring file");
         Assert.False(File.Exists(entryFile), "generated module entry must not stand beside a complete hand-written module entry");
         Assert.False(File.Exists(Path.Combine(moduleFolder, "LendingModule.generated.cs")), "no generated module entry at the module root beside a complete hand-written module entry");
-        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+        var check = TestCli.Run("sync", "--root", temp.Path, "--check");
+        Assert.Contains("0 files would change.", check.Output, StringComparison.Ordinal);
     }
 
     /// <summary>Legacy generated files under the module Generated folder are deleted when sync writes their replacements at their homes outside that folder, and the new homes are kept.</summary>

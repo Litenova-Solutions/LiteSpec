@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
@@ -23,9 +24,7 @@ namespace LiteSpec.Cli.Sync;
 ///     and idempotency key forwarding, and one sealed schedule and job pair per declared
 ///     job under <c>Application/Jobs/{Job}/</c> carrying <c>every</c> (duration or setting),
 ///     <c>cron</c>, <c>at: startup</c>, <c>timeZone</c>, <c>batchSize</c>, and <c>lease</c>.
-///     Each handler subscribes strictly to the contract type of its publishing event visibility, so an integration publisher yields an <c>IEventHandler</c> of its <c>*IntegrationEvent</c> and a module publisher yields one of its <c>*ModuleEvent</c>, and a publisher declaring a visibility its type does not carry refuses instead of emitting the wrong subscription. Sealed dispatch declares no companion hooks: a reaction declaring <c>skippedWhen</c> or
-///     <c>sends</c>, <c>calls</c>, or <c>queries</c> effects shape-refuses instead of emitting
-///     a handler that would silently drop the declared behavior.
+///     Each handler subscribes strictly to the contract type of its publishing event visibility, so an integration publisher yields an <c>IEventHandler</c> of its <c>*IntegrationEvent</c> and a module publisher yields one of its <c>*ModuleEvent</c>, and a publisher declaring a visibility its type does not carry refuses instead of emitting the wrong subscription. Sealed dispatch declares no companion hooks: a reaction declaring a <c>skippedWhen</c> field predicate renders an early return over that predicate, and a <c>sends</c> effect naming a notification whose dispatcher exists renders a typed notification dispatch with arguments mapped from the trigger event, while a reaction declaring an unrenderable <c>skippedWhen</c>, a <c>sends</c> effect whose notification cannot be dispatched, or <c>calls</c> or <c>queries</c> effects shape-refuses instead of emitting a handler that would silently drop the declared behavior.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReactionDispatchRenderer
@@ -121,6 +120,38 @@ static class ReactionDispatchRenderer
         MappedDispatch Primary,
         MappedDispatch? Refusal);
 
+    /// <summary>One mapped notification dispatch a reaction handler sends through one notification dispatcher.</summary>
+    /// <param name="DispatcherName">The notification dispatcher type name injected by the handler.</param>
+    /// <param name="NotificationTypeName">The typed notification type name the dispatch constructs.</param>
+    /// <param name="ArgumentExpressions">One C# expression per typed notification parameter, in parameter order.</param>
+    /// <param name="AudienceExpression">The C# expression producing the notification audience list.</param>
+    /// <param name="Locale">The locale literal the notification carries.</param>
+    public sealed record NotificationDispatchSpec(
+        string DispatcherName,
+        string NotificationTypeName,
+        IReadOnlyList<string> ArgumentExpressions,
+        string AudienceExpression,
+        string Locale);
+
+    /// <summary>One <c>sends</c> notification effect of a reaction with its resolved dispatcher, specification, and argument mappings.</summary>
+    /// <param name="SendsId">The declared notification identifier as written in the effect.</param>
+    /// <param name="NotificationName">The kebab-case notification name segment the effect sends.</param>
+    /// <param name="DispatcherName">The dispatcher type name of the notification.</param>
+    /// <param name="NotificationTypeName">The typed notification type name of the notification.</param>
+    /// <param name="FromMap">Explicit argument mappings of the effect entry (<c>from</c>, <c>arguments</c>, and <c>bindings</c> merged).</param>
+    /// <param name="NotificationRecord">The notification record the effect names, or null when none is declared.</param>
+    /// <param name="Spec">The built notification specification, or null when the record cannot generate.</param>
+    /// <param name="DispatcherWillExist">Whether the dispatcher type will exist for the handler to inject.</param>
+    private sealed record NotificationSendCandidate(
+        string SendsId,
+        string NotificationName,
+        string DispatcherName,
+        string NotificationTypeName,
+        IReadOnlyDictionary<string, string> FromMap,
+        Record? NotificationRecord,
+        NotificationsRenderer.NotificationSpec? Spec,
+        bool DispatcherWillExist);
+
     /// <summary>One resolved reaction handler specification for a single trigger event.</summary>
     /// <param name="ReactionId">The reaction record identifier.</param>
     /// <param name="Title">The reaction title.</param>
@@ -135,6 +166,8 @@ static class ReactionDispatchRenderer
     /// <param name="SubscriberNameAttribute">Whether the handler carries a <c>[SubscriberName]</c> attribute naming its module and reaction.</param>
     /// <param name="SystemIdentityExpression">Optional C# expression supplying the system mediation identity for dispatched commands.</param>
     /// <param name="NotificationDispatchers">Optional notification dispatcher class names invoked by this handler.</param>
+    /// <param name="SkippedWhenExpression">Optional C# predicate over the trigger event; when it holds, the handler returns without dispatching.</param>
+    /// <param name="NotificationDispatches">Optional mapped notification dispatches the handler sends.</param>
     public sealed record ReactionHandlerSpec(
         string ReactionId,
         string Title,
@@ -148,7 +181,9 @@ static class ReactionDispatchRenderer
         bool HasSkippedWhen,
         bool SubscriberNameAttribute = false,
         string? SystemIdentityExpression = null,
-        IReadOnlyList<string>? NotificationDispatchers = null);
+        IReadOnlyList<string>? NotificationDispatchers = null,
+        string? SkippedWhenExpression = null,
+        IReadOnlyList<NotificationDispatchSpec>? NotificationDispatches = null);
 
     /// <summary>One resolved recurring or one-off job schedule specification.</summary>
     /// <param name="JobId">The job record identifier.</param>
@@ -281,7 +316,11 @@ static class ReactionDispatchRenderer
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var rootNamespace = moduleNamespace.Split('.')[0];
             var reactionKeyTemplate = IdempotencyKeyTemplateOf(reaction);
-            var hasSkippedWhen = !string.IsNullOrWhiteSpace(reaction.Field(RecordFields.SkippedWhen));
+            var hasSkippedWhen = reaction.Raw.ValueKind == JsonValueKind.Object
+                && reaction.Raw.TryGetProperty(RecordFields.SkippedWhen, out var skippedWhenNode)
+                && (skippedWhenNode.ValueKind == JsonValueKind.Object
+                    || skippedWhenNode.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(skippedWhenNode.GetString()));
             var action = Naming.Pascal(name);
             var declaredNotificationDispatchers = new List<string>();
             var existingNotificationDispatchers = new List<string>();
@@ -302,7 +341,7 @@ static class ReactionDispatchRenderer
 
             var effectErrors = new List<string>();
 
-            if (!TryReadReactionEffects(model, target, reaction, out var reactionEffects, out var hasCustomEffects, effectErrors))
+            if (!TryReadReactionEffects(model, target, reaction, out var reactionEffects, out _, effectErrors))
             {
                 ReportReactionMappingFailures(model, module, reaction.Id, triggerPlans, effectErrors, errors);
                 continue;
@@ -316,34 +355,17 @@ static class ReactionDispatchRenderer
                 continue;
             }
 
-            foreach (var entry in reaction.Objects(RecordFields.Effects))
-            {
-                var sends = SyncPlan.EntryText(entry, RecordFields.Sends);
-
-                if (sends.StartsWith("notification/", StringComparison.Ordinal))
-                {
-                    var notificationName = sends["notification/".Length..];
-                    var dot = notificationName.IndexOf('.');
-
-                    if (dot >= 0)
-                    {
-                        notificationName = notificationName[(dot + 1)..];
-                    }
-
-                    var dispatcherName = Naming.Pascal(notificationName) + "NotificationDispatcher";
-
-                    if (!declaredNotificationDispatchers.Contains(dispatcherName, StringComparer.Ordinal))
-                    {
-                        declaredNotificationDispatchers.Add(dispatcherName);
-                    }
-
-                    if (!existingNotificationDispatchers.Contains(dispatcherName, StringComparer.Ordinal)
-                        && NotificationDispatcherWillExist(model, target, module, moduleNamespace, notificationName))
-                    {
-                        existingNotificationDispatchers.Add(dispatcherName);
-                    }
-                }
-            }
+            var notificationCandidates = ReadNotificationSendCandidates(
+                model, target, module, moduleNamespace, reaction, declaredNotificationDispatchers, existingNotificationDispatchers);
+            var hasCallsOrQueries = reaction.Objects(RecordFields.Effects).Any(entry =>
+                SyncPlan.EntryText(entry, RecordFields.Calls).Length > 0
+                || SyncPlan.EntryText(entry, RecordFields.Queries).Length > 0);
+            var hasUnparsedSends = reaction.Objects(RecordFields.Effects).Any(entry =>
+                SyncPlan.EntryText(entry, RecordFields.Sends) is { Length: > 0 } sendsText
+                && !sendsText.StartsWith("notification/", StringComparison.Ordinal));
+            var blockingCustomEffects = hasCallsOrQueries
+                || hasUnparsedSends
+                || notificationCandidates.Any(candidate => !candidate.DispatcherWillExist || candidate.Spec is null);
 
             foreach (var (trigger, className, _, generatedPath, suppressor) in triggerPlans)
             {
@@ -364,7 +386,15 @@ static class ReactionDispatchRenderer
                     }
                 }
 
-                if ((hasSkippedWhen || hasCustomEffects)
+                string? skippedExpression = null;
+                var skippedUnrenderable = false;
+
+                if (hasSkippedWhen)
+                {
+                    skippedUnrenderable = !TryBuildSkippedWhenExpression(reaction, trigger, out skippedExpression);
+                }
+
+                if ((skippedUnrenderable || blockingCustomEffects)
                     && !(suppressor is not null && SyncPlan.CurrentOptions.BypassSuppression))
                 {
                     if (suppressor is { } customSuppressor)
@@ -385,11 +415,23 @@ static class ReactionDispatchRenderer
                             reaction.Id,
                             generatedPath,
                             suppressor?.File,
-                            hasSkippedWhen
+                            skippedUnrenderable
                                 ? $"Reaction '{reaction.Id}' declares 'skippedWhen', which sealed reaction-dispatch does not render; keep the hand-written handler."
                                 : $"Reaction '{reaction.Id}' declares 'sends', 'calls', or 'queries' effects, which sealed reaction-dispatch does not render; keep the hand-written handler.");
                     }
 
+                    continue;
+                }
+
+                if (skippedUnrenderable)
+                {
+                    RecordShapeRefused(
+                        model,
+                        module,
+                        reaction.Id,
+                        generatedPath,
+                        suppressor?.File,
+                        $"Reaction '{reaction.Id}' declares 'skippedWhen', which sealed reaction-dispatch does not render; keep the hand-written handler.");
                     continue;
                 }
 
@@ -433,6 +475,43 @@ static class ReactionDispatchRenderer
                     continue;
                 }
 
+                var notificationDispatches = new List<NotificationDispatchSpec>();
+                var notificationMappingErrors = new List<string>();
+                var notificationMappingFailed = false;
+
+                foreach (var candidate in notificationCandidates.Where(candidate => candidate.DispatcherWillExist && candidate.Spec is not null))
+                {
+                    if (TryMapNotificationDispatch(reaction.Id, trigger, candidate, out var notificationDispatch, notificationMappingErrors)
+                        && notificationDispatch is not null)
+                    {
+                        notificationDispatches.Add(notificationDispatch);
+                    }
+                    else
+                    {
+                        notificationMappingFailed = true;
+                    }
+                }
+
+                if (notificationMappingFailed)
+                {
+                    if (suppressor is { } notificationSuppressor && !SyncPlan.CurrentOptions.BypassSuppression)
+                    {
+                        RecordShapeRefused(
+                            model,
+                            module,
+                            reaction.Id,
+                            generatedPath,
+                            notificationSuppressor.File,
+                            string.Join("; ", notificationMappingErrors));
+                    }
+                    else
+                    {
+                        errors.AddRange(notificationMappingErrors);
+                    }
+
+                    continue;
+                }
+
                 if (HasUnmappedCommandShape(model, target, mappedEffects, out var unmappedReason))
                 {
                     RecordShapeRefused(
@@ -466,11 +545,13 @@ static class ReactionDispatchRenderer
                     rootNamespace,
                     trigger,
                     mappedEffects,
-                    hasCustomEffects,
+                    blockingCustomEffects,
                     hasSkippedWhen,
                     SubscriberNameAttribute: false,
                     SystemIdentityExpression: null,
-                    NotificationDispatchers: existingNotificationDispatchers);
+                    NotificationDispatchers: existingNotificationDispatchers,
+                    SkippedWhenExpression: skippedExpression,
+                    NotificationDispatches: notificationDispatches);
 
                 files.Add(new SyncPlan.SyncedFile(
                     generatedPath,
@@ -478,6 +559,161 @@ static class ReactionDispatchRenderer
             }
         }
     }
+
+    /// <summary>Reads the <c>sends</c> notification candidates of one reaction, resolving each declared notification record and specification and recording the dispatcher names the handler declares and can inject.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="module">The owning module name of the reaction.</param>
+    /// <param name="moduleNamespace">The C# namespace of the owning module.</param>
+    /// <param name="reaction">The reaction record.</param>
+    /// <param name="declaredNotificationDispatchers">The dispatcher names declared by the reaction effects, appended in declaration order.</param>
+    /// <param name="existingNotificationDispatchers">The dispatcher names that will exist, appended in declaration order.</param>
+    /// <returns>The notification send candidates in declaration order.</returns>
+    private static List<NotificationSendCandidate> ReadNotificationSendCandidates(
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string moduleNamespace,
+        Record reaction,
+        List<string> declaredNotificationDispatchers,
+        List<string> existingNotificationDispatchers)
+    {
+        var candidates = new List<NotificationSendCandidate>();
+        var notificationTarget = model.Config.Sync.FirstOrDefault(candidate =>
+                candidate.Kind == "notifications" && candidate.Stack == "dotnet")
+            ?? target;
+
+        foreach (var entry in reaction.Objects(RecordFields.Effects))
+        {
+            var sends = SyncPlan.EntryText(entry, RecordFields.Sends);
+
+            if (!sends.StartsWith("notification/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var notificationName = sends["notification/".Length..];
+            var dot = notificationName.IndexOf('.');
+
+            if (dot >= 0)
+            {
+                notificationName = notificationName[(dot + 1)..];
+            }
+
+            var stem = Naming.Pascal(notificationName);
+            var dispatcherName = stem + "NotificationDispatcher";
+
+            if (!declaredNotificationDispatchers.Contains(dispatcherName, StringComparer.Ordinal))
+            {
+                declaredNotificationDispatchers.Add(dispatcherName);
+            }
+
+            var willExist = NotificationDispatcherWillExist(model, target, module, moduleNamespace, notificationName);
+
+            if (!existingNotificationDispatchers.Contains(dispatcherName, StringComparer.Ordinal) && willExist)
+            {
+                existingNotificationDispatchers.Add(dispatcherName);
+            }
+
+            Record? notificationRecord = null;
+
+            if (model.ById.TryGetValue(Naming.StripFragment(sends), out var byId)
+                && byId.Type == RecordTypes.Notification
+                && !byId.Derived)
+            {
+                notificationRecord = byId;
+            }
+            else
+            {
+                foreach (var candidate in model.Records
+                    .Where(candidate => candidate.Type == RecordTypes.Notification && !candidate.Derived))
+                {
+                    if (!Identifiers.TrySplit(candidate.Id, out _, out var home, out var candidateName)
+                        || candidateName.Length == 0
+                        || !string.Equals(candidateName, notificationName, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var candidateModule = candidate.Module ?? home;
+
+                    if (candidateModule is not null
+                        && !string.Equals(candidateModule, module, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    notificationRecord = candidate;
+                    break;
+                }
+            }
+
+            NotificationsRenderer.NotificationSpec? spec = null;
+
+            if (notificationRecord is not null)
+            {
+                var specErrors = new List<string>();
+
+                if (NotificationsRenderer.TryBuildSpec(notificationRecord, model, specErrors, out var built, notificationTarget))
+                {
+                    spec = built;
+                }
+            }
+
+            candidates.Add(new NotificationSendCandidate(
+                sends,
+                notificationName,
+                dispatcherName,
+                stem + "Notification",
+                ReadBindingMapOf(entry),
+                notificationRecord,
+                spec,
+                willExist));
+        }
+
+        return candidates;
+    }
+
+    /// <summary>Reads the explicit argument mappings of one effect entry, merging its <c>from</c>, <c>arguments</c>, and <c>bindings</c> maps in that order.</summary>
+    /// <param name="entry">The effect entry JSON object.</param>
+    /// <returns>The merged target-name to binding-text mappings.</returns>
+    private static Dictionary<string, string> ReadBindingMapOf(JsonElement entry)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var fieldName in new[] { RecordFields.From, "arguments", "bindings" })
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || !entry.TryGetProperty(fieldName, out var node)
+                || node.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            foreach (var prop in node.EnumerateObject())
+            {
+                if (BindingTextOf(prop.Value) is { Length: > 0 } text)
+                {
+                    map[prop.Name] = text;
+                }
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>Renders one binding value as binding text: a string as written, a boolean, number, or null as its literal.</summary>
+    /// <param name="value">The binding JSON value.</param>
+    /// <returns>The binding text, or null for composite values.</returns>
+    private static string? BindingTextOf(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        JsonValueKind.Number => value.GetRawText(),
+        JsonValueKind.Null => "null",
+        _ => null,
+    };
 
     /// <summary>
     ///     Whether the <c>{Stem}NotificationDispatcher</c> type of one notification will exist for a
@@ -716,6 +952,23 @@ static class ReactionDispatchRenderer
 
         var hasCommands = spec.Effects.Count > 0;
         var hasAnyRefusal = spec.Effects.Any(effect => effect.Refusal is not null);
+        var notificationDispatcherNames = new List<string>();
+
+        foreach (var dispatcher in spec.NotificationDispatchers ?? [])
+        {
+            if (!notificationDispatcherNames.Contains(dispatcher, StringComparer.Ordinal))
+            {
+                notificationDispatcherNames.Add(dispatcher);
+            }
+        }
+
+        foreach (var dispatch in spec.NotificationDispatches ?? [])
+        {
+            if (!notificationDispatcherNames.Contains(dispatch.DispatcherName, StringComparer.Ordinal))
+            {
+                notificationDispatcherNames.Add(dispatch.DispatcherName);
+            }
+        }
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "LiteBus.Events.Abstractions",
@@ -788,10 +1041,16 @@ static class ReactionDispatchRenderer
             }
         }
 
-        if (spec.NotificationDispatchers is { Count: > 0 })
+        if ((spec.NotificationDispatches ?? []).Any(dispatch =>
+                dispatch.ArgumentExpressions.Any(expression => expression.Contains("Guid.Parse(", StringComparison.Ordinal))))
+        {
+            usings.Add("System");
+        }
+
+        if (notificationDispatcherNames is { Count: > 0 })
         {
             var moduleNamespace = spec.HandlerNamespace.Split(".Application.", StringSplitOptions.None)[0];
-            foreach (var dispatcher in spec.NotificationDispatchers)
+            foreach (var dispatcher in notificationDispatcherNames)
             {
                 var notification = dispatcher.EndsWith("NotificationDispatcher", StringComparison.Ordinal)
                     ? dispatcher[..^"NotificationDispatcher".Length]
@@ -840,7 +1099,7 @@ static class ReactionDispatchRenderer
         }
         lines.Add("{");
 
-        if (hasCommands || (spec.NotificationDispatchers is { Count: > 0 }))
+        if (hasCommands || (notificationDispatcherNames is { Count: > 0 }))
         {
             if (hasCommands)
             {
@@ -849,9 +1108,9 @@ static class ReactionDispatchRenderer
                 lines.Add("");
             }
 
-            if (spec.NotificationDispatchers is { Count: > 0 })
+            if (notificationDispatcherNames is { Count: > 0 })
             {
-                foreach (var dispatcher in spec.NotificationDispatchers)
+                foreach (var dispatcher in notificationDispatcherNames)
                 {
                     var fieldName = "_" + char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
                     lines.Add($"    /// <summary>The dispatcher for {dispatcher}.</summary>");
@@ -876,9 +1135,9 @@ static class ReactionDispatchRenderer
                 lines.Add("    /// <param name=\"commands\">The command mediator the handler dispatches its effect through.</param>");
             }
 
-            if (spec.NotificationDispatchers is { Count: > 0 })
+            if (notificationDispatcherNames is { Count: > 0 })
             {
-                foreach (var dispatcher in spec.NotificationDispatchers)
+                foreach (var dispatcher in notificationDispatcherNames)
                 {
                     var paramName = char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
                     lines.Add($"    /// <param name=\"{paramName}\">The dispatcher for {dispatcher}.</param>");
@@ -892,9 +1151,9 @@ static class ReactionDispatchRenderer
                 constructorParams.Add("ICommandMediator commands");
             }
 
-            if (spec.NotificationDispatchers is { Count: > 0 })
+            if (notificationDispatcherNames is { Count: > 0 })
             {
-                foreach (var dispatcher in spec.NotificationDispatchers)
+                foreach (var dispatcher in notificationDispatcherNames)
                 {
                     var paramName = char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
                     constructorParams.Add($"{dispatcher} {paramName}");
@@ -913,9 +1172,9 @@ static class ReactionDispatchRenderer
                 lines.Add("        _commands = commands ?? throw new global::System.ArgumentNullException(nameof(commands));");
             }
 
-            if (spec.NotificationDispatchers is { Count: > 0 })
+            if (notificationDispatcherNames is { Count: > 0 })
             {
-                foreach (var dispatcher in spec.NotificationDispatchers)
+                foreach (var dispatcher in notificationDispatcherNames)
                 {
                     var fieldName = "_" + char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
                     var paramName = char.ToLowerInvariant(dispatcher[0]) + dispatcher[1..];
@@ -947,6 +1206,27 @@ static class ReactionDispatchRenderer
             "    "));
         lines.Add("    {");
         lines.Add("        global::System.ArgumentNullException.ThrowIfNull(@event);");
+
+        if (spec.SkippedWhenExpression is { Length: > 0 } skippedExpression)
+        {
+            var guardLine = $"        if ({skippedExpression})";
+
+            if (guardLine.Length <= 140)
+            {
+                lines.Add(guardLine);
+            }
+            else
+            {
+                lines.Add("        if (");
+                lines.Add($"            {skippedExpression}");
+                lines.Add("        )");
+            }
+
+            lines.Add("        {");
+            lines.Add("            return;");
+            lines.Add("        }");
+            lines.Add("");
+        }
 
         var multiEffect = spec.Effects.Count > 1;
 
@@ -988,6 +1268,23 @@ static class ReactionDispatchRenderer
             {
                 lines.Add($"        await _commands.SendAsync({cmdVar}, {settingsVar}, cancellationToken).ConfigureAwait(false);");
             }
+        }
+
+        foreach (var dispatch in spec.NotificationDispatches ?? [])
+        {
+            var fieldName = "_" + char.ToLowerInvariant(dispatch.DispatcherName[0]) + dispatch.DispatcherName[1..];
+            var arguments = dispatch.ArgumentExpressions
+                .Append(dispatch.AudienceExpression)
+                .Append($"\"{SyncNaming.EscapeLiteral(dispatch.Locale)}\"")
+                .ToList();
+            var construction = $"new {dispatch.NotificationTypeName}({string.Join(", ", arguments)})";
+
+            lines.Add("");
+            lines.AddRange(SyncNaming.WrapArguments(
+                $"await {fieldName}.SendAsync(",
+                [construction, "cancellationToken"],
+                ").ConfigureAwait(false);",
+                "        "));
         }
 
         lines.Add("    }");
@@ -3122,6 +3419,590 @@ static class ReactionDispatchRenderer
         return true;
     }
 
+    /// <summary>Builds the guard predicate of one declared <c>skippedWhen</c> field predicate over one trigger event: a string predicate such as <c>event.status != "Active"</c>, <c>event.isSilent == true</c>, <c>event.code == ""</c>, or <c>event.note == null</c>, or a structured object with a <c>field</c> and one of <c>equals</c>, <c>notEquals</c>, <c>isNullOrEmpty</c>, or <c>isNull</c>.</summary>
+    /// <param name="reaction">The reaction record declaring <c>skippedWhen</c>.</param>
+    /// <param name="trigger">The resolved trigger event the predicate reads.</param>
+    /// <param name="expression">The C# guard predicate on success.</param>
+    /// <returns>True when the declared predicate resolves against the trigger fields; otherwise false.</returns>
+    internal static bool TryBuildSkippedWhenExpression(Record reaction, ResolvedTrigger trigger, out string? expression)
+    {
+        expression = null;
+
+        if (reaction.Raw.ValueKind != JsonValueKind.Object
+            || !reaction.Raw.TryGetProperty(RecordFields.SkippedWhen, out var node))
+        {
+            return false;
+        }
+
+        return node.ValueKind switch
+        {
+            JsonValueKind.String => TryBuildStringSkippedWhen(node.GetString() ?? "", trigger, out expression),
+            JsonValueKind.Object => TryBuildObjectSkippedWhen(node, trigger, out expression),
+            _ => false,
+        };
+    }
+
+    /// <summary>Builds the guard predicate of one string <c>skippedWhen</c> field predicate.</summary>
+    /// <param name="text">The declared predicate text.</param>
+    /// <param name="trigger">The resolved trigger event the predicate reads.</param>
+    /// <param name="expression">The C# guard predicate on success.</param>
+    /// <returns>True when the predicate parses as one field comparison against a trigger field; otherwise false.</returns>
+    private static bool TryBuildStringSkippedWhen(string text, ResolvedTrigger trigger, out string? expression)
+    {
+        expression = null;
+        var trimmed = text.Trim();
+
+        if (trimmed.Length == 0)
+        {
+            return false;
+        }
+
+        var emptyMatch = Regex.Match(trimmed, @"^(?<neg>!\s*)?string\.IsNullOrEmpty\s*\(\s*(?:@?event\.)?(?<field>[A-Za-z_][A-Za-z0-9_]*)\s*\)$");
+
+        if (emptyMatch.Success)
+        {
+            if (!TrySkippedField(trigger, emptyMatch.Groups["field"].Value, out var emptyField) || !IsTextLikeField(emptyField))
+            {
+                return false;
+            }
+
+            expression = emptyMatch.Groups["neg"].Success
+                ? $"!string.IsNullOrEmpty(@event.{emptyField.PropertyName})"
+                : $"string.IsNullOrEmpty(@event.{emptyField.PropertyName})";
+            return true;
+        }
+
+        var compareMatch = Regex.Match(trimmed, @"^(?:@?event\.)?(?<field>[A-Za-z_][A-Za-z0-9_]*)\s*(?<op>==|!=|is\s+not|is)\s*(?<value>.+)$");
+
+        if (!compareMatch.Success
+            || !TrySkippedField(trigger, compareMatch.Groups["field"].Value, out var field))
+        {
+            return false;
+        }
+
+        var op = compareMatch.Groups["op"].Value;
+        var negated = op.StartsWith('!') || op.Contains("not", StringComparison.Ordinal);
+        var rhs = compareMatch.Groups["value"].Value.Trim();
+
+        if (string.Equals(rhs, "null", StringComparison.Ordinal))
+        {
+            expression = negated ? $"@event.{field.PropertyName} is not null" : $"@event.{field.PropertyName} is null";
+            return true;
+        }
+
+        if (!TryRenderPredicateLiteral(rhs, out var literal))
+        {
+            return false;
+        }
+
+        expression = $"@event.{field.PropertyName} {(negated ? "!=" : "==")} {literal}";
+        return true;
+    }
+
+    /// <summary>Builds the guard predicate of one structured-object <c>skippedWhen</c> field predicate.</summary>
+    /// <param name="node">The structured predicate object.</param>
+    /// <param name="trigger">The resolved trigger event the predicate reads.</param>
+    /// <param name="expression">The C# guard predicate on success.</param>
+    /// <returns>True when the object names a trigger field and one comparison; otherwise false.</returns>
+    private static bool TryBuildObjectSkippedWhen(JsonElement node, ResolvedTrigger trigger, out string? expression)
+    {
+        expression = null;
+        var fieldName = SyncPlan.EntryText(node, RecordFields.Field);
+
+        if (fieldName.Length == 0 || !TrySkippedField(trigger, fieldName, out var field))
+        {
+            return false;
+        }
+
+        if (node.TryGetProperty("isNullOrEmpty", out var emptyNode) && emptyNode.ValueKind == JsonValueKind.True)
+        {
+            if (!IsTextLikeField(field))
+            {
+                return false;
+            }
+
+            expression = $"string.IsNullOrEmpty(@event.{field.PropertyName})";
+            return true;
+        }
+
+        if (node.TryGetProperty("isNull", out var nullNode))
+        {
+            expression = nullNode.ValueKind == JsonValueKind.False
+                ? $"@event.{field.PropertyName} is not null"
+                : $"@event.{field.PropertyName} is null";
+            return true;
+        }
+
+        foreach (var key in new[] { "equals", "equalTo", "value", "is" })
+        {
+            if (node.TryGetProperty(key, out var equalsNode))
+            {
+                return TrySkippedComparisonExpression(field, equalsNode, negated: false, out expression);
+            }
+        }
+
+        foreach (var key in new[] { "notEquals", "notEqualTo", "isNot" })
+        {
+            if (node.TryGetProperty(key, out var notEqualsNode))
+            {
+                return TrySkippedComparisonExpression(field, notEqualsNode, negated: true, out expression);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Builds one field comparison guard from a structured literal value.</summary>
+    /// <param name="field">The trigger field the comparison reads.</param>
+    /// <param name="value">The literal JSON value compared against.</param>
+    /// <param name="negated">Whether the comparison negates the equality.</param>
+    /// <param name="expression">The C# guard predicate on success.</param>
+    /// <returns>True when the literal renders; otherwise false.</returns>
+    private static bool TrySkippedComparisonExpression(TriggerField field, JsonElement value, bool negated, out string? expression)
+    {
+        expression = null;
+
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            expression = negated ? $"@event.{field.PropertyName} is not null" : $"@event.{field.PropertyName} is null";
+            return true;
+        }
+
+        if (!TryRenderJsonPredicateLiteral(value, out var literal))
+        {
+            return false;
+        }
+
+        expression = $"@event.{field.PropertyName} {(negated ? "!=" : "==")} {literal}";
+        return true;
+    }
+
+    /// <summary>Finds one trigger field by its YAML name or its PascalCase property name.</summary>
+    /// <param name="trigger">The resolved trigger event.</param>
+    /// <param name="name">The field name as written in the predicate.</param>
+    /// <param name="field">The matched trigger field on success.</param>
+    /// <returns>True when the trigger carries the field; otherwise false.</returns>
+    private static bool TrySkippedField(ResolvedTrigger trigger, string name, out TriggerField field)
+    {
+        foreach (var candidate in trigger.Fields)
+        {
+            if (string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(candidate.PropertyName, name, StringComparison.OrdinalIgnoreCase))
+            {
+                field = candidate;
+                return true;
+            }
+        }
+
+        field = null!;
+        return false;
+    }
+
+    /// <summary>Whether one trigger field carries text a null-or-empty predicate can read.</summary>
+    /// <param name="field">The trigger field.</param>
+    /// <returns>True for text-like fields; otherwise false.</returns>
+    private static bool IsTextLikeField(TriggerField field) =>
+        field.Type is "text" or "email" or "choice" or "";
+
+    /// <summary>Renders one predicate literal written in a string predicate as a C# literal.</summary>
+    /// <param name="text">The literal text as written.</param>
+    /// <param name="literal">The C# literal on success.</param>
+    /// <returns>True when the text is a quoted string, boolean, number, or bare word string; otherwise false.</returns>
+    private static bool TryRenderPredicateLiteral(string text, out string literal)
+    {
+        literal = "";
+
+        if (text.StartsWith('"'))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+
+                if (document.RootElement.ValueKind == JsonValueKind.String)
+                {
+                    literal = $"\"{SyncNaming.EscapeLiteral(document.RootElement.GetString() ?? "")}\"";
+                    return true;
+                }
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+
+            return false;
+        }
+
+        if (string.Equals(text, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            literal = "true";
+            return true;
+        }
+
+        if (string.Equals(text, "false", StringComparison.OrdinalIgnoreCase))
+        {
+            literal = "false";
+            return true;
+        }
+
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
+        {
+            literal = integer.ToString(CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+        {
+            literal = number.ToString(CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        if (Regex.IsMatch(text, @"^[A-Za-z0-9][A-Za-z0-9 _\-]*$"))
+        {
+            literal = $"\"{SyncNaming.EscapeLiteral(text)}\"";
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Renders one structured predicate literal value as a C# literal.</summary>
+    /// <param name="value">The literal JSON value.</param>
+    /// <param name="literal">The C# literal on success.</param>
+    /// <returns>True when the value is a string, boolean, or number; otherwise false.</returns>
+    private static bool TryRenderJsonPredicateLiteral(JsonElement value, out string literal)
+    {
+        literal = "";
+
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.String:
+                literal = $"\"{SyncNaming.EscapeLiteral(value.GetString() ?? "")}\"";
+                return true;
+            case JsonValueKind.True:
+                literal = "true";
+                return true;
+            case JsonValueKind.False:
+                literal = "false";
+                return true;
+            case JsonValueKind.Number when decimal.TryParse(value.GetRawText(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number):
+                literal = number.ToString(CultureInfo.InvariantCulture);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Maps one notification send candidate against one trigger event into its dispatch invocation.</summary>
+    /// <param name="reactionId">The reaction identifier.</param>
+    /// <param name="trigger">The resolved trigger event.</param>
+    /// <param name="candidate">The notification send candidate.</param>
+    /// <param name="dispatch">The mapped notification dispatch on success.</param>
+    /// <param name="errors">The error list to append mapping failures to.</param>
+    /// <returns>True when every required notification parameter mapped; otherwise false.</returns>
+    private static bool TryMapNotificationDispatch(
+        string reactionId,
+        ResolvedTrigger trigger,
+        NotificationSendCandidate candidate,
+        out NotificationDispatchSpec? dispatch,
+        List<string> errors)
+    {
+        dispatch = null;
+        var spec = candidate.Spec!;
+        var fieldLookup = trigger.Fields.ToDictionary(field => field.Name, StringComparer.OrdinalIgnoreCase);
+        var args = new List<string>(spec.Parameters.Count);
+
+        foreach (var parameter in spec.Parameters)
+        {
+            string? expr = null;
+            TriggerField? sourceField = null;
+
+            if (candidate.FromMap.TryGetValue(parameter.Name, out var mapped))
+            {
+                if (!TryResolveBindingValue(mapped, fieldLookup, trigger.Fields, out expr, out sourceField))
+                {
+                    errors.Add($"Reaction '{reactionId}' trigger '{trigger.EventId}' maps notification argument '{parameter.Name}' from '{mapped}', which '{trigger.EventId}' does not carry.");
+                    return false;
+                }
+            }
+            else if (fieldLookup.TryGetValue(parameter.Name, out var directField))
+            {
+                expr = $"@event.{directField.PropertyName}";
+                sourceField = directField;
+            }
+
+            if (expr is null)
+            {
+                if (parameter.Required)
+                {
+                    errors.Add($"Reaction '{reactionId}' trigger '{trigger.EventId}' cannot map required notification parameter '{parameter.Name}' of '{candidate.SendsId}'. Declare a binding for it or carry '{parameter.Name}' on the event.");
+                    return false;
+                }
+
+                args.Add("default");
+                continue;
+            }
+
+            if (sourceField is not null)
+            {
+                expr = ConvertNotificationFieldExpression(expr, sourceField, parameter);
+            }
+
+            args.Add(expr);
+        }
+
+        dispatch = new NotificationDispatchSpec(
+            candidate.DispatcherName,
+            candidate.NotificationTypeName,
+            args,
+            AudienceExpressionOf(candidate, trigger),
+            spec.Locale);
+        return true;
+    }
+
+    /// <summary>Builds the audience expression of one notification dispatch from the trigger field identifying its audience actor.</summary>
+    /// <param name="candidate">The notification send candidate.</param>
+    /// <param name="trigger">The resolved trigger event.</param>
+    /// <returns>The C# audience list expression, or an empty collection expression when no audience field resolves.</returns>
+    private static string AudienceExpressionOf(NotificationSendCandidate candidate, ResolvedTrigger trigger)
+    {
+        var spec = candidate.Spec!;
+        string? audienceId = null;
+
+        if (candidate.NotificationRecord is not null)
+        {
+            audienceId = candidate.NotificationRecord.Ids(RecordFields.Audience)
+                .FirstOrDefault(id => id.StartsWith("actor/", StringComparison.Ordinal));
+        }
+
+        var field = (audienceId is not null
+                ? trigger.Fields.FirstOrDefault(candidateField => string.Equals(candidateField.Identifies, audienceId, StringComparison.OrdinalIgnoreCase))
+                : null)
+            ?? trigger.Fields.FirstOrDefault(candidateField => candidateField.Identifies is not null
+                && candidateField.Identifies.StartsWith("actor/", StringComparison.OrdinalIgnoreCase))
+            ?? trigger.Fields.FirstOrDefault(candidateField =>
+                string.Equals(candidateField.Name, "audience", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(candidateField.Name, "recipient", StringComparison.OrdinalIgnoreCase));
+
+        if (field is null || !field.Required)
+        {
+            return "[]";
+        }
+
+        if (string.Equals(spec.ActorTypeName, "string", StringComparison.Ordinal))
+        {
+            if (field.Type is "text" or "email" or "choice" or "")
+            {
+                return $"[@event.{field.PropertyName}]";
+            }
+
+            if (field.Type == "id")
+            {
+                return field.IsRawGuid
+                    ? $"[@event.{field.PropertyName}.ToString()]"
+                    : $"[@event.{field.PropertyName}.Value.ToString()]";
+            }
+
+            return "[]";
+        }
+
+        if (field.Type != "id")
+        {
+            return "[]";
+        }
+
+        var fieldType = field.IsRawGuid ? "Guid" : ScaffoldNaming.IdType(field.Identifies);
+
+        if (string.Equals(fieldType, spec.ActorTypeName, StringComparison.Ordinal))
+        {
+            return $"[@event.{field.PropertyName}]";
+        }
+
+        return fieldType == "Guid"
+            ? $"[{spec.ActorTypeName}.From(@event.{field.PropertyName})]"
+            : "[]";
+    }
+
+    /// <summary>Converts a mapped trigger-field expression to the type a notification parameter carries when an identifier parameter reads a text or differently typed identifier field.</summary>
+    /// <param name="accessor">The C# event field access expression.</param>
+    /// <param name="sourceField">The trigger field the accessor reads.</param>
+    /// <param name="parameter">The notification parameter the accessor feeds.</param>
+    /// <returns>The converted C# expression, or <paramref name="accessor"/> unchanged when no conversion applies.</returns>
+    private static string ConvertNotificationFieldExpression(
+        string accessor,
+        TriggerField sourceField,
+        NotificationsRenderer.NotificationParameter parameter)
+    {
+        if (parameter.RecordType != "id")
+        {
+            return accessor;
+        }
+
+        var targetIdType = parameter.CSharpType;
+
+        if (sourceField.Type is "text" or "email" or "choice" or "")
+        {
+            var parseArgument = sourceField.Required ? accessor : accessor + "!";
+            var core = targetIdType == "Guid" ? $"Guid.Parse({parseArgument})" : $"{targetIdType}.From(Guid.Parse({parseArgument}))";
+
+            return parameter.Required ? core : $"string.IsNullOrWhiteSpace({accessor}) ? null : {core}";
+        }
+
+        if (sourceField.Type == "id")
+        {
+            var sourceIdType = sourceField.IsRawGuid ? "Guid" : ScaffoldNaming.IdType(sourceField.Identifies);
+
+            if (string.Equals(sourceIdType, targetIdType, StringComparison.Ordinal))
+            {
+                return accessor;
+            }
+
+            if (sourceIdType == "Guid" && targetIdType != "Guid")
+            {
+                if (sourceField.Required)
+                {
+                    return $"{targetIdType}.From({accessor})";
+                }
+
+                return parameter.Required
+                    ? $"{targetIdType}.From({accessor}!.Value)"
+                    : $"{accessor} is {{ }} value ? {targetIdType}.From(value) : null";
+            }
+
+            if (sourceIdType != "Guid" && targetIdType == "Guid")
+            {
+                if (sourceField.Required)
+                {
+                    return $"{accessor}.Value";
+                }
+
+                return parameter.Required
+                    ? $"{accessor}!.Value.Value"
+                    : $"{accessor}?.Value";
+            }
+        }
+
+        return accessor;
+    }
+
+    /// <summary>Resolves one binding value to a C# expression: a trigger field path (with an optional <c>event.</c> prefix), the <c>tenant</c> context field, or a string, boolean, number, or null literal.</summary>
+    /// <param name="rawValue">The binding text as written.</param>
+    /// <param name="fieldLookup">Trigger field lookup keyed case-insensitively by field name.</param>
+    /// <param name="fields">The trigger fields for tenant context lookup.</param>
+    /// <param name="expression">The resolved C# expression on success.</param>
+    /// <param name="sourceField">The root trigger field the expression reads, or null for literals.</param>
+    /// <returns>True when the binding resolves; otherwise false.</returns>
+    private static bool TryResolveBindingValue(
+        string rawValue,
+        Dictionary<string, TriggerField> fieldLookup,
+        IReadOnlyList<TriggerField> fields,
+        out string expression,
+        out TriggerField? sourceField)
+    {
+        expression = "";
+        sourceField = null;
+        var trimmed = rawValue.Trim();
+
+        if (trimmed.Length == 0)
+        {
+            return false;
+        }
+
+        if (string.Equals(trimmed, "tenant", StringComparison.OrdinalIgnoreCase))
+        {
+            if (FindTenantProperty(fields) is not { Length: > 0 } tenantProp)
+            {
+                return false;
+            }
+
+            expression = $"@event.{tenantProp}";
+            sourceField = fields.First(field => field.PropertyName == tenantProp);
+            return true;
+        }
+
+        if (TryRenderBindingLiteral(trimmed, out var literal))
+        {
+            expression = literal;
+            return true;
+        }
+
+        if (!TryResolveFieldAccess("@event", trimmed, fieldLookup, out var accessor))
+        {
+            return false;
+        }
+
+        expression = accessor;
+        var parts = trimmed.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var rootIndex = parts.Length > 1 && parts[0] is "event" or "@event" ? 1 : 0;
+
+        if (rootIndex < parts.Length && fieldLookup.TryGetValue(parts[rootIndex], out var rootField))
+        {
+            sourceField = rootField;
+        }
+
+        return true;
+    }
+
+    /// <summary>Renders one binding text as a C# literal when it is a quoted string, boolean, number, or null.</summary>
+    /// <param name="text">The binding text as written.</param>
+    /// <param name="literal">The C# literal on success.</param>
+    /// <returns>True when the text is a literal; otherwise false.</returns>
+    private static bool TryRenderBindingLiteral(string text, out string literal)
+    {
+        literal = "";
+
+        if (text.StartsWith('"'))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+
+                if (document.RootElement.ValueKind == JsonValueKind.String)
+                {
+                    literal = $"\"{SyncNaming.EscapeLiteral(document.RootElement.GetString() ?? "")}\"";
+                    return true;
+                }
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+
+            return false;
+        }
+
+        if (string.Equals(text, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            literal = "true";
+            return true;
+        }
+
+        if (string.Equals(text, "false", StringComparison.OrdinalIgnoreCase))
+        {
+            literal = "false";
+            return true;
+        }
+
+        if (string.Equals(text, "null", StringComparison.Ordinal))
+        {
+            literal = "null";
+            return true;
+        }
+
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
+        {
+            literal = integer.ToString(CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+        {
+            literal = number.ToString(CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        return false;
+    }
+
     /// <summary>Reads all reaction or job effects (<c>runs</c>, <c>onRefusal</c>, per-entry <c>from</c> mappings, and custom effects flag).</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The active sync target.</param>
@@ -3165,19 +4046,7 @@ static class ReactionDispatchRenderer
                     }
                 }
 
-                var entryFrom = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-                if (entry.TryGetProperty(RecordFields.From, out var fromNode) && fromNode.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var prop in fromNode.EnumerateObject())
-                    {
-                        if (prop.Value.ValueKind == JsonValueKind.String
-                            && prop.Value.GetString() is { Length: > 0 } mapped)
-                        {
-                            entryFrom[prop.Name] = mapped;
-                        }
-                    }
-                }
+                var entryFrom = ReadBindingMapOf(entry);
 
                 effects.Add(new ReactionEffectSpec(runsCommand, refusalCommand, entryFrom));
             }
@@ -3222,7 +4091,17 @@ static class ReactionDispatchRenderer
                     continue;
                 }
 
-                var rootField = sourcePath.Split('.')[0].Trim();
+                var trimmedSource = sourcePath.Trim();
+
+                if (TryRenderBindingLiteral(trimmedSource, out _)
+                    || string.Equals(trimmedSource, "tenant", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var sourceParts = trimmedSource.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var rootIndex = sourceParts.Length > 1 && sourceParts[0] is "event" or "@event" ? 1 : 0;
+                var rootField = rootIndex < sourceParts.Length ? sourceParts[rootIndex] : "";
                 var matchesAnyTrigger = triggers.Any(trigger =>
                     trigger.Fields.Any(field => string.Equals(field.Name, rootField, StringComparison.OrdinalIgnoreCase)));
 
@@ -3329,16 +4208,10 @@ static class ReactionDispatchRenderer
 
             if (fromMap.TryGetValue(input.Name, out var mappedPath))
             {
-                if (TryResolveFieldAccess("@event", mappedPath, fieldLookup, out var mappedAccessor))
+                if (TryResolveBindingValue(mappedPath, fieldLookup, trigger.Fields, out var mappedExpr, out var mappedField))
                 {
-                    matchedExpr = mappedAccessor;
-
-                    var mappedParts = mappedPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-                    if (mappedParts.Length == 1 && fieldLookup.TryGetValue(mappedParts[0], out var mappedField))
-                    {
-                        sourceField = mappedField;
-                    }
+                    matchedExpr = mappedExpr;
+                    sourceField = mappedField;
                 }
                 else
                 {
@@ -3718,6 +4591,14 @@ static class ReactionDispatchRenderer
     {
         accessor = "";
         var parts = path.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (parts.Length > 1
+            && parts[0] is "event" or "@event"
+            && !fieldLookup.ContainsKey(parts[0])
+            && fieldLookup.ContainsKey(parts[1]))
+        {
+            parts = parts[1..];
+        }
 
         if (parts.Length == 0 || !fieldLookup.TryGetValue(parts[0], out var rootField))
         {

@@ -2,6 +2,7 @@ type: waiver
 id: waiver/old-layout-waiver
 title: Old Layout Waiver
 kind: gap
+created: 2026-12-22
 waives:
 - litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case
 appliesTo:

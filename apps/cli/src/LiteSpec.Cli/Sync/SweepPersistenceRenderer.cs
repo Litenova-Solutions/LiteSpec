@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model;
@@ -49,7 +50,10 @@ internal static class SweepPersistenceRenderer
         string? ExcludeHoldField,
         string? OrderBy,
         string PortStem,
-        string ReaderMethod);
+        string ReaderMethod,
+        string? Where = null,
+        int? BatchSize = null,
+        IReadOnlyList<RecurringJobsRenderer.JobDefaultValue>? Defaults = null);
 
     /// <summary>Service registration emitted for a generated Marten sweep selection reader.</summary>
     internal sealed record SweepServiceEntry(
@@ -102,6 +106,8 @@ internal static class SweepPersistenceRenderer
         string? orderBy = null;
         string? customPort = null;
         string? customMethod = null;
+        string? where = null;
+        int? selectionBatchSize = null;
 
         if (sweep.TryGetProperty("selection", out var sel) && sel.ValueKind == JsonValueKind.Object)
         {
@@ -113,6 +119,24 @@ internal static class SweepPersistenceRenderer
             orderBy = JsonText(sel, "orderBy");
             customPort = JsonText(sel, "port");
             customMethod = JsonText(sel, "method");
+            where = JsonText(sel, "where");
+
+            if (sel.TryGetProperty("batchSize", out var batchNode)
+                && batchNode.ValueKind == JsonValueKind.Number
+                && batchNode.TryGetInt32(out var parsedBatch)
+                && parsedBatch > 0)
+            {
+                selectionBatchSize = parsedBatch;
+            }
+        }
+
+        List<RecurringJobsRenderer.JobDefaultValue> sweepDefaults = [];
+
+        if (sweep.TryGetProperty(RecordFields.Defaults, out var sweepDefaultsNode)
+            || (record.Raw.ValueKind == JsonValueKind.Object
+                && record.Raw.TryGetProperty(RecordFields.Defaults, out sweepDefaultsNode)))
+        {
+            RecurringJobsRenderer.TryReadDefaults(sweepDefaultsNode, record.Id, out sweepDefaults, out _);
         }
 
         var portStem = NormalizePortStem(customPort, aggregatePascal, useCaseName);
@@ -143,7 +167,10 @@ internal static class SweepPersistenceRenderer
             excludeHoldField,
             orderBy,
             portStem,
-            readerMethod);
+            readerMethod,
+            where,
+            selectionBatchSize,
+            sweepDefaults);
     }
 
     /// <summary>Returns true when a command use case declares a <c>sweep.mode: dispatch</c> block.</summary>
@@ -194,15 +221,38 @@ internal static class SweepPersistenceRenderer
             var portPath = Path.Combine(moduleFolder, "Ports", spec.PortStem, $"{portInterface}.generated.cs");
             files.Add(new SyncPlan.SyncedFile(portPath, RenderPort(spec, portInterface, portNamespace, idType, idNamespace)));
 
-            if (spec.SelectionKind is "retention-cutoff" or "deadline")
+            if (record.Raw.ValueKind == JsonValueKind.Object
+                && (record.Raw.TryGetProperty(RecordFields.Defaults, out var recordDefaultsNode) && !RecurringJobsRenderer.TryReadDefaults(recordDefaultsNode, spec.RecordId, out _, out var defaultsError)))
             {
-                if (string.IsNullOrWhiteSpace(spec.TimestampField))
+                errors.Add(defaultsError!);
+                continue;
+            }
+
+            string? wherePredicate = null;
+
+            if (!string.IsNullOrWhiteSpace(spec.Where))
+            {
+                wherePredicate = RecurringJobsRenderer.TranslateWherePredicate(spec.Where, "candidate", "cutoff", out var whereError);
+
+                if (wherePredicate is null)
+                {
+                    errors.Add($"Sweep use case '{spec.RecordId}' selection where is refused: {whereError}.");
+                    continue;
+                }
+            }
+
+            var generatesReader = spec.SelectionKind is "retention-cutoff" or "deadline"
+                || (wherePredicate is not null && spec.SelectionKind != "custom-reader");
+
+            if (generatesReader)
+            {
+                if (wherePredicate is null && string.IsNullOrWhiteSpace(spec.TimestampField))
                 {
                     errors.Add($"Sweep use case '{spec.RecordId}' selection kind '{spec.SelectionKind}' requires 'timestampField'.");
                     continue;
                 }
 
-                if (persistence.IsEfCore && FirstUnmappedSweepField(model, spec) is { } unmappedField)
+                if (persistence.IsEfCore && wherePredicate is null && FirstUnmappedSweepField(model, spec) is { } unmappedField)
                 {
                     errors.Add($"Sweep use case '{spec.RecordId}' selection field '{unmappedField}' is not a mapped column of aggregate '{spec.AggregateId}': EF Core hybrid aggregates map only Id, State, the tenant key, and declared indexes fields, so the generated EF Core sweep '{readerClass}' would fail EF translation at runtime. Declare an index covering '{unmappedField}' on the aggregate record or choose a mapped field.");
                     continue;
@@ -212,8 +262,8 @@ internal static class SweepPersistenceRenderer
                 files.Add(new SyncPlan.SyncedFile(
                     readerPath,
                     persistence.IsEfCore
-                        ? RenderEfCoreReader(spec, readerClass, readerNamespace, portInterface, portNamespace, moduleNamespace, idType, idNamespace, productRoot, model)
-                        : RenderMartenReader(spec, readerClass, readerNamespace, portInterface, portNamespace, moduleNamespace, idType, idNamespace)));
+                        ? RenderEfCoreReader(spec, wherePredicate, readerClass, readerNamespace, portInterface, portNamespace, moduleNamespace, idType, idNamespace, productRoot, model)
+                        : RenderMartenReader(spec, wherePredicate, readerClass, readerNamespace, portInterface, portNamespace, moduleNamespace, idType, idNamespace)));
             }
 
             var handlerSegment = SegmentOfUseCase(record, spec.AggregatePlural);
@@ -235,6 +285,8 @@ internal static class SweepPersistenceRenderer
             var targetCommandNamespace = $"{moduleNamespace}.Application.UseCases.{targetSegment}.{targetUseCasePascal}.Inputs";
             var targetCommandType = $"{targetUseCasePascal}Command";
             var outputs = record.Objects(RecordFields.Outputs).Select(o => JsonText(o, "name") ?? "").Where(n => n.Length > 0).ToList();
+            ReactionDispatchRenderer.ResolvedCommand? resolvedTarget = null;
+            ReactionDispatchRenderer.TryResolveCommand(model, target, spec.RecordId, spec.DispatchesUseCaseId!, out resolvedTarget, out _);
 
             files.Add(new SyncPlan.SyncedFile(
                 handlerPath,
@@ -250,7 +302,8 @@ internal static class SweepPersistenceRenderer
                     targetCommandNamespace,
                     portInterface,
                     portNamespace,
-                    outputs)));
+                    outputs,
+                    resolvedTarget)));
         }
     }
 
@@ -264,7 +317,9 @@ internal static class SweepPersistenceRenderer
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
         {
             var spec = TryParse(record, model);
-            if (spec is null || spec.Mode != "dispatch" || spec.SelectionKind is not ("retention-cutoff" or "deadline"))
+            if (spec is null || spec.Mode != "dispatch"
+                || (spec.SelectionKind is not ("retention-cutoff" or "deadline")
+                    && (string.IsNullOrWhiteSpace(spec.Where) || spec.SelectionKind == "custom-reader")))
             {
                 continue;
             }
@@ -321,18 +376,12 @@ internal static class SweepPersistenceRenderer
         return string.Join('\n', lines);
     }
 
-    private static string RenderMartenReader(
-        SweepSpec spec,
-        string className,
-        string @namespace,
-        string interfaceName,
-        string interfaceNamespace,
-        string moduleNamespace,
-        string idType,
-        string idNamespace)
+    /// <summary>Builds the timestamp-cutoff predicate of one sweep selection from its kind, timestamp field, and exclusion fields.</summary>
+    /// <param name="spec">The parsed sweep specification.</param>
+    /// <returns>The predicate text over <c>candidate</c> and <c>cutoff</c>.</returns>
+    private static string SelectionPredicate(SweepSpec spec)
     {
         var tsProp = SyncNaming.Pascal(spec.TimestampField!);
-        var orderProp = SyncNaming.Pascal(spec.OrderBy ?? spec.TimestampField!);
         var clauses = new List<string>
         {
             spec.SelectionKind == "deadline"
@@ -349,7 +398,26 @@ internal static class SweepPersistenceRenderer
             clauses.Add($"!candidate.{SyncNaming.Pascal(spec.ExcludeHoldField)}");
         }
 
-        var predicate = string.Join("\n                && ", clauses);
+        return string.Join("\n                && ", clauses);
+    }
+
+    private static string RenderMartenReader(
+        SweepSpec spec,
+        string? wherePredicate,
+        string className,
+        string @namespace,
+        string interfaceName,
+        string interfaceNamespace,
+        string moduleNamespace,
+        string idType,
+        string idNamespace)
+    {
+        var predicate = wherePredicate ?? SelectionPredicate(spec);
+        var orderProp = !string.IsNullOrWhiteSpace(spec.OrderBy)
+            ? SyncNaming.Pascal(spec.OrderBy)
+            : !string.IsNullOrWhiteSpace(spec.TimestampField)
+                ? SyncNaming.Pascal(spec.TimestampField)
+                : "Id";
         var lines = new List<string>
         {
             "// Written by litespec sync from the records. Edit the records, then run litespec sync.",
@@ -412,6 +480,7 @@ internal static class SweepPersistenceRenderer
     /// <summary>Renders the EF Core selection reader: the read context query over the aggregate set with the cutoff, exclusion, and ordering predicates, the bounded take, and the identity projection.</summary>
     private static string RenderEfCoreReader(
         SweepSpec spec,
+        string? wherePredicate,
         string className,
         string @namespace,
         string interfaceName,
@@ -426,25 +495,12 @@ internal static class SweepPersistenceRenderer
             model,
             productRoot + ".Platform.Persistence");
         var sourceMethod = useQueryMethod ? "Query" : "Set";
-        var tsProp = SyncNaming.Pascal(spec.TimestampField!);
-        var orderProp = SyncNaming.Pascal(spec.OrderBy ?? spec.TimestampField!);
-        var clauses = new List<string>
-        {
-            spec.SelectionKind == "deadline"
-                ? $"candidate.{tsProp} <= cutoff"
-                : $"candidate.{tsProp} < cutoff",
-        };
-        if (!string.IsNullOrWhiteSpace(spec.ExcludeErasedField))
-        {
-            clauses.Add($"candidate.{SyncNaming.Pascal(spec.ExcludeErasedField)} == null");
-        }
-
-        if (!string.IsNullOrWhiteSpace(spec.ExcludeHoldField))
-        {
-            clauses.Add($"!candidate.{SyncNaming.Pascal(spec.ExcludeHoldField)}");
-        }
-
-        var predicate = string.Join("\n                && ", clauses);
+        var predicate = wherePredicate ?? SelectionPredicate(spec);
+        var orderProp = !string.IsNullOrWhiteSpace(spec.OrderBy)
+            ? SyncNaming.Pascal(spec.OrderBy)
+            : !string.IsNullOrWhiteSpace(spec.TimestampField)
+                ? SyncNaming.Pascal(spec.TimestampField)
+                : "Id";
         var lines = new List<string>
         {
             "// Written by litespec sync from the records. Edit the records, then run litespec sync.",
@@ -559,7 +615,8 @@ internal static class SweepPersistenceRenderer
         string targetCommandNamespace,
         string portInterface,
         string portNamespace,
-        List<string> outputs)
+        List<string> outputs,
+        ReactionDispatchRenderer.ResolvedCommand? resolvedTarget)
     {
         var handlerName = $"{useCasePascal}CommandHandler";
         var commandType = $"{useCasePascal}Command";
@@ -569,6 +626,7 @@ internal static class SweepPersistenceRenderer
         var useCustomDispatcher = !string.IsNullOrWhiteSpace(config.SweepDispatcherType)
             && !string.IsNullOrWhiteSpace(config.SweepDispatcherNamespace)
             && !string.IsNullOrWhiteSpace(config.SweepDispatcherMethod);
+        var targetConstruction = BuildTargetConstruction(spec, resolvedTarget, targetCommandType);
 
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
@@ -658,7 +716,10 @@ internal static class SweepPersistenceRenderer
         lines.Add("        ArgumentNullException.ThrowIfNull(command);");
         lines.Add("");
         lines.Add($"        var cutoff = {cutoffExpr};");
-        lines.Add($"        var due = await _selection.{spec.ReaderMethod}(cutoff, command.{limitProp}, cancellationToken).ConfigureAwait(false);");
+        var limitExpression = !string.IsNullOrWhiteSpace(spec.LimitInput) || spec.BatchSize is null
+            ? $"command.{limitProp}"
+            : spec.BatchSize.Value.ToString(CultureInfo.InvariantCulture);
+        lines.Add($"        var due = await _selection.{spec.ReaderMethod}(cutoff, {limitExpression}, cancellationToken).ConfigureAwait(false);");
         lines.Add("        var processed = 0;");
         if (!useCustomDispatcher)
         {
@@ -670,7 +731,7 @@ internal static class SweepPersistenceRenderer
         lines.Add("        {");
         if (useCustomDispatcher)
         {
-            lines.Add($"            if (await _dispatcher.{config.SweepDispatcherMethod}(new {targetCommandType}(itemId), cancellationToken).ConfigureAwait(false) is not null)");
+            lines.Add($"            if (await _dispatcher.{config.SweepDispatcherMethod}({targetConstruction}, cancellationToken).ConfigureAwait(false) is not null)");
             lines.Add("            {");
             lines.Add("                processed++;");
             lines.Add("            }");
@@ -679,7 +740,7 @@ internal static class SweepPersistenceRenderer
         {
             lines.Add("            try");
             lines.Add("            {");
-            lines.Add($"                await _commands.SendAsync(new {targetCommandType}(itemId), settings, cancellationToken).ConfigureAwait(false);");
+            lines.Add($"                await _commands.SendAsync({targetConstruction}, settings, cancellationToken).ConfigureAwait(false);");
             lines.Add("                processed++;");
             lines.Add("            }");
             lines.Add("            catch (DomainException)");
@@ -689,7 +750,7 @@ internal static class SweepPersistenceRenderer
         }
         else
         {
-            lines.Add($"            await _commands.SendAsync(new {targetCommandType}(itemId), settings, cancellationToken).ConfigureAwait(false);");
+            lines.Add($"            await _commands.SendAsync({targetConstruction}, settings, cancellationToken).ConfigureAwait(false);");
             lines.Add("            processed++;");
         }
 
@@ -702,7 +763,35 @@ internal static class SweepPersistenceRenderer
         return string.Join('\n', lines);
     }
 
-    private static string BuildCutoffExpression(string selectionKind, string? window)
+    /// <summary>Builds the dispatched command construction of one sweep item: the selected identity on its target input plus every declared <c>defaults</c> literal, or the legacy identity-only construction when the sweep declares no defaults.</summary>
+    /// <param name="spec">The parsed sweep specification.</param>
+    /// <param name="resolvedTarget">The resolved dispatched command contract, or null when it does not resolve.</param>
+    /// <param name="targetCommandType">The dispatched command type name.</param>
+    /// <returns>The command construction expression over <c>itemId</c>.</returns>
+    private static string BuildTargetConstruction(
+        SweepSpec spec,
+        ReactionDispatchRenderer.ResolvedCommand? resolvedTarget,
+        string targetCommandType)
+    {
+        if (resolvedTarget is not null && spec.Defaults is { Count: > 0 })
+        {
+            var arguments = RecurringJobsRenderer.BuildCommandArguments(
+                resolvedTarget,
+                spec.Defaults,
+                "itemId",
+                selection: null,
+                spec.TargetInput);
+
+            if (arguments is not null)
+            {
+                return ReactionDispatchRenderer.BuildCommandConstruction(resolvedTarget, arguments);
+            }
+        }
+
+        return $"new {targetCommandType}(itemId)";
+    }
+
+    internal static string BuildCutoffExpression(string selectionKind, string? window)
     {
         if (selectionKind == "deadline" || string.IsNullOrWhiteSpace(window))
         {

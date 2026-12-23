@@ -147,6 +147,7 @@ public sealed class ModelCheckTests
             + $"  \"id\": \"{id}\",\n"
             + $"  \"title\": \"{title}\",\n"
             + "  \"kind\": \"gap\",\n"
+            + $"  \"created\": \"{DateOnly.FromDateTime(DateTime.UtcNow):yyyy-MM-dd}\",\n"
             + "  \"waives\": [\n"
             + string.Join(",\n", covers.Select(code => $"    \"{code}\""))
             + "\n  ],\n"

@@ -3,10 +3,12 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
 
 namespace LiteSpec.Cli.Tests.Model;
@@ -430,6 +432,44 @@ public sealed class BackendSemanticsPackageTests
         Assert.Null(semantics);
         Assert.Contains("no package references resolved", reason, StringComparison.Ordinal);
         Assert.Contains("Missing.Package/1.0.0", reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>Failed Semantic Compilation Reports The Concrete Reason.</summary>
+    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
+    [Fact]
+    public void FailedSemanticCompilationReportsTheConcreteReason()
+    {
+        using var temp = TestCli.Temp("reader");
+        var config = WriteRestoredFixture(temp.Path);
+        var trees = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal) { ["bad.cs"] = null! };
+
+        var (semantics, reason) = BackendSemantics.TryCreateWithReason(config, trees, "semantic");
+
+        Assert.Null(semantics);
+        Assert.False(string.IsNullOrWhiteSpace(reason));
+        Assert.Contains("semantic compilation failed (", reason, StringComparison.Ordinal);
+        Assert.Contains("Argument", reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>Degraded Semantic Read Emits A Finding That Blocks At Release.</summary>
+    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
+    [Fact]
+    public void DegradedSemanticReadEmitsFindingBlockingAtRelease()
+    {
+        using var fixture = ModelFixture.Prepare("small");
+        var config = ConsumerConfig.Load(fixture.Path);
+        var model = ModelBuilder.Build(config);
+        model.BackendSemantics = null;
+        model.SemanticUnavailableReason = "semantic compilation failed (ArgumentException): SyntaxTree is null";
+
+        var (findings, _) = Checker.Check(model);
+        var degraded = Assert.Single(findings, finding => finding.Code == "semantic-read-degraded");
+
+        Assert.Contains("semantic compilation failed", degraded.Message, StringComparison.Ordinal);
+
+        var release = ModelCommand.Decide(model, config, degraded, release: true);
+
+        Assert.Equal(Outcome.Blocking, release.Outcome);
     }
 
     /// <summary>No Semantic Compile Flag And Variable Report The Delegated Mode End To End.</summary>

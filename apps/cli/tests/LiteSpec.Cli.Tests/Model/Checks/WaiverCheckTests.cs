@@ -15,8 +15,8 @@ public sealed class WaiverCheckTests
     /// <summary>The provision on that page whose Checked by line names mark-missing.</summary>
     private const string MarkMissingProvision = "litespec/core/layers#write-each-layer-from-the-layer-above-it";
 
-    /// <summary>Gets the gap shape every paths waiver in these tests carries: its kind, closing record, exit and expiry.</summary>
-    static string GapShape => ", \"kind\": \"gap\", \"closedBy\": [\"waiver/ghost-route\"], \"exitWhen\": \"The route is marked.\", \"expiresOn\": \"" + LiveExpiry() + "\"";
+    /// <summary>Gets the gap shape every paths waiver in these tests carries: its kind, created date, closing record, exit and expiry.</summary>
+    static string GapShape => ", \"kind\": \"gap\", \"created\": \"" + ExpiryIn(0) + "\", \"closedBy\": [\"waiver/ghost-route\"], \"exitWhen\": \"The route is marked.\", \"expiresOn\": \"" + LiveExpiry() + "\"";
 
     /// <summary>An expiry date a stated number of days from today.</summary>
     /// <param name="days">The days from today.</param>
@@ -61,7 +61,7 @@ public sealed class WaiverCheckTests
             "waiver",
             id,
             Path.Combine(temp, id.Split('/')[1] + ".yaml"),
-            "{\"kind\": \"gap\", \"waives\": " + covers + ", \"appliesTo\": " + subject + ", \"reason\": \"Infrastructure.\", \"closedBy\": [\"" + id + "\"], \"exitWhen\": \"The gap closes.\", \"expiresOn\": \"" + LiveExpiry() + "\"}");
+            "{\"kind\": \"gap\", \"created\": \"" + ExpiryIn(0) + "\", \"waives\": " + covers + ", \"appliesTo\": " + subject + ", \"reason\": \"Infrastructure.\", \"closedBy\": [\"" + id + "\"], \"exitWhen\": \"The gap closes.\", \"expiresOn\": \"" + LiveExpiry() + "\"}");
 
     /// <summary>A gap waiver holds the finding its path names until its expiry date, and reports no expiry before it.</summary>
     /// <proves>litespec/core/waivers#record-accepted-gaps-as-waivers</proves>
@@ -122,7 +122,7 @@ public sealed class WaiverCheckTests
             "waiver",
             "waiver/other-route",
             Path.Combine(temp.Path, "other-route.yaml"),
-            "{\"kind\": \"gap\", \"waives\": [\"mark-missing\"], \"paths\": [\"src/OtherReaction.cs\"], \"reason\": \"Infrastructure.\", \"closedBy\": [\"waiver/other-route\"], \"exitWhen\": \"The route is marked.\", \"expiresOn\": \"" + LiveExpiry() + "\"}");
+            "{\"kind\": \"gap\", \"created\": \"" + ExpiryIn(0) + "\", \"waives\": [\"mark-missing\"], \"paths\": [\"src/OtherReaction.cs\"], \"reason\": \"Infrastructure.\", \"closedBy\": [\"waiver/other-route\"], \"exitWhen\": \"The route is marked.\", \"expiresOn\": \"" + LiveExpiry() + "\"}");
         var model = TestModel.Model(TestModel.Config(temp.Path), waiver);
         model.Code.Elements.Add(new MarkedElement(
             CodeKind.EventHandler, "GhostReaction", null,
@@ -180,7 +180,7 @@ public sealed class WaiverCheckTests
     public void WaiverPastItsExpiresOnReportsExpiredAndHoldsNothing()
     {
         using var temp = TestCli.Temp("checks");
-        var (waiver, model) = ModelWithUnmarkedHandler(temp.Path, "[\"mark-missing\"]", ", \"kind\": \"gap\", \"closedBy\": [\"waiver/ghost-route\"], \"expiresOn\": \"2000-01-01\", \"exitWhen\": \"The route is marked.\"");
+        var (waiver, model) = ModelWithUnmarkedHandler(temp.Path, "[\"mark-missing\"]", ", \"kind\": \"gap\", \"created\": \"1999-12-20\", \"closedBy\": [\"waiver/ghost-route\"], \"expiresOn\": \"2000-01-01\", \"exitWhen\": \"The route is marked.\"");
 
         var expired = Assert.Single(Checker.Check(model).Findings, found => found.Code == "waiver-expired");
 
@@ -206,7 +206,7 @@ public sealed class WaiverCheckTests
     public void WaiverWithExpiryAndNoExitReportsRecordInvalid()
     {
         using var temp = TestCli.Temp("checks");
-        var (waiver, model) = ModelWithUnmarkedHandler(temp.Path, "[\"mark-missing\"]", ", \"kind\": \"gap\", \"closedBy\": [\"waiver/ghost-route\"], \"expiresOn\": \"" + LiveExpiry() + "\"");
+        var (waiver, model) = ModelWithUnmarkedHandler(temp.Path, "[\"mark-missing\"]", ", \"kind\": \"gap\", \"created\": \"" + ExpiryIn(0) + "\", \"closedBy\": [\"waiver/ghost-route\"], \"expiresOn\": \"" + LiveExpiry() + "\"");
 
         var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "record-invalid" && found.Subject == waiver.Id);
 
@@ -221,7 +221,7 @@ public sealed class WaiverCheckTests
         using var temp = TestCli.Temp("checks");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            TestModel.Record("waiver", "waiver/list-loans-unimplemented", Path.Combine(temp.Path, "list-loans-unimplemented.yaml"), "{\"kind\": \"gap\", \"waives\": [\"use-case-unimplemented\"], \"reason\": \"Listing waits for the search index.\", \"closedBy\": [\"waiver/list-loans-unimplemented\"], \"exitWhen\": \"The search index ships.\", \"expiresOn\": \"" + LiveExpiry() + "\"}"));
+            TestModel.Record("waiver", "waiver/list-loans-unimplemented", Path.Combine(temp.Path, "list-loans-unimplemented.yaml"), "{\"kind\": \"gap\", \"created\": \"" + ExpiryIn(0) + "\", \"waives\": [\"use-case-unimplemented\"], \"reason\": \"Listing waits for the search index.\", \"closedBy\": [\"waiver/list-loans-unimplemented\"], \"exitWhen\": \"The search index ships.\", \"expiresOn\": \"" + LiveExpiry() + "\"}"));
 
         var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "record-invalid" && found.Message.Contains("names neither appliesTo nor paths", StringComparison.Ordinal));
         Assert.Equal("Waiver 'waiver/list-loans-unimplemented' names neither appliesTo nor paths.", finding.Message);
@@ -234,7 +234,7 @@ public sealed class WaiverCheckTests
     public void GapWithoutClosedByReportsRecordInvalid()
     {
         using var temp = TestCli.Temp("checks");
-        var (waiver, model) = ModelWithUnmarkedHandler(temp.Path, "[\"mark-missing\"]", ", \"kind\": \"gap\", \"exitWhen\": \"The route is marked.\", \"expiresOn\": \"" + LiveExpiry() + "\"");
+        var (waiver, model) = ModelWithUnmarkedHandler(temp.Path, "[\"mark-missing\"]", ", \"kind\": \"gap\", \"created\": \"" + ExpiryIn(0) + "\", \"exitWhen\": \"The route is marked.\", \"expiresOn\": \"" + LiveExpiry() + "\"");
 
         var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "record-invalid" && found.Subject == waiver.Id);
 
@@ -349,7 +349,7 @@ public sealed class WaiverCheckTests
             "waiver",
             id,
             Path.Combine(temp, id.Split('/')[1] + ".yaml"),
-            "{\"kind\": \"gap\", \"waives\": " + covers + ", \"paths\": " + paths + ", \"reason\": \"Infrastructure.\", \"closedBy\": [\"" + id + "\"], \"exitWhen\": \"The gap closes.\", \"expiresOn\": \"" + LiveExpiry() + "\"}");
+            "{\"kind\": \"gap\", \"created\": \"" + ExpiryIn(0) + "\", \"waives\": " + covers + ", \"paths\": " + paths + ", \"reason\": \"Infrastructure.\", \"closedBy\": [\"" + id + "\"], \"exitWhen\": \"The gap closes.\", \"expiresOn\": \"" + LiveExpiry() + "\"}");
 
     /// <summary>A model holding one marked code element with no mark and the given waiver.</summary>
     /// <param name="temp">The temporary folder the model's files sit in.</param>
@@ -423,7 +423,7 @@ public sealed class WaiverCheckTests
             "waiver",
             "waiver/ghost-route",
             Path.Combine(temp.Path, "ghost-route.yaml"),
-            "{\"kind\": \"gap\", \"waives\": [\"mark-missing\"], \"paths\": [\"src/GhostReaction.cs\"], \"reason\": \"Infrastructure.\", \"closedBy\": [\"waiver/ghost-route\"], \"exitWhen\": \"The gap closes.\", \"expiresOn\": \"" + ExpiryIn(31) + "\"}");
+            "{\"kind\": \"gap\", \"created\": \"" + ExpiryIn(0) + "\", \"waives\": [\"mark-missing\"], \"paths\": [\"src/GhostReaction.cs\"], \"reason\": \"Infrastructure.\", \"closedBy\": [\"waiver/ghost-route\"], \"exitWhen\": \"The gap closes.\", \"expiresOn\": \"" + ExpiryIn(31) + "\"}");
         var model = ModelWithWaiver(temp.Path, waiver);
 
         var (findings, known) = Checker.Check(model);

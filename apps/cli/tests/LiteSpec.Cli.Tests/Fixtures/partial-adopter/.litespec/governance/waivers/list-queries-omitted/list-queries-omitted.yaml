@@ -2,6 +2,7 @@ type: waiver
 id: waiver/list-queries-omitted
 title: List queries omitted
 kind: gap
+created: 2026-12-22
 waives:
 - caller-identifier-unreachable
 appliesTo:

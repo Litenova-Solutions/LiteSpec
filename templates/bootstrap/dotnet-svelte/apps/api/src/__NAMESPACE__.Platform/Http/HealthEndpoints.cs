@@ -1,3 +1,4 @@
+using __NAMESPACE__.Platform.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -38,18 +39,13 @@ public static class HealthEndpoints
         NpgsqlDataSource dataSource,
         CancellationToken cancellationToken)
     {
-        try
+        if (await DatabaseReadinessProbe.IsReadyAsync(dataSource, cancellationToken).ConfigureAwait(false))
         {
-            await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var command = new NpgsqlCommand("select 1", connection);
-            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
             return Results.Json(new { status = "ready", stubAdapters = Array.Empty<string>() });
         }
-        catch (Exception)
-        {
-            return Results.Json(
-                new { status = "not-ready", stubAdapters = Array.Empty<string>() },
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
+
+        return Results.Json(
+            new { status = "not-ready", stubAdapters = Array.Empty<string>() },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }

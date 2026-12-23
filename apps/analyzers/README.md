@@ -19,7 +19,7 @@ The package reports 133 diagnostics in five categories:
 
 Each diagnostic is an error by default, names the provision it enforces, and links to that provision on `litespec.dev` through its help link.
 
-The package ships the analyzer assembly beside the assemblies it loads at analysis time. The project sets `DevelopmentDependency` to `true` and `IncludeBuildOutput` to `false`, then packs `LiteSpec.Analyzers.dll`, `LiteSpec.Model.dll`, `LiteSpec.Model.Roslyn.dll`, and `LiteSpec.Analyzers.CodeFixes.dll` under `analyzers/dotnet/cs` plus `build/LiteSpec.Analyzers.props` under `build`. Consumers reference the package with `PrivateAssets="all"`, so it never turns into a runtime dependency.
+The package ships the analyzer assembly beside the assemblies it loads at analysis time. The project sets `DevelopmentDependency` to `true` and `IncludeBuildOutput` to `false`, then packs `LiteSpec.Analyzers.dll`, `LiteSpec.Model.dll`, `LiteSpec.Model.Roslyn.dll`, and `LiteSpec.Analyzers.CodeFixes.dll` under `analyzers/dotnet/cs` plus `buildTransitive/LiteSpec.Analyzers.props`, `buildTransitive/LiteSpec.Analyzers.globalconfig`, and `buildTransitive/LiteSpec.Analyzers.targets` under `buildTransitive`. Consumers reference the package with `PrivateAssets="all"`, so it never turns into a runtime dependency.
 
 Users read the rule list in the package README at `apps/analyzers/src/LiteSpec.Analyzers/README.md`, and the full per-rule reference, with breach and compliant examples, on one reference page per rule under the [Analyzer rules overview](../../docs/analyzers/rules/README.md). Read both before you change what any rule reports.
 
@@ -61,7 +61,7 @@ Add the package to a consumer project, or once in `Directory.Build.props`, follo
 | `src/LiteSpec.Analyzers/README.md` | Package README that ships on NuGet. Its Rules table is the user-facing rule list. |
 | `src/LiteSpec.Analyzers/AnalyzerReleases.Unshipped.md` | The rules the release being prepared adds or removes; it currently holds no rules. |
 | `src/LiteSpec.Analyzers/AnalyzerReleases.Shipped.md` | Shipped rules: the 133 rules of Release 7.0.0, each at error severity. |
-| `src/LiteSpec.Analyzers/build/LiteSpec.Analyzers.props` | Passes the project file's `layers` as `LiteSpecImplementation` and `LiteSpecProof` (`litespec`, `own`, or empty when the layer is not claimed) through `CompilerVisibleProperty`; a file with no `layers` reads as `litespec` for both. A project sets either property itself to override the file. |
+| `src/LiteSpec.Analyzers/buildTransitive/LiteSpec.Analyzers.props` | Passes the project file's `layers` as `LiteSpecImplementation` and `LiteSpecProof` (`litespec`, `own`, or empty when the layer is not claimed) through `CompilerVisibleProperty`; a file with no `layers` reads as `litespec` for both. A project sets either property itself to override the file. |
 | `src/LiteSpec.Analyzers/LayerMap/FileScope.cs` | Decides whether a rule applies to one file, from the rule's layer predicate over the file's layer. |
 | `src/LiteSpec.Analyzers/LayerMap/CodeMap.cs` | Maps every source file of one compilation to its layer, module, aggregate, and use case. |
 | `src/LiteSpec.Analyzers/LayerMap/References.cs` | Resolves the type one written name refers to, skipping names an enclosing construct covers. |
@@ -226,6 +226,14 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS2087` | `AuditTargetDefinitionAnalyzer` | Application |
 | `LS2088` | `RepositoryTenancyAnalyzer` | Domain |
 | `LS2089` | `IntegrationEventContractAnalyzer` | Contracts |
+| `LS2090` | `RawStorageAccessAnalyzer` | Every layer |
+| `LS2091` | `DuplicateCrossModuleReaderAnalyzer` | Ports |
+| `LS2092` | `CustomHandlerBudgetAnalyzer` | Application |
+| `LS2093` | `HostedLoopAnalyzer` | Module |
+| `LS2094` | `UndeclaredHttpClientAnalyzer` | Every layer |
+| `LS2095` | `DomainSerializationAttributeAnalyzer` | Domain |
+| `LS2096` | `UntrackedEfReadAnalyzer` | Application, Infrastructure |
+| `LS2097` | `FalsePatternDisciplineAnalyzer` | Module |
 | `LS4011` | `AcceptanceClientBoundaryAnalyzer` | Test |
 | `LS5003` | `MarkCountAnalyzer` | Every layer |
 | `LS5004` | `MarkStyleAnalyzer` | Every layer |
@@ -238,6 +246,8 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS5016` | `MarkFacetAnalyzer` | Every layer |
 | `LS5017` | `UnclassifiedApplicationRoleAnalyzer` | Application |
 | `LS5018` | `SpecParityAnalyzer` | Application, Domain, Infrastructure, WebApi |
+| `LS5019` | `SeverityLoweringMetaAnalyzer` | Every layer |
+| `LS5020` | `ModelBridgeFreshnessAnalyzer` | Every layer |
 
 Each analyzer registers the narrowest action its rule can use. Declarations such as enums and exceptions get a symbol action, using directives and repository interfaces get a syntax-node action, throws and invocations get an operation action, and file names get a syntax-tree action.
 

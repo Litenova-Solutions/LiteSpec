@@ -4,6 +4,7 @@ title: Record Check-in
 summary: A visitor records a check-in with an optional note so the list shows it.
 kind: command
 customHandler: true
+customHandlerReason: bespoke-policy
 access:
   grant: signed-in
   tenant: none

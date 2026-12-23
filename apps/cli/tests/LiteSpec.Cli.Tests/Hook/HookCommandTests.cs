@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using LiteSpec.Cli.Hook;
 using LiteSpec.Cli.Tests.Model;
@@ -55,6 +56,75 @@ public sealed class HookCommandTests
 
         Assert.Equal(2, RunHook(["bogus"], new StringReader("")).Status);
         Assert.Equal(2, RunHook(["post-edit", "--bogus", "--root", temp.Path], new StringReader("{}")).Status);
+    }
+
+    /// <summary>Pre-stop fails closed with exit 2 when git cannot name a head commit to diff against, instead of passing silently.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void PreStopFailsClosedWhenGitCannotDetermineChangedFiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        Git(temp.Path, "init");
+
+        var (status, stdout, stderr) = RunHook(["pre-stop", "--root", temp.Path], new StringReader(""));
+
+        Assert.Equal(2, status);
+        Assert.Contains("failed closed", stderr, StringComparison.Ordinal);
+        Assert.Contains("could not determine the changed files", stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("skipped", stdout + stderr, StringComparison.Ordinal);
+    }
+
+    /// <summary>Pre-stop on a clean tree reports no changed files, and on a valid diff runs the scoped check over the change set.</summary>
+    /// <proves>litespec/core/agent#load-applicable-provisions-before-editing</proves>
+    [Fact]
+    public void PreStopRunsScopedCheckOnValidDiff()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        Git(temp.Path, "init");
+        Git(temp.Path, "add", "-A");
+        Git(temp.Path, "-c", "user.email=tests@example.invalid", "-c", "user.name=LiteSpec Tests", "commit", "-m", "fixture");
+
+        var clean = RunHook(["pre-stop", "--root", temp.Path], new StringReader(""));
+
+        Assert.Equal(0, clean.Status);
+        Assert.Contains("no changed files since HEAD", clean.Stdout, StringComparison.Ordinal);
+        Assert.Equal("", clean.Stderr);
+
+        _ = WriteHandler(temp.Path);
+
+        var (status, stdout, stderr) = RunHook(["pre-stop", "--root", temp.Path], new StringReader(""));
+
+        Assert.Equal("", stderr);
+        Assert.Contains("change set", stdout, StringComparison.Ordinal);
+        Assert.True(status is 0 or 2, $"pre-stop exits 0 or 2 on a valid diff, exited {status}: {stdout}");
+    }
+
+    /// <summary>Runs one git command in the prepared root and requires it to succeed.</summary>
+    /// <param name="root">The prepared fixture folder, already a repository root after init.</param>
+    /// <param name="args">The git arguments.</param>
+    static void Git(string root, params string[] args)
+    {
+        var start = new ProcessStartInfo("git")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            WorkingDirectory = root,
+        };
+
+        foreach (var arg in args)
+        {
+            start.ArgumentList.Add(arg);
+        }
+
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+
+        Assert.True(process.WaitForExit(TimeSpan.FromMinutes(1)), "git finishes within a minute");
+        Assert.True(
+            process.ExitCode == 0,
+            $"git {string.Join(" ", args)} exits 0, exited {process.ExitCode}: {stdout.GetAwaiter().GetResult()}{stderr.GetAwaiter().GetResult()}");
     }
 
     /// <summary>Writes a command handler marking the register-copy use case, so the edited file has governing provisions.</summary>

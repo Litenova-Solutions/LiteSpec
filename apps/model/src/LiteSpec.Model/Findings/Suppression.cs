@@ -18,10 +18,31 @@ namespace LiteSpec.Model;
 public static class Suppression
 {
     /// <summary>The longest span, in days, a gap waiver may run from its start to its <c>expiresOn</c> date.</summary>
-    private const int MaximumGapDays = 30;
+    public const int MaximumGapDays = 30;
+
+    /// <summary>The longest span, in days, a gap waiver on a lasting-banned finding family may run.</summary>
+    public const int MaximumBannedFamilyGapDays = 14;
+
+    /// <summary>The maximum combined appliesTo + paths target count allowed on a banned-family gap waiver.</summary>
+    public const int MaximumBannedFamilyTargets = 5;
 
     /// <summary>
-    ///     The placement, naming, and analyzer finding codes no lasting waiver
+    ///     Gets the placement, naming, analyzer, sync, and parity finding codes no lasting waiver
+    ///     holds: a perpetual waiver never sets these aside, so a project closes
+    ///     the finding or carries a narrow dated gap waiver instead.
+    /// </summary>
+    public static IReadOnlyCollection<string> LastingBannedCodes => LastingBanCodes;
+
+    /// <summary>Whether the given finding code belongs to a family banned from lasting waivers.</summary>
+    /// <param name="code">The concrete finding code.</param>
+    /// <returns>True when lasting waivers cannot hold the code.</returns>
+    public static bool IsLastingBanned(string? code) =>
+        code is { Length: > 0 }
+        && (LastingBanCodes.Contains(code)
+            || code.EndsWith("-unimplemented", StringComparison.Ordinal));
+
+    /// <summary>
+    ///     The placement, naming, analyzer, sync, and parity finding codes no lasting waiver
     ///     holds: a perpetual waiver never sets these aside, so a project closes
     ///     the finding or carries a dated gap waiver instead.
     /// </summary>
@@ -53,6 +74,21 @@ public static class Suppression
         "use-case-verb-unknown",
         "permission-verb-unknown",
         "analyzer-lowering-unrecorded",
+        "sync-suppressed",
+        "sync-suppression-wide",
+        "sync-drift",
+        "refusal-catalog-drift",
+        "use-case-endpoint-missing",
+        "reader-missing",
+        "reader-registration-missing",
+        "sync-target-unproduced",
+        "semantic-read-degraded",
+        "hooks-not-activated",
+        "storage-access-foreign",
+        "cross-module-reader-duplicate",
+        "custom-handler-unreasoned",
+        "external-client-undeclared",
+        "endpoint-contract-drift",
     };
 
     /// <summary>
@@ -104,14 +140,16 @@ public static class Suppression
                 continue;
             }
 
-            // A waiver naming a use case also covers findings about the scenarios and results it holds.
+            // A waiver naming a use case also covers findings about the scenarios and results it holds,
+            // except on lasting-banned families where unbounded home expansion is disallowed.
             var subjects = new List<string>();
 
             if (finding.Subject is not null)
             {
                 subjects.Add(finding.Subject);
 
-                if ((finding.Subject.StartsWith("scenario/", StringComparison.Ordinal) || finding.Subject.StartsWith("result/", StringComparison.Ordinal))
+                if (!IsLastingBanned(finding.Code)
+                    && (finding.Subject.StartsWith("scenario/", StringComparison.Ordinal) || finding.Subject.StartsWith("result/", StringComparison.Ordinal))
                     && Identifiers.TrySplit(finding.Subject, out _, out var home, out _)
                     && home is not null
                     && useCaseOfHome(home) is string holder)
@@ -219,14 +257,25 @@ public static class Suppression
         /// <returns>True when the waiver holds findings today.</returns>
         public bool IsLive(DateTime today)
         {
+            if (Code is null)
+            {
+                return false;
+            }
+
             var expires = default(DateTime);
             var hasExpiry = ExpiresOn is not null && IsoDate(ExpiresOn, out expires);
+            var isBannedFamily = IsLastingBanned(Code);
 
             switch (Kind?.Trim())
             {
                 case "gap":
                 {
                     if (!hasExpiry || today > expires)
+                    {
+                        return false;
+                    }
+
+                    if (isBannedFamily && (Subjects.Count + Paths.Count) > MaximumBannedFamilyTargets)
                     {
                         return false;
                     }
@@ -238,21 +287,38 @@ public static class Suppression
                         return false;
                     }
 
+                    var maxSpan = isBannedFamily ? MaximumBannedFamilyGapDays : MaximumGapDays;
                     var span = (expires.Date - anchor.Date).Days;
 
-                    return span >= 0 && span <= MaximumGapDays;
+                    return span >= 0 && span <= maxSpan;
                 }
 
                 case "lasting":
-                    return ExpiresOn is null && Code is not null && !LastingBanCodes.Contains(Code);
+                    return ExpiresOn is null && !isBannedFamily;
 
                 default:
                     if (ExpiresOn is null)
                     {
-                        return Code is not null && !LastingBanCodes.Contains(Code);
+                        return !isBannedFamily;
                     }
 
-                    return hasExpiry && today <= expires;
+                    if (!hasExpiry || today > expires)
+                    {
+                        return false;
+                    }
+
+                    if (isBannedFamily)
+                    {
+                        if ((Subjects.Count + Paths.Count) > MaximumBannedFamilyTargets)
+                        {
+                            return false;
+                        }
+
+                        var span = (expires.Date - today.Date).Days;
+                        return span >= 0 && span <= MaximumBannedFamilyGapDays;
+                    }
+
+                    return true;
             }
         }
     }

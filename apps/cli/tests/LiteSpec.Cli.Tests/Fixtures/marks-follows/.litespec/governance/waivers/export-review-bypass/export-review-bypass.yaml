@@ -2,6 +2,7 @@ type: waiver
 id: waiver/export-review-bypass
 title: Export review bypass
 kind: gap
+created: 2026-12-22
 waives:
 - litespec/core/backend-persistence#commit-each-command-pipeline-once
 appliesTo:

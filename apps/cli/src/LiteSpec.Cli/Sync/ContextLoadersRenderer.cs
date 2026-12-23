@@ -54,12 +54,14 @@ static class ContextLoadersRenderer
     /// <param name="AggregateId">The read aggregate identifier, such as <c>aggregate/lending.copy</c>.</param>
     /// <param name="RootName">The aggregate root type name, such as <c>Copy</c>.</param>
     /// <param name="PropertyName">The context property carrying the loaded aggregate, such as <c>Copy</c>.</param>
-    /// <param name="DomainNamespace">The namespace declaring the aggregate root and its repository interface.</param>
+    /// <param name="DomainNamespace">The namespace declaring the aggregate root and its repository interface, or the owner Contracts namespace declaring the snapshot type and its reader for a snapshot read.</param>
     /// <param name="InputPropertyName">The message property carrying the aggregate identity, such as <c>CopyId</c>.</param>
     /// <param name="Required">Whether the identifying input is required.</param>
     /// <param name="MethodName">The repository loader method the declared <c>I{Root}Repository</c> interface resolves, such as <c>GetByIdAsync</c> or <c>FindByIdAsync</c>.</param>
     /// <param name="Arguments">The loader call arguments in declaration order: each <c>message.{Property}</c> for a bound composite input, <c>{identity}</c> for the identifying input, or <c>cancellationToken</c>; null renders the plain <c>GetByIdAsync(id, cancellationToken)</c> call.</param>
     /// <param name="NullableReturn">Whether the loader returns a nullable aggregate that a required read must guard against absence.</param>
+    /// <param name="Purpose">The structured read purpose the record declares (<c>snapshot</c>, <c>guard</c> or <c>lookup</c>), or null for a plain string read.</param>
+    /// <param name="ReaderType">The owner-side snapshot reader type, such as <c>IOrderSummaryReader</c>, for a snapshot read; null for a repository read.</param>
     public sealed record ContextReadSpec(
         string AggregateId,
         string RootName,
@@ -69,7 +71,9 @@ static class ContextLoadersRenderer
         bool Required,
         string MethodName = "GetByIdAsync",
         IReadOnlyList<string>? Arguments = null,
-        bool NullableReturn = false);
+        bool NullableReturn = false,
+        string? Purpose = null,
+        string? ReaderType = null);
 
     /// <summary>One <c>GetByIdAsync</c> or <c>FindByIdAsync</c> signature a repository interface declares.</summary>
     /// <param name="Name">The loader method name.</param>
@@ -334,8 +338,8 @@ static class ContextLoadersRenderer
 
         foreach (var read in spec.Reads)
         {
-            classLines.Add($"    /// <summary>The {read.RootName} store the loader reads the context aggregate from.</summary>");
-            classLines.Add($"    private readonly I{read.RootName}Repository {FieldOf(read)};");
+            classLines.Add($"    /// <summary>The {read.RootName} {StoreNounOf(read)} the loader reads the context aggregate from.</summary>");
+            classLines.Add($"    private readonly {StoreTypeOf(read)} {FieldOf(read)};");
             classLines.Add("");
         }
 
@@ -345,10 +349,10 @@ static class ContextLoadersRenderer
 
             foreach (var read in spec.Reads)
             {
-                classLines.Add($"    /// <param name=\"{ParameterOf(read)}\">The {read.RootName} store the loader reads the context aggregate from.</param>");
+                classLines.Add($"    /// <param name=\"{ParameterOf(read)}\">The {read.RootName} {StoreNounOf(read)} the loader reads the context aggregate from.</param>");
             }
 
-            var parameters = string.Join(", ", spec.Reads.Select(read => $"I{read.RootName}Repository {ParameterOf(read)}"));
+            var parameters = string.Join(", ", spec.Reads.Select(read => $"{StoreTypeOf(read)} {ParameterOf(read)}"));
             classLines.Add($"    public {spec.LoaderTypeName}({parameters})");
             classLines.Add("    {");
 
@@ -447,17 +451,27 @@ static class ContextLoadersRenderer
     /// <returns>The camelCase variable name, escaped when it is a reserved keyword.</returns>
     private static string VariableOf(ContextReadSpec read) => SyncNaming.EscapeIdentifier(SyncNaming.Camel(read.PropertyName));
 
+    /// <summary>The loader store type of one read: its snapshot reader type, else its repository interface.</summary>
+    /// <param name="read">The resolved read specification.</param>
+    /// <returns>The injected store type name.</returns>
+    private static string StoreTypeOf(ContextReadSpec read) => read.ReaderType ?? $"I{read.RootName}Repository";
+
+    /// <summary>The loader store noun of one read for documentation: reader for a snapshot read, store otherwise.</summary>
+    /// <param name="read">The resolved read specification.</param>
+    /// <returns>The documentation noun.</returns>
+    private static string StoreNounOf(ContextReadSpec read) => read.ReaderType is not null ? "reader" : "store";
+
     /// <summary>The loader repository field of one read.</summary>
     /// <param name="read">The resolved read specification.</param>
     /// <returns>The private field name.</returns>
-    private static string FieldOf(ContextReadSpec read) => "_" + VariableOf(read).TrimStart('@') + "Repository";
+    private static string FieldOf(ContextReadSpec read) => "_" + VariableOf(read).TrimStart('@') + (read.ReaderType is not null ? "Reader" : "Repository");
 
     /// <summary>The loader constructor parameter of one read.</summary>
     /// <param name="read">The resolved read specification.</param>
     /// <returns>The constructor parameter name.</returns>
-    private static string ParameterOf(ContextReadSpec read) => VariableOf(read).TrimStart('@') + "Repository";
+    private static string ParameterOf(ContextReadSpec read) => VariableOf(read).TrimStart('@') + (read.ReaderType is not null ? "Reader" : "Repository");
 
-    /// <summary>Reads the aggregates one use case reads beyond the aggregates it writes, resolving each to its repository namespace and identifying input. A query read with no identifying input or bindable loader resolves nothing and records no error, because a query that lists or scans an aggregate declares no single-aggregate identity. A read of an aggregate owned by another module resolves nothing and records no error.</summary>
+    /// <summary>Reads the aggregates one use case reads beyond the aggregates it writes, resolving each to its repository namespace and identifying input. Plain string reads and structured reads with a <c>guard</c> or <c>lookup</c> purpose load through the owner repository exactly as before. A structured read with purpose <c>snapshot</c> loads through the owner-side <c>I{Pascal}Reader</c> in the owner Contracts namespace, including across modules, and exposes the snapshot on the context. A query read with no identifying input or bindable loader resolves nothing and records no error, because a query that lists or scans an aggregate declares no single-aggregate identity. A non-snapshot read of an aggregate owned by another module resolves nothing and records no error.</summary>
     /// <param name="model">The built project model, resolving each read aggregate's module folder.</param>
     /// <param name="target">The validated <c>context-loaders</c> sync target.</param>
     /// <param name="record">The use case record.</param>
@@ -483,27 +497,49 @@ static class ContextLoadersRenderer
         var reads = new List<ContextReadSpec>();
         var takenProperties = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var readId in record.Ids(RecordFields.Reads))
+        foreach (var (readId, purpose) in ReadEntriesOf(record))
         {
             var baseId = SyncNaming.StripFragment(readId);
+            var isSnapshot = string.Equals(purpose, "snapshot", StringComparison.Ordinal);
 
-            if (writes.Contains(baseId)
-                || !SyncNaming.TrySplitAggregateIdentifies(baseId, out var readModule, out var aggregateName)
-                || aggregateName.Length == 0)
+            if (writes.Contains(baseId))
             {
                 continue;
             }
 
-            // A read of an aggregate owned by another module loads through that
-            // module's contracts and ports, never through its Domain types or
-            // repository, so the generated context skips it with no error.
-            if (readModule is not null
+            string? readModule;
+            string sourceName;
+
+            if (SyncNaming.TrySplitAggregateIdentifies(baseId, out readModule, out var aggregateName) && aggregateName.Length > 0)
+            {
+                sourceName = aggregateName;
+            }
+            else if (isSnapshot
+                && Identifiers.TrySplit(baseId, out var sourcePrefix, out var sourceModule, out var readModelName)
+                && string.Equals(sourcePrefix, "read-model", StringComparison.Ordinal)
+                && readModelName.Length > 0)
+            {
+                readModule = sourceModule;
+                sourceName = readModelName;
+            }
+            else
+            {
+                continue;
+            }
+
+            // A non-snapshot read of an aggregate owned by another module loads through
+            // that module's contracts and ports, never through its Domain types or
+            // repository, so the generated context skips it with no error. A snapshot
+            // read crosses modules through the owner-side reader instead.
+            if (!isSnapshot
+                && readModule is not null
                 && !string.Equals(readModule, module, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var identifyingInput = IdentifyingInputOf(record, baseId);
+            var identifyingInput = IdentifyingInputOf(record, baseId)
+                ?? (isSnapshot ? IdentifyingInputForSnapshotOf(record, sourceName) : null);
 
             if (identifyingInput is null)
             {
@@ -518,14 +554,33 @@ static class ContextLoadersRenderer
                 continue;
             }
 
-            var rootName = Naming.Pascal(aggregateName);
+            var rootName = Naming.Pascal(sourceName);
             var homeModule = readModule ?? module;
             var moduleNamespace = TrimLayerSuffix(SyncNaming.ResolveModule(target.Namespace, homeModule));
-            var domainNamespace = $"{moduleNamespace}.Domain.{SyncNaming.PluralPascal(aggregateName)}";
+
+            if (isSnapshot)
+            {
+                var contractsNamespace = $"{moduleNamespace}.Contracts.{SyncNaming.PluralPascal(sourceName)}";
+                reads.Add(new ContextReadSpec(
+                    baseId,
+                    rootName,
+                    SyncNaming.UniqueName(rootName, takenProperties),
+                    contractsNamespace,
+                    ScaffoldNaming.PropertyName(identifyingInput.Value.Name),
+                    identifyingInput.Value.Required,
+                    "FindByIdAsync",
+                    null,
+                    true,
+                    "snapshot",
+                    $"I{rootName}Reader"));
+                continue;
+            }
+
+            var domainNamespace = $"{moduleNamespace}.Domain.{SyncNaming.PluralPascal(sourceName)}";
             var domainFolder = Path.Combine(
                 SyncPlan.ResolveDotnetFolder(model.Config.Root, target, homeModule),
                 "Domain",
-                SyncNaming.PluralPascal(aggregateName));
+                SyncNaming.PluralPascal(sourceName));
             var (methodName, arguments, nullableReturn, loaderResolved) = ResolveLoaderCall(
                 domainFolder, rootName, record, identifyingInput.Value.Name, baseId, isQuery, errors);
 
@@ -544,10 +599,92 @@ static class ContextLoadersRenderer
                 identifyingInput.Value.Required,
                 methodName,
                 arguments,
-                nullableReturn));
+                nullableReturn,
+                purpose));
         }
 
         return reads;
+    }
+
+    /// <summary>The read entries of one use case record in declaration order: each entry identifier with its structured purpose, or null purpose for a plain string entry.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The read entries as written.</returns>
+    private static List<(string Id, string? Purpose)> ReadEntriesOf(Record record)
+    {
+        var entries = new List<(string Id, string? Purpose)>();
+
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Reads, out var reads))
+        {
+            return entries;
+        }
+
+        if (reads.ValueKind == JsonValueKind.String && reads.GetString() is { Length: > 0 } single)
+        {
+            entries.Add((single, null));
+            return entries;
+        }
+
+        if (reads.ValueKind != JsonValueKind.Array)
+        {
+            return entries;
+        }
+
+        foreach (var entry in reads.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 } id)
+            {
+                entries.Add((id, null));
+            }
+            else if (entry.ValueKind == JsonValueKind.Object
+                && SyncPlan.EntryText(entry, RecordFields.Source) is { Length: > 0 } source)
+            {
+                var purpose = SyncPlan.EntryText(entry, RecordFields.Purpose);
+
+                entries.Add((source, purpose.Length > 0 ? purpose : null));
+            }
+        }
+
+        return entries;
+    }
+
+    /// <summary>The identifying input of one snapshot read: the input identifying the read-model key aggregate, or the input named for the snapshot identity when no input identifies the read-model itself.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <param name="sourceName">The snapshot source name in kebab-case.</param>
+    /// <returns>The identifying input name and required flag, or null when none binds.</returns>
+    private static (string Name, bool Required)? IdentifyingInputForSnapshotOf(Record record, string sourceName)
+    {
+        var identityProperty = Naming.Pascal(sourceName) + "Id";
+
+        foreach (var node in record.Objects(RecordFields.Inputs))
+        {
+            var name = TextOf(node, RecordFields.Name);
+
+            if (!SyncPlan.IsTopLevelFieldName(name)
+                || string.Equals(TextOf(node, RecordFields.Origin), "derived", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var identifies = TextOf(node, RecordFields.Identifies);
+            var namesSource = identifies is { Length: > 0 }
+                && Identifiers.TrySplit(SyncNaming.StripFragment(identifies), out var identifiesPrefix, out _, out var identifiesName)
+                && (string.Equals(identifiesPrefix, "read-model", StringComparison.Ordinal)
+                    || string.Equals(identifiesPrefix, "aggregate", StringComparison.Ordinal))
+                && string.Equals(identifiesName, sourceName, StringComparison.Ordinal);
+            var namesIdentity = string.Equals(ScaffoldNaming.PropertyName(name!), identityProperty, StringComparison.Ordinal);
+
+            if (namesSource || namesIdentity)
+            {
+                var required = node.ValueKind == JsonValueKind.Object
+                    && node.TryGetProperty(RecordFields.Required, out var flag)
+                    && flag.ValueKind == JsonValueKind.True;
+
+                return (name!, required);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Resolves the repository loader call one read loads through: the <c>GetByIdAsync</c> or <c>FindByIdAsync</c> signature the declared <c>I{Root}Repository</c> interface in the aggregate Domain folder resolves against the use case inputs, preferring <c>GetByIdAsync</c> and then the plainest signature, or the plain <c>GetByIdAsync(id, cancellationToken)</c> convention when no interface stands on disk. A declared interface with no bindable loader resolves nothing, recording a sync error for a command and no error for a query.</summary>

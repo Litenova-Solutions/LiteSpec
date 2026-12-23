@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
-/// <summary>LS2066: every stored aggregate configuration enables optimistic concurrency through Marten UseOptimisticConcurrency(true) or EF Core IsConcurrencyToken or IsRowVersion.</summary>
+/// <summary>LS2066: every stored aggregate configuration enables optimistic concurrency through Marten UseOptimisticConcurrency(true), EF Core IsConcurrencyToken or IsRowVersion on an explicit token property, or the hybrid aggregate mapping helper.</summary>
 /// <follows>litespec/core/backend-persistence#version-every-stored-aggregate</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
@@ -198,7 +198,7 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
         return type.Name;
     }
 
-    /// <summary>Returns true when any declaration of the type calls UseOptimisticConcurrency with true or no argument, IsConcurrencyToken, or IsRowVersion; otherwise false.</summary>
+    /// <summary>Returns true when any declaration of the type calls UseOptimisticConcurrency with true or no argument, IsConcurrencyToken, IsRowVersion, or MapHybridAggregate; otherwise false.</summary>
     /// <param name="type">The configuration type under inspection.</param>
     /// <param name="compilation">The compilation whose semantic models resolve the configuration bodies.</param>
     /// <param name="cancellationToken">The cancellation token the analysis honors.</param>
@@ -235,16 +235,22 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
     /// <summary>Returns true when the invocation enables optimistic concurrency; otherwise false.</summary>
     /// <param name="invocation">The invocation under inspection.</param>
     /// <param name="model">The semantic model of the invocation tree, or null when none reads there.</param>
-    /// <returns>True for UseOptimisticConcurrency with no argument or the literal true, IsConcurrencyToken and IsRowVersion, each on a resolved Marten or EF Core type; an unresolved call counts by name alone.</returns>
+    /// <returns>True for UseOptimisticConcurrency with no argument or the literal true, IsConcurrencyToken and IsRowVersion on a resolved Marten or EF Core type, and MapHybridAggregate on the hybrid aggregate mapping helper, which lives in the product Platform namespace; an unresolved call counts by name alone.</returns>
     private static bool IsConcurrencyCall(InvocationExpressionSyntax invocation, SemanticModel? model)
     {
-        if (model?.GetSymbolInfo(invocation).Symbol is IMethodSymbol resolved
-            && !IsMartenOrEfCoreType(resolved.ContainingType))
+        var resolved = model?.GetSymbolInfo(invocation).Symbol as IMethodSymbol;
+        var name = MemberNameOf(invocation);
+        if (name.Equals("MapHybridAggregate", StringComparison.Ordinal))
+        {
+            return resolved is null
+                || IsHybridMappingType(resolved.ContainingType)
+                || IsMartenOrEfCoreType(resolved.ContainingType);
+        }
+
+        if (resolved is not null && !IsMartenOrEfCoreType(resolved.ContainingType))
         {
             return false;
         }
-
-        var name = MemberNameOf(invocation);
         if (name.Equals("IsConcurrencyToken", StringComparison.Ordinal)
             || name.Equals("IsRowVersion", StringComparison.Ordinal))
         {
@@ -264,6 +270,12 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
         var first = invocation.ArgumentList.Arguments[0].Expression;
         return first.IsKind(SyntaxKind.TrueLiteralExpression);
     }
+
+    /// <summary>Returns true when the type is the hybrid aggregate mapping helper type; otherwise false.</summary>
+    /// <param name="type">The containing type under inspection, or null when the call has none.</param>
+    /// <returns>True when the type name names a hybrid aggregate mapping helper.</returns>
+    private static bool IsHybridMappingType(ITypeSymbol? type) =>
+        type is not null && type.Name.IndexOf("HybridAggregate", StringComparison.Ordinal) >= 0;
 
     /// <summary>Returns true when the type belongs to Marten or to Entity Framework Core; otherwise false.</summary>
     /// <param name="type">The containing type under inspection, or null when the call has none.</param>

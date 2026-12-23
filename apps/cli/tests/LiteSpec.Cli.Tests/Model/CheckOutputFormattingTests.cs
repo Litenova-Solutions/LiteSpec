@@ -288,7 +288,7 @@ public sealed class CheckOutputFormattingTests
     [Fact]
     public void BaselineDemotesCapturedFindingsAndFailsOnNewOnes()
     {
-        using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
+        using var fixture = ModelFixture.Prepare("large", "role-unused");
         var first = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal(1, first.Status);

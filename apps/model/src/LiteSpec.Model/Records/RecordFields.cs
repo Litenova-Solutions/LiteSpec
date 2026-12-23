@@ -1261,6 +1261,39 @@ public static class RecordFields
     /// <summary>Gets the name of the `compensatedBy` field: the compensating command that undoes a process step.</summary>
     public const string CompensatedBy = "compensatedBy";
 
+    /// <summary>Gets the name of the `customHandler` field: whether a hand-written handler owns the use case.</summary>
+    public const string CustomHandler = "customHandler";
+
+    /// <summary>Gets the name of the `customHandlerReason` field: closed justification for a custom handler.</summary>
+    public const string CustomHandlerReason = "customHandlerReason";
+
+    /// <summary>Gets the name of the `creates` field: aggregate creation flag or identifier on a command.</summary>
+    public const string Creates = "creates";
+
+    /// <summary>Gets the name of the `actArguments` field: closed transform mappings onto domain act parameters.</summary>
+    public const string ActArguments = "actArguments";
+
+    /// <summary>Gets the name of the `storeWhen` field: closed condition controlling aggregate staging.</summary>
+    public const string StoreWhen = "storeWhen";
+
+    /// <summary>Gets the name of the `fromOutcome` field: input bindings sourced from prior process step outcomes.</summary>
+    public const string FromOutcome = "fromOutcome";
+
+    /// <summary>Gets the name of the `defaults` field: literal scalar defaults supplied by a recurring job.</summary>
+    public const string Defaults = "defaults";
+
+    /// <summary>Gets the name of the `readerPaging` field: default and max row limits on generated cross-module readers.</summary>
+    public const string ReaderPaging = "readerPaging";
+
+    /// <summary>Gets the name of the `auth` field: external HTTP client authentication settings.</summary>
+    public const string Auth = "auth";
+
+    /// <summary>Gets the name of the `envelope` field: response JSON wrapper property name on an external operation.</summary>
+    public const string Envelope = "envelope";
+
+    /// <summary>Gets the name of the `onStatus` field: HTTP status code mapping on an external operation.</summary>
+    public const string OnStatus = "onStatus";
+
     /// <summary>Gets the name of the `correlationIncludesTenant` field: whether a process correlation key includes the tenant identity.</summary>
     public const string CorrelationIncludesTenant = "correlationIncludesTenant";
 

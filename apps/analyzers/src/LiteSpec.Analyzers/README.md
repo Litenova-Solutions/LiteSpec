@@ -165,6 +165,14 @@ A file the rules cannot place stays quiet.
 | LS2087 | Application | More than one IAuditDefinition implementation targets the same message type | [Rule](https://litespec.dev/7.0.0/packs/dotnet/architecture/#follow-layer-direction-in-every-file) |
 | LS2088 | Domain | Repository collection query method omits an explicit tenant or parent scope parameter | [Rule](https://litespec.dev/7.0.0/core/tenancy/#scope-tenant-owned-records) |
 | LS2089 | Contracts | Contracts integration event exposes a Domain type or personal data field name | [Rule](https://litespec.dev/7.0.0/packs/dotnet/architecture/#reach-another-module-only-through-contracts) |
+| LS2090 | Every layer | Raw storage literal or SQL outside sanctioned Persistence slots | [Rule](https://litespec.dev/7.0.0/packs/dotnet/persistence/#stage-aggregate-writes-through-repositories) |
+| LS2091 | Ports | Consumer-side reader port duplicating an owner-side contract reader | [Rule](https://litespec.dev/7.0.0/packs/dotnet/architecture/#reach-another-module-only-through-contracts) |
+| LS2092 | Application | Hand-written handler lacking a closed customHandlerReason or matching a generatable template | [Rule](https://litespec.dev/7.0.0/core/backend-application/#keep-command-handlers-to-load-call-and-stage) |
+| LS2093 | Module | Hand-written BackgroundService or IHostedService loop in a module project | [Rule](https://litespec.dev/7.0.0/core/backend-application/#issue-per-record-work-from-a-job) |
+| LS2094 | Every layer | Undeclared HttpClient usage or duplicate named AddHttpClient registration | [Rule](https://litespec.dev/7.0.0/core/backend-application/#build-collaborators-through-the-container) |
+| LS2095 | Domain | Serialization or persistence attribute in Domain code | [Rule](https://litespec.dev/7.0.0/packs/dotnet/domain/#keep-domain-free-of-outer-layer-concerns) |
+| LS2096 | Application, Infrastructure | EF Core read query in query handler or reader omits AsNoTracking | [Rule](https://litespec.dev/7.0.0/core/backend-application/#project-queries-directly) |
+| LS2097 | Module | False-pattern discipline violation (*Mappings, non-saga *Orchestrator, no-op Add*, banned extension target, non-interface *Guard) | [Rule](https://litespec.dev/7.0.0/core/backend-application/#bound-handlers-to-thin-orchestration-budgets) |
 | LS4011 | Test | Acceptance test outside Support/ calls raw HTTP without a justifying comment directly above it | [Rule](https://litespec.dev/7.0.0/quality/testing/#prove-each-scenario-through-the-public-boundary) |
 | LS4010 | Test | A test method missing an `Arrange`, `Act`, or `Assert` comment, or placing them out of order | [Mark Arrange, Act, and Assert in Every Test](https://litespec.dev/7.0.0/packs/dotnet/testing/#mark-arrange-act-assert-in-every-test) |
 | LS5003 | Every layer | A code element with more or fewer marks than its kind takes | [Point code and tests up to records](https://litespec.dev/7.0.0/core/system/#point-code-and-tests-up-to-records) |
@@ -177,6 +185,9 @@ A file the rules cannot place stays quiet.
 | LS5015 | Every layer | A source file inside a claimed root (`src`, `Hosts`, or a module root) that resolves to no architecture layer, or a declared `LiteSpecLayer` that names no known layer | [Check resolved semantics and fail loudly on unknown shapes](https://litespec.dev/7.0.0/core/designing/#check-resolved-semantics-and-fail-loudly-on-unknown-shapes) |
 | LS5016 | Every layer | A code element carrying a mark facet the record does not declare | [Point code and tests up to records](https://litespec.dev/7.0.0/core/system/#point-code-and-tests-up-to-records) |
 | LS5017 | Application | A top-level Application-classified type without a recognized role suffix outside exempt folders (`Contexts` is not exempt) | [Check resolved semantics and fail loudly on unknown shapes](https://litespec.dev/7.0.0/core/designing/#check-resolved-semantics-and-fail-loudly-on-unknown-shapes) |
+| LS5018 | Every layer | Code disagrees with synced litespec-model.json bridge | [Point code and tests up to records](https://litespec.dev/7.0.0/core/system/#point-code-and-tests-up-to-records) |
+| LS5019 | Every layer | Effective dotnet_diagnostic.LS*.severity lowered below error without a live exact-path waiver | [Point code and tests up to records](https://litespec.dev/7.0.0/core/system/#point-code-and-tests-up-to-records) |
+| LS5020 | Every layer | Synced litespec-model.json bridge is missing, outdated, or stale relative to .litespec records | [Point code and tests up to records](https://litespec.dev/7.0.0/core/system/#point-code-and-tests-up-to-records) |
 
 ### Change a Rule's Severity
 

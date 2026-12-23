@@ -15,7 +15,7 @@ public sealed class UnfilteredFullTableLoadAnalyzerTests
 
         namespace Claimwick.Spending.Infrastructure.Persistence
         {
-            public sealed class Table<T>
+            public class Table<T>
                 where T : class
             {
                 public Table<T> Where(Func<T, bool> predicate) => this;
@@ -24,9 +24,22 @@ public sealed class UnfilteredFullTableLoadAnalyzerTests
 
                 public Table<T> Skip(int count) => this;
 
+                public Table<T> AsNoTracking() => this;
+
+                public Table<T> OrderBy(Func<T, object> keySelector) => this;
+
                 public Task<List<T>> LoadListAsync(CancellationToken cancellationToken = default) => null!;
 
                 public Task<List<T>> LoadListForWriteAsync(CancellationToken cancellationToken = default) => null!;
+
+                public Task<List<T>> ToListAsync(CancellationToken cancellationToken = default) => null!;
+
+                public List<T> ToList() => null!;
+            }
+
+            public sealed class DbSet<T> : Table<T>
+                where T : class
+            {
             }
 
             public abstract class SpendingReadContext
@@ -268,6 +281,183 @@ public sealed class UnfilteredFullTableLoadAnalyzerTests
                         internal Task<List<Expense>> Handle(SpendingReadContext context)
                         {
                             return context.Set<Expense>().LoadListAsync();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2053 reports ToListAsync directly on Set without a Where filter.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2053 reports ToListAsync directly on Set without a Where filter")]
+    public Task ReportsToListDirectlyOnSet() =>
+        Verify.AnalyzerAsync<UnfilteredFullTableLoadAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Application/Expenses/ListExpenses/ListExpensesQueryHandler.cs", """
+                    using System.Collections.Generic;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Application.Expenses.ListExpenses;
+
+                    internal sealed class ListExpensesQueryHandler
+                    {
+                        internal Task<List<Expense>> Handle(SpendingReadContext context)
+                        {
+                            return context.Set<Expense>().{|LS2053:ToListAsync|}();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2053 reports ToListAsync through AsNoTracking and OrderBy without a Where filter.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2053 reports ToListAsync through AsNoTracking and OrderBy without a Where filter")]
+    public Task ReportsToListThroughAsNoTrackingAndOrderBy() =>
+        Verify.AnalyzerAsync<UnfilteredFullTableLoadAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Application/Expenses/ListExpenses/ListExpensesQueryHandler.cs", """
+                    using System.Collections.Generic;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Application.Expenses.ListExpenses;
+
+                    internal sealed class ListExpensesQueryHandler
+                    {
+                        internal Task<List<Expense>> Handle(SpendingReadContext context)
+                        {
+                            return context.Set<Expense>().AsNoTracking().OrderBy(expense => expense).{|LS2053:ToListAsync|}();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2053 reports ToList on a DbSet property without a Where filter.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2053 reports ToList on a DbSet property without a Where filter")]
+    public Task ReportsToListOnADbSetProperty() =>
+        Verify.AnalyzerAsync<UnfilteredFullTableLoadAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Application/Expenses/ListExpenses/ListExpensesQueryHandler.cs", """
+                    using System.Collections.Generic;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Application.Expenses.ListExpenses;
+
+                    internal sealed class ExpenseDbContext
+                    {
+                        public DbSet<Expense> Expenses { get; } = new();
+                    }
+
+                    internal sealed class ListExpensesQueryHandler
+                    {
+                        internal List<Expense> Handle(ExpenseDbContext context)
+                        {
+                            return context.Expenses.{|LS2053:ToList|}();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2053 accepts ToListAsync with a Where filter.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2053 accepts ToListAsync with a Where filter")]
+    public Task AcceptsToListWithAWhereFilter() =>
+        Verify.AnalyzerAsync<UnfilteredFullTableLoadAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Application/Expenses/ListExpenses/ListExpensesQueryHandler.cs", """
+                    using System.Collections.Generic;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Application.Expenses.ListExpenses;
+
+                    internal sealed class ListExpensesQueryHandler
+                    {
+                        internal Task<List<Expense>> Handle(SpendingReadContext context)
+                        {
+                            return context.Query<Expense>().Where(expense => expense != null).ToListAsync();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2053 accepts ToListAsync bounded with Take and no Where filter.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2053 accepts ToListAsync bounded with Take and no Where filter")]
+    public Task AcceptsToListBoundedWithTake() =>
+        Verify.AnalyzerAsync<UnfilteredFullTableLoadAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Application/Expenses/ListExpenses/ListExpensesQueryHandler.cs", """
+                    using System.Collections.Generic;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Application.Expenses.ListExpenses;
+
+                    internal sealed class ListExpensesQueryHandler
+                    {
+                        internal Task<List<Expense>> Handle(SpendingReadContext context)
+                        {
+                            return context.Set<Expense>().AsNoTracking().OrderBy(expense => expense).Take(10).ToListAsync();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2053 accepts ToListAsync on a DbSet property with a Where filter.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2053 accepts ToListAsync on a DbSet property with a Where filter")]
+    public Task AcceptsToListOnADbSetWithAWhereFilter() =>
+        Verify.AnalyzerAsync<UnfilteredFullTableLoadAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Application/Expenses/ListExpenses/ListExpensesQueryHandler.cs", """
+                    using System.Collections.Generic;
+                    using System.Threading.Tasks;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Infrastructure.Persistence;
+
+                    namespace Claimwick.Spending.Application.Expenses.ListExpenses;
+
+                    internal sealed class ExpenseDbContext
+                    {
+                        public DbSet<Expense> Expenses { get; } = new();
+                    }
+
+                    internal sealed class ListExpensesQueryHandler
+                    {
+                        internal Task<List<Expense>> Handle(ExpenseDbContext context)
+                        {
+                            return context.Expenses.Where(expense => expense != null).ToListAsync();
                         }
                     }
                     """),

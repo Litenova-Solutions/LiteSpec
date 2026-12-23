@@ -146,25 +146,18 @@ public sealed class EfCorePlatformKitTemplateTests
         Assert.DoesNotContain("if (!_isOpen)", afterAwait, StringComparison.Ordinal);
     }
 
-    /// <summary>The starter wires the model bridge file as an additional file when the file exists, with the same path in Include and in the existence condition.</summary>
+    /// <summary>The starter wires the model bridge file unconditionally as an additional file so Lock 1 catches a missing bridge.</summary>
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
-    [Fact(DisplayName = "the starter wires the model bridge file as an additional file with a matching existence condition")]
+    [Fact(DisplayName = "the starter wires the model bridge file unconditionally as an additional file")]
     public void ModelBridgeFileIsAnAdditionalFile()
     {
         var text = TemplateText("apps", "api", "Directory.Build.props");
 
         Assert.Contains(
-            "<AdditionalFiles Include=\"$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json\" Condition=\"Exists('$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json')\" />",
+            "<AdditionalFiles Include=\"$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json\" />",
             text,
             StringComparison.Ordinal);
-        Assert.Contains(
-            "Include=\"$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json\"",
-            text,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            "Condition=\"Exists('$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json')\"",
-            text,
-            StringComparison.Ordinal);
+        Assert.DoesNotContain("Condition=\"Exists(", text, StringComparison.Ordinal);
     }
 
     /// <summary>The starter gitignores the model cache and states the handover-ready enterprise generated code rule.</summary>

@@ -53,6 +53,7 @@ public sealed record SyncTarget(
         "mcp-tools",
         "read-model-projectors",
         "cross-module-readers",
+        "scope-owners-and-erasers",
         "outbox-wiring",
         "reaction-dispatch",
         "process-dispatch",

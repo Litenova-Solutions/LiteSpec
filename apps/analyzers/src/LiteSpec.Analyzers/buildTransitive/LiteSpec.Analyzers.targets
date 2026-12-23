@@ -1,0 +1,20 @@
+<Project>
+    <!--
+        Lock 1 compile-time enforcement: the synced model bridge must exist, and no MSBuild
+        property may lower a LiteSpec rule below error severity.
+    -->
+    <ItemGroup>
+        <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)LiteSpec.Analyzers.globalconfig" />
+    </ItemGroup>
+
+    <Target Name="LiteSpecCheckBridgeFreshness" BeforeTargets="CoreCompile" Condition="'$(LiteSpecProjectFile)' != ''">
+        <Error Code="LS5020" Text="Synced model bridge '.litespec/generated/litespec-model.json' is missing. Run 'dotnet litespec sync' before building." Condition="!Exists('$(LiteSpecProjectDirectory)/generated/litespec-model.json')" />
+    </Target>
+
+    <Target Name="LiteSpecCheckSeverityOverrides" BeforeTargets="CoreCompile" Condition="'$(LiteSpecProjectFile)' != ''">
+        <PropertyGroup>
+            <_LiteSpecSeverityProperties>$(NoWarn);$(WarningsNotAsErrors)</_LiteSpecSeverityProperties>
+        </PropertyGroup>
+        <Error Code="LS5019" Text="MSBuild property NoWarn/WarningsNotAsErrors suppresses LiteSpec analyzer rule(s). Lowering LS* severities via MSBuild properties is forbidden in LiteSpec v7." Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_LiteSpecSeverityProperties)', 'LS[0-9]{4}'))" />
+    </Target>
+</Project>

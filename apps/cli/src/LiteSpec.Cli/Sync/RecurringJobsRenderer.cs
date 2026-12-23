@@ -17,10 +17,14 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>internal static class {Job}RecurringRegistration</c> for scheduled and
 ///     <c>recurring-command</c> jobs, one <c>internal sealed class {Job}BatchSource</c>
 ///     implementing LiteBus 8.3's <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c> when
-///     the job declares <c>perTenant: true</c> or <c>scope: tenant</c>, and one
+///     the job declares <c>perTenant: true</c> or <c>scope: tenant</c>, one
 ///     <c>internal static class {Job}Schedule</c> of schedule constants plus a DI
-///     registration hook for <c>fan-out-worker</c> jobs, whose hand-written
-///     <c>BackgroundService</c> worker owns the fan-out work.
+///     registration hook for <c>fan-out-worker</c> jobs, and one
+///     <c>internal sealed class {Job}FanOutWorker</c> when the job declares a structured
+///     <c>selection</c> and/or literal <c>defaults</c>: the worker selects due identities
+///     through the read context or a custom selection reader, builds the <c>runs</c>
+///     command from each selected identity and the declared defaults, and dispatches it
+///     through <c>ICommandMediator</c> under the system identity.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class RecurringJobsRenderer
@@ -42,6 +46,8 @@ static class RecurringJobsRenderer
     /// <param name="LeaseName">The declared distributed lease name, or null.</param>
     /// <param name="ErrorBackoffTicks">Optional initial error backoff duration in ticks from <c>onFailure</c>.</param>
     /// <param name="ExtraUsings">Additional namespaces required by typed tenant parameters.</param>
+    /// <param name="Selection">The resolved structured <c>selection</c> of the job, or null when the job declares none or a plain-string selection.</param>
+    /// <param name="Defaults">The literal <c>defaults</c> values supplied to the dispatched command, or null when the job declares none.</param>
     public sealed record RecurringJobSpec(
         string JobId,
         string Title,
@@ -58,7 +64,50 @@ static class RecurringJobsRenderer
         int? BatchSize,
         string? LeaseName,
         long? ErrorBackoffTicks,
-        IReadOnlyList<string> ExtraUsings);
+        IReadOnlyList<string> ExtraUsings,
+        JobSelectionSpec? Selection = null,
+        IReadOnlyList<JobDefaultValue>? Defaults = null);
+
+    /// <summary>One literal default value a job record supplies to the command it dispatches.</summary>
+    /// <param name="Name">The input name as written in <c>defaults</c>.</param>
+    /// <param name="Literal">The generic C# literal text of the value: a quoted string, the number text, or <c>true</c>/<c>false</c>.</param>
+    /// <param name="StringValue">The scalar text of the value used for text and typed-identifier conversions.</param>
+    public sealed record JobDefaultValue(string Name, string Literal, string StringValue);
+
+    /// <summary>The resolved structured <c>selection</c> of a job record: the entity it selects over and the translated predicate, ordering, and batch bound of one fan-out pass.</summary>
+    /// <param name="SourceId">The aggregate or read-model identifier selected over.</param>
+    /// <param name="IsReadModel">Whether the selection source is a read model rather than an aggregate.</param>
+    /// <param name="EntityTypeName">The PascalCase entity type name selected over.</param>
+    /// <param name="EntityNamespace">The namespace declaring the entity type.</param>
+    /// <param name="Kind">The selection kind (<c>retention-cutoff</c>, <c>deadline</c>, or <c>custom-reader</c>), or null for a <c>where</c> selection.</param>
+    /// <param name="Predicate">The translated C# predicate over <c>candidate</c>, or null when the pass selects without a predicate or through a custom reader.</param>
+    /// <param name="OrderByProperty">The PascalCase ordering property, or null when the pass applies no ordering.</param>
+    /// <param name="BatchSize">The maximum number of identities one pass selects.</param>
+    /// <param name="UseEfCore">Whether the pass selects through EF Core instead of Marten.</param>
+    /// <param name="ReadContextNamespace">The namespace declaring <c>IReadDbContext</c> under EF Core, or null under Marten.</param>
+    /// <param name="UseQueryMethod">Whether <c>IReadDbContext</c> exposes <c>Query</c> instead of <c>Set</c>.</param>
+    /// <param name="PortInterfaceName">The custom selection reader interface name, or null for a direct query.</param>
+    /// <param name="PortNamespace">The namespace declaring <paramref name="PortInterfaceName" />, or null for a direct query.</param>
+    /// <param name="ReaderMethod">The custom selection reader method name, or null for a direct query.</param>
+    /// <param name="CutoffExpression">The cutoff expression built from the selection window, or null when no clock bound applies.</param>
+    /// <param name="NeedsNowVariable">Whether the predicate reads the <c>now</c> variable the pass defines from its clock.</param>
+    public sealed record JobSelectionSpec(
+        string SourceId,
+        bool IsReadModel,
+        string EntityTypeName,
+        string EntityNamespace,
+        string? Kind,
+        string? Predicate,
+        string? OrderByProperty,
+        int BatchSize,
+        bool UseEfCore,
+        string? ReadContextNamespace,
+        bool UseQueryMethod,
+        string? PortInterfaceName,
+        string? PortNamespace,
+        string? ReaderMethod,
+        string? CutoffExpression,
+        bool NeedsNowVariable);
 
     /// <summary>Inspection findings for hand-written files in one job folder.</summary>
     /// <param name="Suppressed">Whether a hand-written file replaces the generated type.</param>
@@ -152,6 +201,7 @@ static class RecurringJobsRenderer
                     files.Add(new SyncPlan.SyncedFile(schedulePath, RenderScheduleDotnet(spec)));
                 }
 
+                AddFanOutWorkerFile(model, target, spec, dir, module, files);
                 continue;
             }
 
@@ -234,7 +284,66 @@ static class RecurringJobsRenderer
             {
                 files.Add(new SyncPlan.SyncedFile(regPath, RenderRegistrationDotnet(spec, handWrittenBatchType, handWrittenBatchNamespace)));
             }
+
+            AddFanOutWorkerFile(model, target, spec, dir, module, files);
         }
+    }
+
+    /// <summary>Adds the generated fan-out worker file of one job when the job declares a structured <c>selection</c> and/or literal <c>defaults</c> and its command builds from them, honoring a hand-written worker of the generated name.</summary>
+    /// <param name="model">The built project model holding the job records.</param>
+    /// <param name="target">The validated <c>recurring-jobs</c> sync target.</param>
+    /// <param name="spec">The resolved recurring job specification.</param>
+    /// <param name="dir">The absolute job folder path.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="files">The output list to append the generated file to.</param>
+    private static void AddFanOutWorkerFile(
+        ProjectModel model,
+        SyncTarget target,
+        RecurringJobSpec spec,
+        string dir,
+        string module,
+        List<SyncPlan.SyncedFile> files)
+    {
+        if (spec.Selection is null && spec.Defaults is not { Count: > 0 })
+        {
+            return;
+        }
+
+        if (spec.Command is null
+            || BuildCommandArguments(
+                spec.Command,
+                spec.Defaults,
+                spec.Selection is not null ? "itemId" : null,
+                spec.Selection) is null)
+        {
+            return;
+        }
+
+        var workerName = spec.Folder + "FanOutWorker";
+        var workerPath = Path.Combine(dir, workerName + ".generated.cs");
+        var inspection = InspectHandWrittenJobFile(
+            dir,
+            workerName,
+            ["RunOnceAsync"],
+            interfaceName: null,
+            commandTypeName: null);
+
+        if (inspection.Suppressed && !SyncPlan.CurrentOptions.BypassSuppression)
+        {
+            RecordAudit(
+                model,
+                target.Kind,
+                module,
+                spec.JobId,
+                workerPath,
+                "suppressed",
+                inspection.SuppressorPath ?? Path.Combine(dir, workerName + ".cs"),
+                inspection.Trigger ?? "non-partial-type",
+                $"Hand-written {workerName} suppresses the generated fan-out worker.");
+            return;
+        }
+
+        files.Add(new SyncPlan.SyncedFile(workerPath, RenderFanOutWorkerDotnet(spec)));
     }
 
     /// <summary>Renders the sealed <c>{Job}RecurringRegistration</c> class wiring the job onto LiteBus.</summary>
@@ -338,7 +447,16 @@ static class RecurringJobsRenderer
             lines.Add($"    private static {command.MessageName} CreateCommand()");
             lines.Add("    {");
 
-            if (command.Inputs.All(input => !input.Required) && command.CanConstructWithDefaults)
+            var declaredDefaultArgs = spec.Defaults is { Count: > 0 }
+                ? BuildCommandArguments(command, spec.Defaults, itemIdExpression: null, selection: null)
+                : null;
+
+            if (declaredDefaultArgs is not null)
+            {
+                var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, declaredDefaultArgs);
+                lines.Add($"        return {ctor};");
+            }
+            else if (command.Inputs.All(input => !input.Required) && command.CanConstructWithDefaults)
             {
                 var defaultArgs = command.Inputs.Select(_ => "default").ToList();
                 var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, defaultArgs);
@@ -504,7 +622,7 @@ static class RecurringJobsRenderer
             lines.Add("");
         }
 
-        EmitTenantCommandBuild(command, lines);
+        EmitTenantCommandBuild(command, lines, spec.Defaults);
         lines.Add("");
         lines.Add("            if (command is not null)");
         lines.Add("            {");
@@ -604,16 +722,549 @@ static class RecurringJobsRenderer
         return SyncNaming.JoinLines(lines);
     }
 
-    /// <summary>Emits default command construction for a tenant loop when all required inputs can bind from <c>tenantId</c>.</summary>
+    /// <summary>Renders the sealed <c>{Job}FanOutWorker</c> running one complete fan-out pass: select due identities, build the target command from each identity and the declared defaults, and dispatch it through <c>ICommandMediator</c>.</summary>
+    /// <param name="spec">The resolved recurring job specification.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    /// <exception cref="InvalidOperationException">The job declares no command, or its command cannot be constructed from the selection and defaults.</exception>
+    public static string RenderFanOutWorkerDotnet(RecurringJobSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var command = spec.Command
+            ?? throw new InvalidOperationException(
+                $"Recurring job '{spec.JobId}' declares kind '{spec.Kind}', which renders no fan-out worker; declare a runs command with a structured selection or defaults.");
+
+        var selection = spec.Selection;
+        var workerName = spec.Folder + "FanOutWorker";
+        var kebab = Naming.Kebab(spec.Folder);
+        var rootNamespace = spec.JobNamespace.Split('.')[0];
+        var needsClock = selection is not null && (selection.NeedsNowVariable || selection.CutoffExpression is not null);
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "LiteBus.Messaging.Abstractions",
+            "System",
+            "System.Threading",
+            "System.Threading.Tasks",
+            command.InputsNamespace,
+        };
+
+        if (selection is not null)
+        {
+            usings.Add("System.Linq");
+        }
+
+        if (selection is { PortInterfaceName: not null, PortNamespace: { } portNamespace })
+        {
+            usings.Add(portNamespace);
+        }
+        else if (selection is not null)
+        {
+            if (selection.UseEfCore)
+            {
+                usings.Add("Microsoft.EntityFrameworkCore");
+            }
+            else
+            {
+                usings.Add("Marten");
+            }
+
+            usings.Add(selection.EntityNamespace);
+
+            if (selection.ReadContextNamespace is { Length: > 0 } readNamespace)
+            {
+                usings.Add(readNamespace);
+            }
+        }
+
+        if (needsClock)
+        {
+            usings.Add(rootNamespace + ".Platform.Persistence.Clock");
+        }
+
+        usings.Remove(spec.JobNamespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {spec.JobNamespace};");
+        lines.Add("");
+
+        var summary = spec.Title.Length > 0
+            ? $"Runs one fan-out pass of the {SyncNaming.EscapeXml(kebab)} recurring job ({SyncNaming.EscapeXml(spec.Title)})."
+            : $"Runs one fan-out pass of the {SyncNaming.EscapeXml(kebab)} recurring job.";
+        lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
+        lines.Add(SyncNaming.ImplementsLine(spec.JobId));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"internal sealed class {workerName}");
+        lines.Add("{");
+
+        var sourceField = "none";
+        var sourceParameter = "none";
+        var sourceCreate = "none = throw new ArgumentNullException(nameof(none));";
+
+        if (selection is { PortInterfaceName: { } portInterface })
+        {
+            sourceField = portInterface + " _selection";
+            sourceParameter = portInterface + " selection";
+            sourceCreate = "_selection = selection ?? throw new ArgumentNullException(nameof(selection));";
+        }
+        else if (selection is { UseEfCore: true })
+        {
+            sourceField = "IReadDbContext _readContext";
+            sourceParameter = "IReadDbContext readContext";
+            sourceCreate = "_readContext = readContext ?? throw new ArgumentNullException(nameof(readContext));";
+        }
+        else if (selection is not null)
+        {
+            sourceField = "IQuerySession _session";
+            sourceParameter = "IQuerySession session";
+            sourceCreate = "_session = session ?? throw new ArgumentNullException(nameof(session));";
+        }
+
+        if (selection is not null)
+        {
+            lines.Add($"    private readonly {sourceField};");
+        }
+
+        lines.Add("    private readonly ICommandMediator _commands;");
+
+        if (needsClock)
+        {
+            lines.Add("    private readonly IHandledClock _handledClock;");
+        }
+
+        lines.Add("");
+        lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{workerName}\"/> class.</summary>");
+
+        if (selection is { PortInterfaceName: not null })
+        {
+            lines.Add("    /// <param name=\"selection\">The selection reader returning due identities.</param>");
+        }
+        else if (selection is { UseEfCore: true })
+        {
+            lines.Add("    /// <param name=\"readContext\">The EF Core read context selecting due identities.</param>");
+        }
+        else if (selection is not null)
+        {
+            lines.Add("    /// <param name=\"session\">The Marten query session selecting due identities.</param>");
+        }
+
+        lines.Add("    /// <param name=\"commands\">The command mediator dispatching each built command.</param>");
+
+        if (needsClock)
+        {
+            lines.Add("    /// <param name=\"handledClock\">The clock providing the current instant.</param>");
+        }
+
+        lines.Add($"    public {workerName}(");
+
+        if (selection is not null)
+        {
+            lines.Add($"        {sourceParameter},");
+        }
+
+        lines.Add("        ICommandMediator commands" + (needsClock ? "," : ")"));
+
+        if (needsClock)
+        {
+            lines.Add("        IHandledClock handledClock)");
+        }
+
+        lines.Add("    {");
+
+        if (selection is not null)
+        {
+            lines.Add($"        {sourceCreate}");
+        }
+
+        lines.Add("        _commands = commands ?? throw new ArgumentNullException(nameof(commands));");
+
+        if (needsClock)
+        {
+            lines.Add("        _handledClock = handledClock ?? throw new ArgumentNullException(nameof(handledClock));");
+        }
+
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Runs one fan-out pass, dispatching the target command once per selected identity.</summary>");
+        lines.Add("    /// <param name=\"cancellationToken\">Cancels the pass.</param>");
+        lines.Add("    /// <returns>The number of commands dispatched.</returns>");
+        lines.Add("    public async Task<int> RunOnceAsync(CancellationToken cancellationToken = default)");
+        lines.Add("    {");
+
+        var arguments = BuildCommandArguments(
+            command,
+            spec.Defaults,
+            selection is not null ? "itemId" : null,
+            selection)
+            ?? throw new InvalidOperationException(
+                $"Recurring job '{spec.JobId}' running '{command.MessageName}' cannot be constructed from its selection and defaults; declare a defaults entry for every required input the selection does not identify.");
+        var construction = ReactionDispatchRenderer.BuildCommandConstruction(command, arguments);
+
+        if (selection is null)
+        {
+            lines.Add("        var settings = new CommandMediationSettings { Identity = ExecutionIdentity.System };");
+            lines.Add("");
+            lines.Add($"        await _commands.SendAsync({construction}, settings, cancellationToken).ConfigureAwait(false);");
+            lines.Add("");
+            lines.Add("        return 1;");
+        }
+        else
+        {
+            if (selection.NeedsNowVariable)
+            {
+                lines.Add("        var now = _handledClock.Now;");
+                lines.Add("");
+            }
+
+            if (selection.CutoffExpression is { Length: > 0 } cutoff)
+            {
+                lines.Add($"        var cutoff = {cutoff};");
+                lines.Add("");
+            }
+
+            lines.Add($"        var batchSize = {selection.BatchSize.ToString(CultureInfo.InvariantCulture)};");
+
+            if (selection.PortInterfaceName is not null && selection.ReaderMethod is { } readerMethod)
+            {
+                var cutoffArgument = selection.CutoffExpression is not null ? "cutoff" : "_handledClock.Now";
+                lines.Add($"        var ids = await _selection.{readerMethod}({cutoffArgument}, batchSize, cancellationToken).ConfigureAwait(false);");
+            }
+            else if (selection.UseEfCore)
+            {
+                var sourceMethod = selection.UseQueryMethod ? "Query" : "Set";
+                lines.Add($"        var ids = await _readContext.{sourceMethod}<{selection.EntityTypeName}>().AsNoTracking()");
+                AddSelectionQueryLines(selection, lines);
+            }
+            else
+            {
+                lines.Add($"        var ids = await _session.Query<{selection.EntityTypeName}>()");
+                AddSelectionQueryLines(selection, lines);
+            }
+
+            lines.Add("");
+            lines.Add("        var settings = new CommandMediationSettings { Identity = ExecutionIdentity.System };");
+            lines.Add("        var processed = 0;");
+            lines.Add("");
+            lines.Add("        foreach (var itemId in ids)");
+            lines.Add("        {");
+            lines.Add($"            await _commands.SendAsync({construction}, settings, cancellationToken).ConfigureAwait(false);");
+            lines.Add("            processed++;");
+            lines.Add("        }");
+            lines.Add("");
+            lines.Add("        return processed;");
+        }
+
+        lines.Add("    }");
+        lines.Add("}");
+
+        return SyncNaming.JoinLines(lines);
+    }
+
+    /// <summary>Appends the predicate, ordering, bound, and identity projection of one direct selection query.</summary>
+    /// <param name="selection">The resolved structured selection.</param>
+    /// <param name="lines">The generated method lines list.</param>
+    private static void AddSelectionQueryLines(JobSelectionSpec selection, List<string> lines)
+    {
+        if (selection.Predicate is { Length: > 0 } predicate)
+        {
+            lines.Add("            .Where(candidate =>");
+            lines.Add($"                {predicate})");
+        }
+
+        if (selection.OrderByProperty is { Length: > 0 } orderBy)
+        {
+            lines.Add($"            .OrderBy(candidate => candidate.{orderBy})");
+        }
+
+        lines.Add("            .Take(batchSize)");
+        lines.Add("            .Select(candidate => candidate.Id)");
+        lines.Add("            .ToListAsync(cancellationToken)");
+        lines.Add("            .ConfigureAwait(false);");
+    }
+
+    /// <summary>Builds one C# argument expression per command input from the selection identity and the declared defaults, or null when a required input binds from neither.</summary>
+    /// <param name="command">The resolved dispatched command contract.</param>
+    /// <param name="defaults">The literal <c>defaults</c> values of the job, or null.</param>
+    /// <param name="itemIdExpression">The expression carrying one selected identity, or null for a single dispatch.</param>
+    /// <param name="selection">The resolved structured selection identifying the selected entity, or null.</param>
+    /// <param name="targetInputName">The declared name of the input carrying the selected identity, or null.</param>
+    /// <returns>One argument expression per input in record order, or null when a required input is unbound.</returns>
+    internal static List<string>? BuildCommandArguments(
+        ReactionDispatchRenderer.ResolvedCommand command,
+        IReadOnlyList<JobDefaultValue>? defaults,
+        string? itemIdExpression,
+        JobSelectionSpec? selection,
+        string? targetInputName = null)
+    {
+        var selectionIndex = -1;
+
+        if (itemIdExpression is not null)
+        {
+            if (targetInputName is { Length: > 0 } declaredTarget)
+            {
+                selectionIndex = IndexOfInput(command, input => string.Equals(input.Name, declaredTarget, StringComparison.Ordinal));
+            }
+
+            if (selectionIndex < 0 && selection is not null)
+            {
+                selectionIndex = IndexOfInput(
+                    command,
+                    input => input.Identifies is not null
+                        && string.Equals(Naming.StripFragment(input.Identifies), selection.SourceId, StringComparison.Ordinal));
+            }
+
+            if (selectionIndex < 0 && selection is not null)
+            {
+                var expectedName = selection.EntityTypeName + "Id";
+                selectionIndex = IndexOfInput(
+                    command,
+                    input => string.Equals(SyncNaming.Pascal(input.Name), expectedName, StringComparison.Ordinal));
+            }
+
+            if (selectionIndex < 0)
+            {
+                var requiredIdInputs = command.Inputs
+                    .Select((input, index) => (input, index))
+                    .Where(pair => pair.input.Required && string.Equals(pair.input.Type, "id", StringComparison.Ordinal))
+                    .ToList();
+
+                if (requiredIdInputs.Count == 1)
+                {
+                    selectionIndex = requiredIdInputs[0].index;
+                }
+            }
+        }
+
+        var arguments = new List<string>();
+
+        foreach (var (input, index) in command.Inputs.Select((input, index) => (input, index)))
+        {
+            if (index == selectionIndex)
+            {
+                arguments.Add(itemIdExpression!);
+            }
+            else if (FindDefaultValue(defaults, input.Name) is { } declared)
+            {
+                arguments.Add(DefaultLiteralForInput(declared, input));
+            }
+            else if (!input.Required)
+            {
+                arguments.Add("default");
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return arguments;
+    }
+
+    /// <summary>Returns the zero-based index of the first command input matching <paramref name="predicate" />, or -1 when none matches.</summary>
+    /// <param name="command">The resolved dispatched command contract.</param>
+    /// <param name="predicate">The input match predicate.</param>
+    /// <returns>The matching input index, or -1.</returns>
+    private static int IndexOfInput(ReactionDispatchRenderer.ResolvedCommand command, Func<ScaffoldPlan.ScaffoldInput, bool> predicate)
+    {
+        for (var index = 0; index < command.Inputs.Count; index++)
+        {
+            if (predicate(command.Inputs[index]))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>Finds the declared default value named <paramref name="inputName" />, matched without regard to case.</summary>
+    /// <param name="defaults">The declared default values, or null.</param>
+    /// <param name="inputName">The command input name as written in the record.</param>
+    /// <returns>The declared default value, or null.</returns>
+    internal static JobDefaultValue? FindDefaultValue(IReadOnlyList<JobDefaultValue>? defaults, string inputName)
+    {
+        if (defaults is null)
+        {
+            return null;
+        }
+
+        foreach (var candidate in defaults)
+        {
+            if (string.Equals(candidate.Name, inputName, StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Converts one declared default value to the C# literal its input type takes: typed identifiers parse from their text, text inputs take the quoted scalar, and other inputs take the literal as written.</summary>
+    /// <param name="value">The declared default value.</param>
+    /// <param name="input">The command input the value supplies.</param>
+    /// <returns>The C# argument expression.</returns>
+    internal static string DefaultLiteralForInput(JobDefaultValue value, ScaffoldPlan.ScaffoldInput input)
+    {
+        var quoted = value.Literal.Length > 0 && value.Literal[0] == '"';
+
+        if (string.Equals(input.Type, "id", StringComparison.Ordinal) && quoted)
+        {
+            var idType = input.Identifies is not null ? ScaffoldNaming.IdType(input.Identifies) : "Guid";
+            return string.Equals(idType, "Guid", StringComparison.Ordinal)
+                ? $"Guid.Parse(\"{SyncNaming.EscapeLiteral(value.StringValue)}\")"
+                : $"{idType}.Parse(\"{SyncNaming.EscapeLiteral(value.StringValue)}\", null)";
+        }
+
+        if (string.Equals(input.Type, "text", StringComparison.Ordinal) && !quoted)
+        {
+            return $"\"{SyncNaming.EscapeLiteral(value.StringValue)}\"";
+        }
+
+        return value.Literal;
+    }
+
+    /// <summary>Translates one declared <c>where</c> predicate to a C# predicate over the candidate parameter: field identifiers become candidate properties, single-quoted text becomes a C# string literal, and <c>now</c> becomes the supplied clock expression.</summary>
+    /// <param name="where">The predicate text as written in the record.</param>
+    /// <param name="candidateName">The lambda parameter name the predicate filters on.</param>
+    /// <param name="nowExpression">The C# expression <c>now</c> translates to.</param>
+    /// <param name="error">The refusal reason when the predicate carries a character outside the closed predicate alphabet, or null.</param>
+    /// <returns>The translated predicate, or null when refused.</returns>
+    internal static string? TranslateWherePredicate(string where, string candidateName, string nowExpression, out string? error)
+    {
+        error = null;
+
+        foreach (var character in where)
+        {
+            if (!char.IsLetterOrDigit(character)
+                && character is not ('_' or '.' or '<' or '>' or '=' or '!' or '&' or '|' or '(' or ')' or ',' or '\'' or '"' or '-' or '+' or '%' or ' ' or '\t'))
+            {
+                error = $"the predicate '{where}' carries the unsupported character '{character}'";
+                return null;
+            }
+        }
+
+        var segments = System.Text.RegularExpressions.Regex.Split(where, "'([^']*)'");
+        var builder = new System.Text.StringBuilder();
+
+        for (var index = 0; index < segments.Length; index++)
+        {
+            if (index % 2 == 1)
+            {
+                builder.Append('"').Append(SyncNaming.EscapeLiteral(segments[index])).Append('"');
+                continue;
+            }
+
+            builder.Append(System.Text.RegularExpressions.Regex.Replace(
+                segments[index],
+                @"(?<![\w.])[A-Za-z_][A-Za-z0-9_]*",
+                match =>
+                {
+                    var identifier = match.Value;
+
+                    if (string.Equals(identifier, "now", StringComparison.Ordinal))
+                    {
+                        return nowExpression;
+                    }
+
+                    if (identifier is "true" or "false" or "null"
+                        || string.Equals(identifier, candidateName, StringComparison.Ordinal))
+                    {
+                        return identifier;
+                    }
+
+                    return candidateName + "." + SyncNaming.Pascal(identifier);
+                }));
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>Translates one declared <c>where</c> predicate, refusing an unsupported character with <see cref="InvalidOperationException" />.</summary>
+    /// <param name="where">The predicate text as written in the record.</param>
+    /// <param name="candidateName">The lambda parameter name the predicate filters on.</param>
+    /// <param name="nowExpression">The C# expression <c>now</c> translates to.</param>
+    /// <returns>The translated predicate.</returns>
+    /// <exception cref="InvalidOperationException">The predicate carries a character outside the closed predicate alphabet.</exception>
+    internal static string TranslateWherePredicate(string where, string candidateName, string nowExpression) =>
+        TranslateWherePredicate(where, candidateName, nowExpression, out var error) is { } translated
+            ? translated
+            : throw new InvalidOperationException(error);
+
+    /// <summary>Reads the literal scalar entries of one <c>defaults</c> object in declaration order.</summary>
+    /// <param name="node">The <c>defaults</c> JSON object.</param>
+    /// <param name="ownerId">The owning record identifier named in a refusal.</param>
+    /// <param name="defaults">The declared default values when the object is valid.</param>
+    /// <param name="error">The refusal reason when an entry is not a literal scalar, or null.</param>
+    /// <returns>True when every entry is a literal scalar; otherwise false.</returns>
+    internal static bool TryReadDefaults(JsonElement node, string ownerId, out List<JobDefaultValue> defaults, out string? error)
+    {
+        defaults = [];
+        error = null;
+
+        if (node.ValueKind != JsonValueKind.Object)
+        {
+            error = $"Record '{ownerId}' declares defaults that are not an object of literal scalar values.";
+            return false;
+        }
+
+        foreach (var property in node.EnumerateObject())
+        {
+            switch (property.Value.ValueKind)
+            {
+                case JsonValueKind.String:
+                    var text = property.Value.GetString() ?? "";
+                    defaults.Add(new JobDefaultValue(property.Name, $"\"{SyncNaming.EscapeLiteral(text)}\"", text));
+                    break;
+                case JsonValueKind.Number:
+                    var number = property.Value.GetRawText();
+                    defaults.Add(new JobDefaultValue(property.Name, number, number));
+                    break;
+                case JsonValueKind.True:
+                    defaults.Add(new JobDefaultValue(property.Name, "true", "true"));
+                    break;
+                case JsonValueKind.False:
+                    defaults.Add(new JobDefaultValue(property.Name, "false", "false"));
+                    break;
+                default:
+                    error = $"Record '{ownerId}' defaults entry '{property.Name}' is not a literal scalar value; declare a string, number, or boolean literal.";
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether the job record declares a structured object <c>selection</c> rather than a plain string or none.</summary>
+    /// <param name="job">The source job record.</param>
+    /// <returns>True when <c>selection</c> is a JSON object.</returns>
+    private static bool HasStructuredSelection(Record job) =>
+        job.Raw.ValueKind == JsonValueKind.Object
+        && job.Raw.TryGetProperty(RecordFields.Selection, out var selection)
+        && selection.ValueKind == JsonValueKind.Object;
+
+    /// <summary>Emits default command construction for a tenant loop when all required inputs can bind from <c>tenantId</c> and the declared <c>defaults</c>.</summary>
     /// <param name="command">The resolved dispatched command contract.</param>
     /// <param name="lines">The generated method lines list.</param>
-    private static void EmitTenantCommandBuild(ReactionDispatchRenderer.ResolvedCommand command, List<string> lines)
+    /// <param name="defaults">The literal <c>defaults</c> values of the job, or null.</param>
+    private static void EmitTenantCommandBuild(ReactionDispatchRenderer.ResolvedCommand command, List<string> lines, IReadOnlyList<JobDefaultValue>? defaults = null)
     {
         var requiredInputs = command.Inputs.Where(input => input.Required).ToList();
+        var defaultsBindAllRequired = requiredInputs.All(input => FindDefaultValue(defaults, input.Name) is not null);
 
-        if (requiredInputs.Count == 0 && command.CanConstructWithDefaults)
+        string NonTenantArgument(ScaffoldPlan.ScaffoldInput input) =>
+            FindDefaultValue(defaults, input.Name) is { } declared
+                ? DefaultLiteralForInput(declared, input)
+                : "default";
+
+        if ((requiredInputs.Count == 0 || defaultsBindAllRequired)
+            && (command.CanConstructWithDefaults || defaultsBindAllRequired))
         {
-            var args = command.Inputs.Select(_ => "default").ToList();
+            var args = command.Inputs.Select(NonTenantArgument).ToList();
             var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, args);
             lines.Add($"            {command.MessageName}? command = {ctor};");
             return;
@@ -627,7 +1278,7 @@ static class RecurringJobsRenderer
 
             if (tenantInput.Type == "text")
             {
-                var args = command.Inputs.Select(i => ReferenceEquals(i, tenantInput) ? "tenantId" : "default").ToList();
+                var args = command.Inputs.Select(i => ReferenceEquals(i, tenantInput) ? "tenantId" : NonTenantArgument(i)).ToList();
                 var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, args);
                 lines.Add($"            {command.MessageName}? command = {ctor};");
                 return;
@@ -639,7 +1290,7 @@ static class RecurringJobsRenderer
                 var tryParse = idType == "Guid"
                     ? "Guid.TryParse(tenantId, out var parsedTenantId)"
                     : $"{idType}.TryParse(tenantId, null, out var parsedTenantId)";
-                var args = command.Inputs.Select(i => ReferenceEquals(i, tenantInput) ? "parsedTenantId" : "default").ToList();
+                var args = command.Inputs.Select(i => ReferenceEquals(i, tenantInput) ? "parsedTenantId" : NonTenantArgument(i)).ToList();
                 var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, args);
                 lines.Add($"            {command.MessageName}? command = {tryParse}");
                 lines.Add($"                ? {ctor}");
@@ -685,14 +1336,32 @@ static class RecurringJobsRenderer
         }
 
         var isFanOutWorker = string.Equals(kind, "fan-out-worker", StringComparison.Ordinal);
-        ReactionDispatchRenderer.ResolvedCommand? command = null;
+        var structuredSelection = HasStructuredSelection(job);
+        var defaults = new List<JobDefaultValue>();
 
-        if (!isFanOutWorker)
+        if (job.Raw.ValueKind == JsonValueKind.Object
+            && job.Raw.TryGetProperty(RecordFields.Defaults, out var defaultsNode)
+            && !TryReadDefaults(defaultsNode, job.Id, out defaults, out var defaultsError))
+        {
+            errors.Add(defaultsError!);
+            return false;
+        }
+
+        ReactionDispatchRenderer.ResolvedCommand? command = null;
+        var needsCommand = !isFanOutWorker || structuredSelection || defaults.Count > 0;
+
+        if (needsCommand)
         {
             var runsId = ReadRunsCommandId(job);
 
             if (runsId.Length == 0)
             {
+                if (isFanOutWorker)
+                {
+                    errors.Add($"Job '{job.Id}' declares a structured selection or defaults but names no runs or dispatches command for the fan-out worker to dispatch.");
+                    return false;
+                }
+
                 return false;
             }
 
@@ -840,9 +1509,41 @@ static class RecurringJobsRenderer
                 return false;
             }
 
-            if (command is null || command.Inputs.Any(input => input.Required) || !command.CanConstructWithDefaults)
+            var hasRequiredInputs = command is not null && command.Inputs.Any(input => input.Required);
+            var defaultsBindAllRequired = command is not null
+                && command.Inputs.Where(input => input.Required).All(input => FindDefaultValue(defaults, input.Name) is not null);
+
+            if (command is null
+                || (hasRequiredInputs && !defaultsBindAllRequired)
+                || (!command.CanConstructWithDefaults && !defaultsBindAllRequired)
+                || (!hasRequiredInputs && !command.CanConstructWithDefaults && defaults.Count == 0))
             {
-                errors.Add($"Job '{job.Id}' declares kind 'recurring-command' running '{command?.MessageName}', which cannot be constructed from its declared inputs; declare a command with only optional inputs.");
+                errors.Add($"Job '{job.Id}' declares kind 'recurring-command' running '{command?.MessageName}', which cannot be constructed from its declared inputs; declare a command with only optional inputs or defaults for every required input.");
+                return false;
+            }
+        }
+
+        JobSelectionSpec? selectionSpec = null;
+
+        if (structuredSelection)
+        {
+            if (!TryReadJobSelection(model, target, job, module, batchSize, out selectionSpec, errors) || selectionSpec is null)
+            {
+                return false;
+            }
+
+            if (command is not null
+                && BuildCommandArguments(command, defaults, "itemId", selectionSpec) is null)
+            {
+                errors.Add($"Job '{job.Id}' structured selection cannot construct '{command.MessageName}'; declare a defaults entry for every required input the selection does not identify.");
+                return false;
+            }
+        }
+        else if (isFanOutWorker && defaults.Count > 0 && command is not null)
+        {
+            if (BuildCommandArguments(command, defaults, itemIdExpression: null, selection: null) is null)
+            {
+                errors.Add($"Job '{job.Id}' defaults cannot construct '{command.MessageName}'; declare a defaults entry for every required input.");
                 return false;
             }
         }
@@ -871,10 +1572,228 @@ static class RecurringJobsRenderer
             batchSize,
             leaseName,
             errorBackoffTicks,
-            extraUsings);
+            extraUsings,
+            selectionSpec,
+            defaults);
 
         return true;
     }
+
+    /// <summary>Resolves the structured <c>selection</c> object of one job record into a <see cref="JobSelectionSpec" />, translating its <c>where</c> predicate or building its cutoff predicate and ordering.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>recurring-jobs</c> sync target.</param>
+    /// <param name="job">The source job record.</param>
+    /// <param name="module">The owning module name of the job.</param>
+    /// <param name="jobBatchSize">The job-level <c>batchSize</c>, used when the selection declares none.</param>
+    /// <param name="selection">The resolved selection when valid.</param>
+    /// <param name="errors">The sync error list to append validation errors to.</param>
+    /// <returns>True when the selection resolves; otherwise false.</returns>
+    private static bool TryReadJobSelection(
+        ProjectModel model,
+        SyncTarget target,
+        Record job,
+        string module,
+        int? jobBatchSize,
+        out JobSelectionSpec? selection,
+        List<string> errors)
+    {
+        selection = null;
+        var node = job.Raw.GetProperty(RecordFields.Selection);
+        var kind = SyncPlan.EntryText(node, RecordFields.Kind);
+        var aggregateId = SyncPlan.EntryText(node, RecordFields.Aggregate);
+        var readModelId = SyncPlan.EntryText(node, "readModel");
+        var where = SyncPlan.EntryText(node, "where");
+        var timestampField = SyncPlan.EntryText(node, "timestampField");
+        var window = SyncPlan.EntryText(node, "window");
+        var excludeErasedField = SyncPlan.EntryText(node, "excludeErasedField");
+        var excludeHoldField = SyncPlan.EntryText(node, "excludeHoldField");
+        var orderBy = SyncPlan.EntryText(node, "orderBy");
+        var port = SyncPlan.EntryText(node, "port");
+        var method = SyncPlan.EntryText(node, RecordFields.Method);
+
+        int? selectionBatchSize = null;
+
+        if (node.TryGetProperty(RecordFields.BatchSize, out var batchNode)
+            && batchNode.ValueKind == JsonValueKind.Number
+            && batchNode.TryGetInt32(out var parsedBatch))
+        {
+            if (parsedBatch <= 0)
+            {
+                errors.Add($"Job '{job.Id}' selection declares non-positive batchSize '{parsedBatch}'.");
+                return false;
+            }
+
+            selectionBatchSize = parsedBatch;
+        }
+
+        var batchSize = selectionBatchSize ?? jobBatchSize ?? 100;
+        var persistence = PersistenceResolution.Resolve(model, target);
+        var isCustomReader = string.Equals(kind, "custom-reader", StringComparison.Ordinal) || port.Length > 0;
+
+        if (isCustomReader)
+        {
+            if (port.Length == 0)
+            {
+                errors.Add($"Job '{job.Id}' selection kind 'custom-reader' requires a port naming the selection reader interface.");
+                return false;
+            }
+
+            var (portInterface, portNamespace) = ResolveSelectionPort(port, target, module);
+            var customCutoffExpression = SweepPersistenceRenderer.BuildCutoffExpression(
+                kind.Length > 0 ? kind : "deadline",
+                window.Length > 0 ? window : null);
+            selection = new JobSelectionSpec(
+                aggregateId.Length > 0 ? aggregateId : readModelId,
+                readModelId.Length > 0 && aggregateId.Length == 0,
+                aggregateId.Length > 0 ? SyncNaming.ModulePascal(SelectionNameOf(aggregateId)) : "",
+                "",
+                "custom-reader",
+                null,
+                null,
+                batchSize,
+                persistence.IsEfCore,
+                null,
+                false,
+                portInterface,
+                portNamespace,
+                method.Length > 0 ? method : "ListDueAsync",
+                customCutoffExpression,
+                false);
+            return true;
+        }
+
+        var sourceId = aggregateId.Length > 0 ? aggregateId : readModelId;
+
+        if (sourceId.Length == 0)
+        {
+            errors.Add($"Job '{job.Id}' declares a structured selection without an aggregate, a readModel, or a custom-reader port; declare one selection source.");
+            return false;
+        }
+
+        var isReadModel = aggregateId.Length == 0;
+        var sourceName = SelectionNameOf(sourceId);
+        var sourceModule = module;
+
+        if (Identifiers.TrySplit(sourceId, out _, out var splitModule, out _) && splitModule is not null)
+        {
+            sourceModule = splitModule;
+        }
+
+        var entityTypeName = SyncNaming.ModulePascal(sourceName);
+        var entityNamespace = isReadModel
+            ? SyncPlan.ReadModelHomeOf(model, target, sourceModule, sourceName).Namespace
+            : SyncNaming.ResolveModule(target.Namespace, sourceModule) + ".Domain." + Naming.PluralPascal(sourceName);
+        string? predicate = null;
+        string? cutoffExpression = null;
+        var needsNowVariable = false;
+
+        if (where.Length > 0)
+        {
+            predicate = TranslateWherePredicate(where, "candidate", "now", out var whereError);
+
+            if (predicate is null)
+            {
+                errors.Add($"Job '{job.Id}' selection where is refused: {whereError}.");
+                return false;
+            }
+
+            needsNowVariable = System.Text.RegularExpressions.Regex.IsMatch(predicate, @"\bnow\b");
+        }
+        else if (kind is "retention-cutoff" or "deadline")
+        {
+            if (timestampField.Length == 0)
+            {
+                errors.Add($"Job '{job.Id}' selection kind '{kind}' requires a timestampField or a where predicate.");
+                return false;
+            }
+
+            var clauses = new List<string>
+            {
+                kind == "deadline"
+                    ? $"candidate.{SyncNaming.Pascal(timestampField)} <= cutoff"
+                    : $"candidate.{SyncNaming.Pascal(timestampField)} < cutoff",
+            };
+
+            if (excludeErasedField.Length > 0)
+            {
+                clauses.Add($"candidate.{SyncNaming.Pascal(excludeErasedField)} == null");
+            }
+
+            if (excludeHoldField.Length > 0)
+            {
+                clauses.Add($"!candidate.{SyncNaming.Pascal(excludeHoldField)}");
+            }
+
+            predicate = string.Join(" && ", clauses);
+            cutoffExpression = SweepPersistenceRenderer.BuildCutoffExpression(kind, window.Length > 0 ? window : null);
+        }
+
+        var orderByProperty = orderBy.Length > 0
+            ? SyncNaming.Pascal(orderBy)
+            : timestampField.Length > 0 && predicate is not null
+                ? SyncNaming.Pascal(timestampField)
+                : null;
+        string? readContextNamespace = null;
+        var useQueryMethod = false;
+
+        if (persistence.IsEfCore)
+        {
+            var rootNamespace = SyncNaming.ResolveModule(target.Namespace, sourceModule).Split('.')[0];
+            (readContextNamespace, useQueryMethod, _, _, _) = PlatformTypeLocator.InspectReadDbContext(
+                model,
+                rootNamespace + ".Platform.Persistence");
+        }
+
+        selection = new JobSelectionSpec(
+            sourceId,
+            isReadModel,
+            entityTypeName,
+            entityNamespace,
+            kind.Length > 0 ? kind : null,
+            predicate,
+            orderByProperty,
+            batchSize,
+            persistence.IsEfCore,
+            readContextNamespace,
+            useQueryMethod,
+            null,
+            null,
+            null,
+            cutoffExpression,
+            needsNowVariable);
+        return true;
+    }
+
+    /// <summary>Splits a selection port declaration into its interface name and namespace: a qualified declaration keeps its namespace, a bare name sits under the module <c>Ports</c> folder of its stem.</summary>
+    /// <param name="port">The port declaration text as written in the record.</param>
+    /// <param name="target">The validated <c>recurring-jobs</c> sync target.</param>
+    /// <param name="module">The owning module name of the job.</param>
+    /// <returns>The interface name and its namespace.</returns>
+    private static (string InterfaceName, string Namespace) ResolveSelectionPort(string port, SyncTarget target, string module)
+    {
+        var trimmed = port.Trim();
+        var dot = trimmed.LastIndexOf('.');
+
+        if (dot > 0 && dot < trimmed.Length - 1)
+        {
+            return (trimmed[(dot + 1)..], trimmed[..dot]);
+        }
+
+        var interfaceName = trimmed.Length > 1 && trimmed[0] == 'I' && char.IsUpper(trimmed[1])
+            ? trimmed
+            : "I" + trimmed;
+        var stem = interfaceName[1..];
+        var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+        return (interfaceName, moduleNamespace + ".Ports." + stem);
+    }
+
+    /// <summary>The name segment of one aggregate or read-model identifier, or the identifier alone when it carries no module segment.</summary>
+    /// <param name="sourceId">The selection source identifier.</param>
+    /// <returns>The source name in kebab-case.</returns>
+    private static string SelectionNameOf(string sourceId) =>
+        Identifiers.TrySplit(Naming.StripFragment(sourceId), out _, out _, out var name) && name.Length > 0
+            ? name
+            : Naming.StripFragment(sourceId);
 
     /// <summary>Reads either <c>schedule</c> or <c>cadence</c> from a job record, returning false when neither is present or when <c>kind: one-off</c>.</summary>
     /// <param name="job">The source job record.</param>
@@ -934,9 +1853,22 @@ static class RecurringJobsRenderer
             {
                 return runs;
             }
+
+            var dispatches = SyncPlan.EntryText(entry, "dispatches");
+            if (dispatches.Length > 0)
+            {
+                return dispatches;
+            }
         }
 
-        return SyncPlan.EntryText(job.Raw, RecordFields.Runs);
+        var topLevelRuns = SyncPlan.EntryText(job.Raw, RecordFields.Runs);
+
+        if (topLevelRuns.Length > 0)
+        {
+            return topLevelRuns;
+        }
+
+        return SyncPlan.EntryText(job.Raw, "dispatches");
     }
 
     /// <summary>Whether the job declares <c>perTenant: true</c> or <c>scope: tenant</c>.</summary>
@@ -986,7 +1918,7 @@ static class RecurringJobsRenderer
 
         if (home is null)
         {
-            var bare = SyncNaming.StripFragment(requiredInputs[0].Identifies!);
+            var bare = Naming.StripFragment(requiredInputs[0].Identifies!);
             home = model.Records
                 .FirstOrDefault(r => r.Type == RecordTypes.Aggregate && string.Equals(r.Id, bare, StringComparison.Ordinal))
                 ?.Module ?? fallbackModule;

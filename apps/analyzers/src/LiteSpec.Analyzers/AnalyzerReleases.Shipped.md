@@ -152,4 +152,14 @@ LS2086 | LiteSpec.Layers | Error | Descriptors
 LS2087 | LiteSpec.Layers | Error | Descriptors
 LS2088 | LiteSpec.Layers | Error | Descriptors
 LS2089 | LiteSpec.Layers | Error | Descriptors
+LS2090 | LiteSpec.Layers | Error | Descriptors
+LS2091 | LiteSpec.Layers | Error | Descriptors
+LS2092 | LiteSpec.Layers | Error | Descriptors
+LS2093 | LiteSpec.Layers | Error | Descriptors
+LS2094 | LiteSpec.Layers | Error | Descriptors
+LS2095 | LiteSpec.Domain | Error | Descriptors
+LS2096 | LiteSpec.Layers | Error | Descriptors
+LS2097 | LiteSpec.Layers | Error | Descriptors
 LS4011 | LiteSpec.Tests | Error | Descriptors
+LS5019 | LiteSpec.Traceability | Error | Descriptors
+LS5020 | LiteSpec.Traceability | Error | Descriptors

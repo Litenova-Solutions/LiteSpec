@@ -8,6 +8,7 @@ using LiteSpec.Analyzers.ModelBridge;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -94,6 +95,14 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
 
         CheckAuditDefinitionType(context, index, type);
 
+        if (index.SchemaVersion >= 2)
+        {
+            CheckSyncSuppressed(context, index, type);
+            CheckCustomHandlerReason(context, index, type);
+            CheckEndpointDrift(context, index, type);
+            CheckReaderRegistration(context, index, type);
+        }
+
         if (type.IsAbstract)
         {
             return;
@@ -126,6 +135,286 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
             CheckReaction(context, index, type, eventName, marks);
         }
     }
+
+    /// <summary>Reports a hand-written type that suppresses a generated slot declared in the Bridge v2 index.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="index">The parsed model bridge index.</param>
+    /// <param name="type">The type under inspection.</param>
+    private static void CheckSyncSuppressed(SymbolAnalysisContext context, LiteSpecModelIndex index, INamedTypeSymbol type)
+    {
+        if (!index.GeneratedTypesByName.TryGetValue(type.Name, out var generated))
+        {
+            return;
+        }
+
+        if (index.CustomHandlersByType.ContainsKey(type.Name))
+        {
+            return;
+        }
+
+        var hasSanctionedPartial = index.SanctionedPartials
+            .Any(partial => string.Equals(partial.TypeName, type.Name, StringComparison.Ordinal));
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (reference.SyntaxTree is null || IsGeneratedFile(reference.SyntaxTree))
+            {
+                continue;
+            }
+
+            if (hasSanctionedPartial
+                && reference.GetSyntax(context.CancellationToken) is TypeDeclarationSyntax partialDeclaration
+                && IsPartialDeclaration(partialDeclaration))
+            {
+                continue;
+            }
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS5018,
+                DeclarationLocation(reference),
+                type.Name,
+                "Hand-written type '" + type.Name + "' suppresses generated '" + generated.Kind
+                    + "' slot for '" + generated.RecordId + "'"));
+            return;
+        }
+    }
+
+    /// <summary>Reports a custom handler declared in the Bridge v2 index without its closed reason.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="index">The parsed model bridge index.</param>
+    /// <param name="type">The type under inspection.</param>
+    private static void CheckCustomHandlerReason(SymbolAnalysisContext context, LiteSpecModelIndex index, INamedTypeSymbol type)
+    {
+        if (!index.CustomHandlersByType.TryGetValue(type.Name, out var entry)
+            || !string.IsNullOrWhiteSpace(entry.Reason))
+        {
+            return;
+        }
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (reference.SyntaxTree is null || IsGeneratedFile(reference.SyntaxTree))
+            {
+                continue;
+            }
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.LS5018,
+                DeclarationLocation(reference),
+                type.Name,
+                "custom handler '" + type.Name + "' for '" + entry.UseCaseId
+                    + "' is missing its customHandlerReason"));
+            return;
+        }
+    }
+
+    /// <summary>Reports an endpoint mapping whose HTTP verb disagrees with its Bridge v2 endpoint entry.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="index">The parsed model bridge index.</param>
+    /// <param name="type">The type under inspection.</param>
+    private static void CheckEndpointDrift(SymbolAnalysisContext context, LiteSpecModelIndex index, INamedTypeSymbol type)
+    {
+        var entries = index.Endpoints
+            .Where(candidate => string.Equals(candidate.EndpointType, type.Name, StringComparison.Ordinal))
+            .ToList();
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax(context.CancellationToken) is not TypeDeclarationSyntax declaration
+                || IsGeneratedDeclaration(declaration))
+            {
+                continue;
+            }
+
+            foreach (var invocation in declaration.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+            {
+                var verb = EndpointVerbOf(invocation);
+                if (verb is null
+                    || entries.Any(entry => string.Equals(entry.Method, verb, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                var entry = entries[0];
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.LS5018,
+                    MemberLocation(invocation),
+                    type.Name,
+                    "endpoint '" + type.Name + "' maps '" + verb + "' but litespec-model.json declares '"
+                        + entry.Method + "' for '" + entry.UseCaseId + "'"));
+            }
+        }
+    }
+
+    /// <summary>Reports a module entry that leaves a generated reader unregistered when the generated reader is in the compilation.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="index">The parsed model bridge index.</param>
+    /// <param name="type">The type under inspection.</param>
+    private static void CheckReaderRegistration(SymbolAnalysisContext context, LiteSpecModelIndex index, INamedTypeSymbol type)
+    {
+        const string moduleSuffix = "Module";
+        if (!type.Name.EndsWith(moduleSuffix, StringComparison.Ordinal)
+            || type.Name.Length <= moduleSuffix.Length)
+        {
+            return;
+        }
+
+        var stem = type.Name.Substring(0, type.Name.Length - moduleSuffix.Length);
+        var registrations = index.ReaderRegistrations
+            .Where(candidate => ModuleSlugMatches(candidate.Module, stem))
+            .ToList();
+        if (registrations.Count == 0)
+        {
+            return;
+        }
+
+        var sourceTypes = new List<INamedTypeSymbol>();
+        CollectSourceTypes(context.Compilation.SourceModule.GlobalNamespace, sourceTypes);
+
+        var generatedReaders = new List<string>();
+        var readerTrees = new HashSet<SyntaxTree>();
+        foreach (var registration in registrations)
+        {
+            if (string.IsNullOrEmpty(registration.ImplementationType)
+                || generatedReaders.Contains(registration.ImplementationType, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var candidate in sourceTypes.Where(source => string.Equals(source.Name, registration.ImplementationType, StringComparison.Ordinal)))
+            {
+                var generated = false;
+                foreach (var reference in candidate.DeclaringSyntaxReferences)
+                {
+                    if (reference.SyntaxTree is not null && IsGeneratedFile(reference.SyntaxTree))
+                    {
+                        generated = true;
+                        readerTrees.Add(reference.SyntaxTree);
+                    }
+                }
+
+                if (generated)
+                {
+                    generatedReaders.Add(registration.ImplementationType);
+                    break;
+                }
+            }
+        }
+
+        if (generatedReaders.Count == 0
+            || IsReaderWired(context.Compilation, generatedReaders, readerTrees, context.CancellationToken))
+        {
+            return;
+        }
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            Descriptors.LS5018,
+            IdentifierLocation(type),
+            type.Name,
+            "module '" + type.Name + "' does not register generated reader '" + generatedReaders[0]
+                + "' declared in litespec-model.json readerRegistrations"));
+    }
+
+    /// <summary>Returns true when the module slug names the type stem; otherwise false.</summary>
+    /// <param name="module">The declared module slug.</param>
+    /// <param name="stem">The type name without its Module suffix.</param>
+    /// <returns>True when the slug equals the stem, ignoring case and dashes; otherwise false.</returns>
+    private static bool ModuleSlugMatches(string? module, string stem)
+    {
+        if (module is null || module.Length == 0)
+        {
+            return false;
+        }
+
+        return string.Equals(module, stem, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(module.Replace("-", string.Empty), stem, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Returns true when generated wiring or a reference registers a generated reader; otherwise false.</summary>
+    /// <param name="compilation">The compilation under analysis.</param>
+    /// <param name="generatedReaders">The generated reader simple type names in the compilation.</param>
+    /// <param name="readerTrees">The syntax trees declaring those readers.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when any tree calls an AddGenerated method or references a reader implementation outside its own declaration.</returns>
+    private static bool IsReaderWired(
+        Compilation compilation, List<string> generatedReaders, HashSet<SyntaxTree> readerTrees, CancellationToken cancellationToken)
+    {
+        var readerNames = new HashSet<string>(generatedReaders, StringComparer.Ordinal);
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var root = tree.GetRoot(cancellationToken);
+            foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (SimpleInvocationName(invocation).StartsWith("AddGenerated", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            if (readerTrees.Contains(tree))
+            {
+                continue;
+            }
+
+            foreach (var node in root.DescendantNodes())
+            {
+                string? written = node switch
+                {
+                    IdentifierNameSyntax identifier => identifier.Identifier.Text,
+                    GenericNameSyntax generic => generic.Identifier.Text,
+                    _ => null,
+                };
+                if (written is not null && readerNames.Contains(written))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns the uppercase HTTP verb an endpoint mapping invocation writes, or null when it maps none.</summary>
+    /// <param name="invocation">The invocation syntax under inspection.</param>
+    /// <returns>The verb of a MapGet, MapPost, MapPut, MapPatch, or MapDelete call; otherwise null.</returns>
+    private static string? EndpointVerbOf(InvocationExpressionSyntax invocation) => SimpleInvocationName(invocation) switch
+    {
+        "MapGet" => "GET",
+        "MapPost" => "POST",
+        "MapPut" => "PUT",
+        "MapPatch" => "PATCH",
+        "MapDelete" => "DELETE",
+        _ => null,
+    };
+
+    /// <summary>Returns the simple name written last in an invocation expression.</summary>
+    /// <param name="invocation">The invocation syntax under inspection.</param>
+    /// <returns>The invoked member simple name, or an empty string when none resolves.</returns>
+    private static string SimpleInvocationName(InvocationExpressionSyntax invocation) => invocation.Expression switch
+    {
+        MemberAccessExpressionSyntax access => SimpleName(access.Name),
+        MemberBindingExpressionSyntax binding => binding.Name.Identifier.Text,
+        SimpleNameSyntax simple => simple.Identifier.Text,
+        _ => string.Empty,
+    };
+
+    /// <summary>Returns true when the type declaration carries the partial modifier; otherwise false.</summary>
+    /// <param name="declaration">The type declaration under inspection.</param>
+    /// <returns>True when the declaration is partial; otherwise false.</returns>
+    private static bool IsPartialDeclaration(TypeDeclarationSyntax declaration) =>
+        declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+
+    /// <summary>Returns the identifier location of one type declaration reference.</summary>
+    /// <param name="reference">The declaring syntax reference under inspection.</param>
+    /// <returns>The declaration identifier location, or the reference location when no type declaration resolves.</returns>
+    private static Location DeclarationLocation(SyntaxReference reference) =>
+        reference.GetSyntax() is TypeDeclarationSyntax declaration
+            ? declaration.Identifier.GetLocation()
+            : reference.GetSyntax().GetLocation();
 
     /// <summary>Returns true when any declaring syntax tree of the type sits inside a host composition folder (such as Hosting/Composition or Hosts/*/Seeding).</summary>
     /// <param name="type">The named type under inspection.</param>

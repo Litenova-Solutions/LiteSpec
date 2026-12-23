@@ -882,6 +882,54 @@ internal static class Descriptors
         "Integration event '{0}.{1}' {2}",
         "Contracts integration events never expose Domain types or personal data fields (Email, PhoneNumber, Address, HolderName, BuyerName, AttendeeName).");
 
+    /// <summary>The LS2090 descriptor: Raw storage table literal or raw SQL outside sanctioned Persistence slots.</summary>
+    public static readonly DiagnosticDescriptor LS2090 = Create("LS2090", LayersCategory, RepositoryWrites,
+        "Raw storage access outside sanctioned Persistence slot",
+        "'{0}' accesses raw storage '{1}' outside a sanctioned Persistence slot",
+        "Bans mt_doc_ literals and FromSql/ExecuteSql/NpgsqlCommand outside sanctioned Infrastructure/Persistence and Platform/Persistence slots.");
+
+    /// <summary>The LS2091 descriptor: Consumer-side duplicate cross-module reader or duplicate Ports model type.</summary>
+    public static readonly DiagnosticDescriptor LS2091 = Create("LS2091", LayersCategory, ModuleContracts,
+        "Duplicate cross-module reader or Ports model type",
+        "'{0}' duplicates owner-side contract reader or Ports model '{1}'",
+        "Refuses consumer-side I*Reader ports when an owner-side Contracts reader exists in litespec-model.json and flags duplicate Ports model types across modules.");
+
+    /// <summary>The LS2092 descriptor: Unreasoned or generatable custom handler.</summary>
+    public static readonly DiagnosticDescriptor LS2092 = Create("LS2092", LayersCategory, CommandHandlerStages,
+        "Hand-written handler lacks closed customHandlerReason or matches a generatable template",
+        "Handler '{0}' {1}",
+        "Requires customHandler: true with a closed customHandlerReason for every hand-written handler, and refuses custom handlers matching a generatable template.");
+
+    /// <summary>The LS2093 descriptor: Hand-written BackgroundService or IHostedService polling loop in a module.</summary>
+    public static readonly DiagnosticDescriptor LS2093 = Create("LS2093", LayersCategory, PerRecordWork,
+        "Hand-written hosted background loop in module project",
+        "Type '{0}' implements a hosted background loop in a module project; declare a recurring job instead",
+        "Refuses hand-written BackgroundService or IHostedService timer and polling loops inside module projects.");
+
+    /// <summary>The LS2094 descriptor: Undeclared HttpClient or duplicate named HttpClient registration.</summary>
+    public static readonly DiagnosticDescriptor LS2094 = Create("LS2094", LayersCategory, ContainerBuiltCollaborators,
+        "Undeclared or duplicate HttpClient usage",
+        "'{0}' {1}",
+        "Refuses HttpClient and IHttpClientFactory outside declared external-system adapters and refuses duplicate named HttpClient registrations.");
+
+    /// <summary>The LS2095 descriptor: Serialization or persistence attribute in Domain.</summary>
+    public static readonly DiagnosticDescriptor LS2095 = Create("LS2095", DomainCategory, DomainOuterLayers,
+        "Serialization or persistence attribute in Domain",
+        "Domain declaration '{0}' carries forbidden outer-layer attribute '{1}'",
+        "Refuses Json*, Bson*, Column, Table, Key, and Serializable attributes inside Domain code.");
+
+    /// <summary>The LS2096 descriptor: EF Core read query omits AsNoTracking.</summary>
+    public static readonly DiagnosticDescriptor LS2096 = Create("LS2096", LayersCategory, QueryProjection,
+        "EF Core read query omits AsNoTracking",
+        "Read query in '{0}' omits AsNoTracking()",
+        "Requires AsNoTracking() on EF Core query handlers and Infrastructure/Readers queries (projectors exempt).");
+
+    /// <summary>The LS2097 descriptor: False-pattern discipline violation.</summary>
+    public static readonly DiagnosticDescriptor LS2097 = Create("LS2097", LayersCategory, OuterLayerSrp,
+        "False-pattern discipline violation",
+        "'{0}' {1}",
+        "Bans *Mappings and *Orchestrator suffixes in Application, no-op Add* IServiceCollection extensions, extension methods on ICommandMediator/repositories/aggregates outside Platform/Kernel, and non-IMessageGuard *Guard types outside documented boundaries.");
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
@@ -1082,6 +1130,26 @@ internal static class Descriptors
 
     /// <summary>The LS5018 descriptor under its semantic name: Code disagrees with the synced litespec-model.json AdditionalFile bridge.</summary>
     public static readonly DiagnosticDescriptor SpecParity = LS5018;
+
+    /// <summary>The LS5019 descriptor: Analyzer rule severity lowered below error without a live exact-path waiver.</summary>
+    public static readonly DiagnosticDescriptor LS5019 = Create("LS5019", TraceabilityCategory, PointToRecords,
+        "LiteSpec analyzer severity lowered below error",
+        "Analyzer rule '{0}' is lowered to '{1}' without a live exact-path waiver",
+        "Inspects effective dotnet_diagnostic.LS*.severity options and reports an error on any lowering below error lacking a live exact-path waiver.",
+        compilationEnd: true);
+
+    /// <summary>The LS5019 descriptor under its semantic name.</summary>
+    public static readonly DiagnosticDescriptor SeverityLoweringMeta = LS5019;
+
+    /// <summary>The LS5020 descriptor: Model bridge litespec-model.json is missing or stale relative to records.</summary>
+    public static readonly DiagnosticDescriptor LS5020 = Create("LS5020", TraceabilityCategory, PointToRecords,
+        "Synced model bridge is missing or stale",
+        "Model bridge litespec-model.json {0}; run `litespec sync`",
+        "Reports at compilation end when .litespec/project.yaml is present in the workspace but litespec-model.json is missing, unparseable, or has a stale recordsHash.",
+        compilationEnd: true);
+
+    /// <summary>The LS5020 descriptor under its semantic name.</summary>
+    public static readonly DiagnosticDescriptor ModelBridgeFreshness = LS5020;
 
     /// <summary>Creates a diagnostic descriptor.</summary>
     /// <param name="id">The diagnostic identifier, such as LS1001.</param>

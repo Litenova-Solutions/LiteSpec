@@ -689,6 +689,69 @@ public sealed class InitCommandTests
         return RecordText.Read(schemaFile);
     }
 
+    /// <summary>Init with --bootstrap in a git repository ships the hooks and gate workflow and activates core.hooksPath.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "init with --bootstrap in a git repository activates the shipped hooks")]
+    public void BootstrapInGitRepositoryActivatesHooks()
+    {
+        using var consumer = TestCli.Temp("init-hooks");
+
+        var gitConfig = Path.Combine(consumer.Path, ".git", "config");
+        Directory.CreateDirectory(Path.GetDirectoryName(gitConfig)!);
+        Directory.CreateDirectory(Path.Combine(consumer.Path, ".git", "objects"));
+        Directory.CreateDirectory(Path.Combine(consumer.Path, ".git", "refs"));
+        File.WriteAllText(Path.Combine(consumer.Path, ".git", "HEAD"), "ref: refs/heads/main\n");
+        File.WriteAllText(gitConfig, "[core]\n");
+
+        var result = TestCli.Run("init", "--preset", "dotnet-svelte", "--bootstrap", "--size", "small", "--root", consumer.Path, "--name", "shop");
+
+        Assert.Equal(0, result.Status);
+        var preCommit = File.ReadAllText(Path.Combine(consumer.Path, ".githooks", "pre-commit"));
+        Assert.Contains("#!/usr/bin/env bash", preCommit, StringComparison.Ordinal);
+        Assert.Contains("set -euo pipefail", preCommit, StringComparison.Ordinal);
+        Assert.Contains("dotnet litespec sync --changed --check", preCommit, StringComparison.Ordinal);
+        Assert.Contains("dotnet litespec check --changed HEAD", preCommit, StringComparison.Ordinal);
+        var prePush = File.ReadAllText(Path.Combine(consumer.Path, ".githooks", "pre-push"));
+        Assert.Contains("dotnet litespec sync --check", prePush, StringComparison.Ordinal);
+        Assert.Contains("dotnet litespec check", prePush, StringComparison.Ordinal);
+        var workflow = File.ReadAllText(Path.Combine(consumer.Path, ".github", "workflows", "litespec-gate.yml"));
+        Assert.Contains("dotnet build -warnaserror", workflow, StringComparison.Ordinal);
+        Assert.Contains("dotnet litespec sync --check", workflow, StringComparison.Ordinal);
+        Assert.Contains("dotnet litespec check --release", workflow, StringComparison.Ordinal);
+        Assert.Contains("hooksPath = .githooks", File.ReadAllText(gitConfig), StringComparison.Ordinal);
+
+        var waiver = File.ReadAllText(Path.Combine(consumer.Path, ".litespec", "governance", "waivers", "starter-generated-placement", "starter-generated-placement.yaml"));
+        Assert.DoesNotContain("__GAP_EXPIRES_ON__", waiver, StringComparison.Ordinal);
+        Assert.DoesNotContain("__GAP_CREATED__", waiver, StringComparison.Ordinal);
+    }
+
+    /// <summary>Init fills the __GAP_CREATED__ token in a starter file with today and the __GAP_EXPIRES_ON__ token with the starter gap expiry.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "init fills the gap created token with today")]
+    public void BootstrapFillsTheGapCreatedToken()
+    {
+        using var home = TestCli.Temp("init-home");
+        using var consumer = TestCli.Temp("init-consumer");
+        FixtureHome(home.Path);
+
+        var hookDir = Path.Combine(home.Path, "templates", "bootstrap", "dotnet-svelte", ".githooks");
+        Directory.CreateDirectory(hookDir);
+        File.WriteAllText(
+            Path.Combine(hookDir, "pre-commit"),
+            "#!/usr/bin/env bash\n# created __GAP_CREATED__ expires __GAP_EXPIRES_ON__\nset -euo pipefail\n");
+
+        _ = TestCli.Run(
+            ["init", "--preset", "dotnet-svelte", "--bootstrap", "--size", "small", "--root", consumer.Path],
+            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
+
+        var today = DateTime.UtcNow.Date;
+        var hook = File.ReadAllText(Path.Combine(consumer.Path, ".githooks", "pre-commit"));
+        Assert.Contains($"created {today:yyyy-MM-dd}", hook, StringComparison.Ordinal);
+        Assert.Contains($"expires {today.AddDays(14):yyyy-MM-dd}", hook, StringComparison.Ordinal);
+        Assert.DoesNotContain("__GAP_CREATED__", hook, StringComparison.Ordinal);
+        Assert.DoesNotContain("__GAP_EXPIRES_ON__", hook, StringComparison.Ordinal);
+    }
+
     /// <summary>
     ///     Builds a self-contained LiteSpec checkout: a manifest with a version no
     ///     release ships, a minimal consumer template, the repository's scaffold

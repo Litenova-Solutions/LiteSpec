@@ -3,6 +3,7 @@ id: waiver/starter-generated-placement
 title: Starter Generated Placement
 summary: Generated starter files sit in folders the placement rules do not name for them.
 kind: gap
+created: __GAP_CREATED__
 waives:
 - code-placement-drift
 appliesTo:

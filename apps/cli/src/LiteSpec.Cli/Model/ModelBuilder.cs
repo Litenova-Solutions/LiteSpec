@@ -162,7 +162,7 @@ static partial class ModelBuilder
     internal static void SetChangedFiles(ProjectModel model, HashSet<string> files)
     {
         ScopedModulesStore.Remove(model);
-        ChangedFilesStore.Add(model, files);
+        ChangedFilesStore.AddOrUpdate(model, files);
     }
 
     /// <summary>Records the scoped modules of one model directly, for the scoped model view the checker runs.</summary>
@@ -830,14 +830,27 @@ static partial class ModelBuilder
     /// <param name="collectTimings">Whether to record the wall-clock milliseconds each load phase took.</param>
     /// <param name="forSync">Whether to skip frontend, scenario, test-run, and proof-ledger readers unused by sync, plus the syntax-cache prime the one-shot backend read replaces.</param>
     /// <param name="noSemanticCompile">Whether to skip the in-process semantic compilation on the dotnet backend read.</param>
+    /// <param name="changedFiles">The changed files of a scoped check, rooted or root-relative, or null for a full build. When given (and no single module or sync build is requested), the affected modules are computed from these paths before any backend source file parses, and only those modules' projects parse; a shared or root file in the set falls back to the full backend read.</param>
     /// <returns>The built project model.</returns>
-    public static ProjectModel Build(ConsumerConfig config, string? onlyModule = null, bool collectTimings = false, bool forSync = false, bool noSemanticCompile = false)
+    public static ProjectModel Build(ConsumerConfig config, string? onlyModule = null, bool collectTimings = false, bool forSync = false, bool noSemanticCompile = false, IReadOnlyCollection<string>? changedFiles = null)
     {
         var model = new ProjectModel
         {
             Config = config,
             OnlyModule = string.IsNullOrWhiteSpace(onlyModule) ? null : onlyModule,
         };
+
+        // A scoped build records its changed files before any reader runs, so the
+        // backend read below can limit parsing to the affected modules instead of
+        // parsing every module and filtering afterwards.
+        var scopedChangedFiles = changedFiles is not null && model.OnlyModule is null && !forSync
+            ? NormaliseChangedFiles(config, changedFiles)
+            : null;
+
+        if (scopedChangedFiles is not null)
+        {
+            SetChangedFiles(model, scopedChangedFiles);
+        }
         var timings = collectTimings ? TimingsOf(model) : null;
         var buildStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
         var backendMs = 0L;
@@ -852,11 +865,19 @@ static partial class ModelBuilder
         // never counted twice.
         var stacks = config.ReadsCode ? StackReaders.For(config, includeFrontends: !forSync) : null;
 
+        // A scoped build computes its affected modules from the changed paths and
+        // the records they cite before the backend read starts, so unaffected
+        // modules' source files never parse. A shared or root changed file makes
+        // the computation fall back to the full backend read.
+        var scopedBackendModules = scopedChangedFiles is not null && stacks?.Backend is DotnetBackendReader
+            ? ScopedBackendModules(config, model.OnlyModule, scopedChangedFiles)
+            : null;
+
         // A one-shot sync build never reuses the primed trees after its single
         // backend read, and that read already parses beside the record read, so
         // priming first would hash and parse every backend file twice in one run.
         var primedSyntaxFiles = !forSync && stacks?.Backend is DotnetBackendReader
-            ? PrimeSyntaxCache(config, onlyModule, model)
+            ? PrimeSyntaxCache(config, onlyModule, model, scopedBackendModules)
             : new HashSet<string>(StringComparer.Ordinal);
         var backendRun = stacks is null
             ? null
@@ -864,11 +885,13 @@ static partial class ModelBuilder
             {
                 var started = collectTimings ? Stopwatch.GetTimestamp() : 0;
                 var backendRead = stacks.Backend is DotnetBackendReader
-                    ? onlyModule is { Length: > 0 }
-                        ? DotnetBackendReader.ReadForModule(config, onlyModule, includeSemantics: !forSync, noSemanticCompile: noSemanticCompile)
-                        : forSync
-                            ? DotnetBackendReader.ReadWithoutSemantics(config)
-                            : DotnetBackendReader.ReadWithProblems(config, onParsed: null, onlyModule: null, includeSemantics: true, noSemanticCompile: noSemanticCompile)
+                    ? scopedBackendModules is not null
+                        ? ReadScopedBackend(config, scopedBackendModules, noSemanticCompile)
+                        : onlyModule is { Length: > 0 }
+                            ? DotnetBackendReader.ReadForModule(config, onlyModule, includeSemantics: !forSync, noSemanticCompile: noSemanticCompile)
+                            : forSync
+                                ? DotnetBackendReader.ReadWithoutSemantics(config)
+                                : DotnetBackendReader.ReadWithProblems(config, onParsed: null, onlyModule: null, includeSemantics: true, noSemanticCompile: noSemanticCompile)
                     : stacks.Backend.Read(config);
                 backendMs = collectTimings ? ElapsedMs(started, Stopwatch.GetTimestamp()) : 0;
 
@@ -1036,6 +1059,166 @@ static partial class ModelBuilder
         }
 
         return model;
+    }
+
+    /// <summary>The changed files as rooted full paths, so every later scope test compares one form; a path that cannot be rooted scopes nothing and is dropped.</summary>
+    /// <param name="config">The consumer configuration holding the root a relative path resolves against.</param>
+    /// <param name="changedFiles">The changed files as given by the caller, rooted or root-relative.</param>
+    /// <returns>The rooted changed file paths.</returns>
+    private static HashSet<string> NormaliseChangedFiles(ConsumerConfig config, IReadOnlyCollection<string> changedFiles)
+    {
+        var normalised = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in changedFiles)
+        {
+            if (string.IsNullOrWhiteSpace(file))
+            {
+                continue;
+            }
+
+            try
+            {
+                normalised.Add(Path.IsPathRooted(file)
+                    ? Path.GetFullPath(file)
+                    : Path.GetFullPath(Path.Combine(config.Root, file.Replace('/', Path.DirectorySeparatorChar))));
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // A path that cannot be rooted scopes nothing.
+            }
+        }
+
+        return normalised;
+    }
+
+    /// <summary>
+    ///     The modules a scoped backend read parses: the affected modules of the changed paths
+    ///     plus the modules whose records directly cite an affected record, computed from the
+    ///     records before any backend source file parses. Null when a changed file is shared or
+    ///     sits at the root, so the caller falls back to the full backend read; the module-less
+    ///     record changes under <c>.litespec/</c> (other than the project file) never fall back,
+    ///     because their dependents are exactly what the record citations name.
+    /// </summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="onlyModule">The module the backend read is limited to, or null.</param>
+    /// <param name="changed">The rooted changed file paths.</param>
+    /// <returns>The affected and direct dependent module names, or null for a full read.</returns>
+    private static HashSet<string>? ScopedBackendModules(ConsumerConfig config, string? onlyModule, HashSet<string> changed)
+    {
+        foreach (var file in changed)
+        {
+            if (IsSharedOrRootChangedFile(config, file))
+            {
+                return null;
+            }
+        }
+
+        var probe = new ProjectModel { Config = config, OnlyModule = onlyModule };
+        SetChangedFiles(probe, new HashSet<string>(changed, StringComparer.OrdinalIgnoreCase));
+        probe.Records.AddRange(RecordReader.Read(config).Records);
+
+        return ScopedModulesOf(probe);
+    }
+
+    /// <summary>Whether the changed file belongs to no module: a Kernel, Platform, host, test, frontend or other root file, or the project file itself. A module record file, a module code file (Contracts projects included), a module-less record file, and a cache file belong to the scoped read and never force the full fallback.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="file">The rooted changed file path.</param>
+    /// <returns>True when the file forces the full backend read.</returns>
+    private static bool IsSharedOrRootChangedFile(ConsumerConfig config, string file)
+    {
+        var full = Path.GetFullPath(file);
+
+        if (IsCacheFile(config, full))
+        {
+            return false;
+        }
+
+        if (RecordPlacement.ModuleOf(full, config) is { Length: > 0 })
+        {
+            return false;
+        }
+
+        if (SourceRoots.ModulePath(config, full) is { Length: > 0 })
+        {
+            return false;
+        }
+
+        var relative = Path.GetRelativePath(config.Root, full).Replace('\\', '/');
+
+        if (relative.StartsWith(".litespec/", StringComparison.Ordinal))
+        {
+            return relative.Equals(".litespec/project.yaml", StringComparison.Ordinal);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Reads the backend for the scoped modules only, one module read per module merged into
+    ///     one read: unaffected modules and the shared roots their reads skip never parse, while
+    ///     each module's own Contracts project parses with it. The merged semantics are the first
+    ///     module read that built a compilation, and the unavailable reason survives only when
+    ///     no module read built one.
+    /// </summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="modules">The affected and direct dependent module names.</param>
+    /// <param name="noSemanticCompile">Whether to skip the in-process semantic compilation.</param>
+    /// <returns>The merged backend read of the scoped modules.</returns>
+    private static BackendRead ReadScopedBackend(ConsumerConfig config, HashSet<string> modules, bool noSemanticCompile)
+    {
+        var merged = new CodeFacts();
+        var problems = new List<Finding>();
+        var trees = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
+        BackendSemantics? semantics = null;
+        string? unavailableReason = null;
+
+        foreach (var module in modules.OrderBy(name => name, StringComparer.Ordinal))
+        {
+            var read = DotnetBackendReader.ReadForModule(config, module, includeSemantics: true, noSemanticCompile: noSemanticCompile);
+            merged.Handlers.AddRange(read.Code.Handlers);
+            merged.Reactions.AddRange(read.Code.Reactions);
+            merged.Jobs.AddRange(read.Code.Jobs);
+            merged.Events.AddRange(read.Code.Events);
+            merged.OutboxDecisions.AddRange(read.Code.OutboxDecisions);
+            merged.EventProducers.AddRange(read.Code.EventProducers);
+            merged.StageSubscribedDomainEvents |= read.Code.StageSubscribedDomainEvents;
+            merged.Literals.AddRange(read.Code.Literals);
+            merged.Elements.AddRange(read.Code.Elements);
+            merged.StrayMarks.AddRange(read.Code.StrayMarks);
+            merged.Seeds.AddRange(read.Code.Seeds);
+            merged.Comments.AddRange(read.Code.Comments);
+            merged.Endpoints.AddRange(read.Code.Endpoints);
+            merged.AggregateMethods.AddRange(read.Code.AggregateMethods);
+            merged.AuditActions.AddRange(read.Code.AuditActions);
+            merged.DomainTypes.AddRange(read.Code.DomainTypes);
+            merged.RepositoryImplementations.AddRange(read.Code.RepositoryImplementations);
+            merged.KeyLiterals.UnionWith(read.Code.KeyLiterals);
+            problems.AddRange(read.Problems);
+
+            if (read.Trees is not null)
+            {
+                foreach (var (path, tree) in read.Trees)
+                {
+                    trees[path] = tree;
+                }
+            }
+
+            semantics ??= read.Semantics;
+
+            if (unavailableReason is null && read.SemanticUnavailableReason is { Length: > 0 } reason)
+            {
+                unavailableReason = reason;
+            }
+        }
+
+        problems.Sort((left, right) =>
+        {
+            var file = string.Compare(left.Path, right.Path, StringComparison.Ordinal);
+
+            return file != 0 ? file : left.Line.CompareTo(right.Line);
+        });
+
+        return new BackendRead(merged, problems, semantics, semantics is null ? unavailableReason : null, trees);
     }
 
     /// <summary>
@@ -1820,8 +2003,9 @@ static partial class ModelBuilder
     /// <param name="config">The consumer configuration naming the backend roots.</param>
     /// <param name="onlyModule">The module the backend read is limited to, or null for every project.</param>
     /// <param name="model">The built project model recording the cache counters.</param>
+    /// <param name="scopedModules">The affected modules of a scoped build, or null when the read is not scoped by changed files; when given, only their files prime.</param>
     /// <returns>The backend files whose tree the cache supplied.</returns>
-    private static HashSet<string> PrimeSyntaxCache(ConsumerConfig config, string? onlyModule, ProjectModel model)
+    private static HashSet<string> PrimeSyntaxCache(ConsumerConfig config, string? onlyModule, ProjectModel model, HashSet<string>? scopedModules = null)
     {
         var primed = new HashSet<string>(StringComparer.Ordinal);
         var stats = CacheStatsOf(model);
@@ -1833,7 +2017,11 @@ static partial class ModelBuilder
             {
                 try
                 {
-                    if (onlyModule is not { Length: > 0 } || ModelOptions.BelongsToModule(config, file, onlyModule))
+                    var kept = scopedModules is not null
+                        ? scopedModules.Any(module => ModelOptions.BelongsToModule(config, file, module))
+                        : onlyModule is not { Length: > 0 } || ModelOptions.BelongsToModule(config, file, onlyModule);
+
+                    if (kept)
                     {
                         files.Add(file);
                     }

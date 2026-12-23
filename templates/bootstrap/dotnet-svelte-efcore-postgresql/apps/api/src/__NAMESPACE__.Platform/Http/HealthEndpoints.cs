@@ -39,16 +39,13 @@ public static class HealthEndpoints
         __NAMESPACE__DbContext context,
         CancellationToken cancellationToken)
     {
-        try
+        if (await DatabaseReadinessProbe.IsReadyAsync(context, cancellationToken).ConfigureAwait(false))
         {
-            await context.Database.ExecuteSqlRawAsync("select 1", cancellationToken).ConfigureAwait(false);
             return Results.Json(new { status = "ready", stubAdapters = Array.Empty<string>() });
         }
-        catch (Exception)
-        {
-            return Results.Json(
-                new { status = "not-ready", stubAdapters = Array.Empty<string>() },
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
+
+        return Results.Json(
+            new { status = "not-ready", stubAdapters = Array.Empty<string>() },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }

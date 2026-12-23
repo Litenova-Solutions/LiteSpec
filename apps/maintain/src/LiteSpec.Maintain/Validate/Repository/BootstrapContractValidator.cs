@@ -56,6 +56,7 @@ internal sealed class BootstrapContractValidator
         "__NAMESPACE__",
         "__SCOPE__",
         "__LITESPEC_VERSION__",
+        "__GAP_CREATED__",
         "__GAP_EXPIRES_ON__",
     };
 

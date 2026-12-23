@@ -1407,6 +1407,94 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls2090.md",
+      "path": "analyzers/rules/ls2090",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2090: Raw Storage Access Outside Sanctioned Persistence Slot",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2091.md",
+      "path": "analyzers/rules/ls2091",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2091: Duplicate Cross-Module Reader or Ports Model Type",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2092.md",
+      "path": "analyzers/rules/ls2092",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2092: Unreasoned or Generatable Custom Handler",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2093.md",
+      "path": "analyzers/rules/ls2093",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2093: Hand-Written Hosted Background Loop in Module Project",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2094.md",
+      "path": "analyzers/rules/ls2094",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2094: Undeclared or Duplicate HttpClient Usage",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2095.md",
+      "path": "analyzers/rules/ls2095",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2095: Serialization or Persistence Attribute in Domain",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2096.md",
+      "path": "analyzers/rules/ls2096",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2096: EF Core Read Query Omits AsNoTracking",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2097.md",
+      "path": "analyzers/rules/ls2097",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2097: False-Pattern Discipline Violation",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls3001.md",
       "path": "analyzers/rules/ls3001",
       "style": "reference",
@@ -1799,6 +1887,28 @@
       "sections": [
         "Reference",
         "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls5019.md",
+      "path": "analyzers/rules/ls5019",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS5019: LiteSpec Analyzer Severity Lowered Below Error",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls5020.md",
+      "path": "analyzers/rules/ls5020",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS5020: Synced Model Bridge Missing or Stale",
+      "intent": "",
+      "sections": [
+        "Reference"
       ]
     },
     {

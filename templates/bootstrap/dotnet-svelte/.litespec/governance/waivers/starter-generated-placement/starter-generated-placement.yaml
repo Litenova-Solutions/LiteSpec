@@ -3,6 +3,7 @@ id: waiver/starter-generated-placement
 title: Starter Generated Placement
 summary: Sync writes the stored contract catalog and the Marten repository base outside the closed module and persistence folders.
 kind: gap
+created: __GAP_CREATED__
 waives:
 - code-placement-drift
 appliesTo:

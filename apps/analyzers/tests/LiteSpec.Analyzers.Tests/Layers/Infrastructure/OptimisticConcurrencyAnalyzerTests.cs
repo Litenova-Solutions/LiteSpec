@@ -34,6 +34,18 @@ public sealed class OptimisticConcurrencyAnalyzerTests
             {
             }
         }
+
+        namespace Claimwick.Spending.Platform.Persistence
+        {
+            public static class HybridAggregateMappingExtensions
+            {
+                public static Microsoft.EntityFrameworkCore.EntityBuilder<T> MapHybridAggregate<T>(
+                    this Microsoft.EntityFrameworkCore.EntityBuilder<T> builder,
+                    string tableName,
+                    string? schemaName = null,
+                    string payloadColumnType = "jsonb") => builder;
+            }
+        }
         """;
 
     /// <summary>The expense aggregate the test sources configure, declared in one file of each project.</summary>
@@ -264,6 +276,115 @@ public sealed class OptimisticConcurrencyAnalyzerTests
 
                     internal sealed class ExpenseRepository
                     {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2066 accepts an entity configuration that maps the aggregate through the hybrid aggregate helper.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#version-every-stored-aggregate</proves>
+    [Fact(DisplayName = "LS2066 accepts a MapHybridAggregate entity configuration")]
+    public Task AcceptsAMapHybridAggregateConfiguration() =>
+        Verify.AnalyzerAsync<OptimisticConcurrencyAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseConfiguration.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Platform.Persistence;
+                    using Microsoft.EntityFrameworkCore;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
+                    {
+                        internal void Configure(EntityBuilder<Expense> builder)
+                        {
+                            builder.MapHybridAggregate("expenses", "spending");
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2066 accepts an explicit xmin shadow property marked as a concurrency token.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#version-every-stored-aggregate</proves>
+    [Fact(DisplayName = "LS2066 accepts an explicit xmin concurrency token")]
+    public Task AcceptsAnExplicitXminConcurrencyToken() =>
+        Verify.AnalyzerAsync<OptimisticConcurrencyAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseConfiguration.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Microsoft.EntityFrameworkCore;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
+                    {
+                        internal void Configure(EntityBuilder<Expense> builder)
+                        {
+                            builder.Property<uint>("xmin").IsConcurrencyToken();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2066 reports an explicit xmin shadow property without a concurrency token marking.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#version-every-stored-aggregate</proves>
+    [Fact(DisplayName = "LS2066 reports an xmin property without IsConcurrencyToken")]
+    public Task ReportsAnXminPropertyWithoutAConcurrencyToken() =>
+        Verify.AnalyzerAsync<OptimisticConcurrencyAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseConfiguration.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Microsoft.EntityFrameworkCore;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class {|LS2066:ExpenseConfiguration|} : IEntityTypeConfiguration<Expense>
+                    {
+                        internal void Configure(EntityBuilder<Expense> builder)
+                        {
+                            builder.Property<uint>("xmin");
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2066 reports a MapHybridAggregate call on a builder that is not the hybrid aggregate helper.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-persistence#version-every-stored-aggregate</proves>
+    [Fact(DisplayName = "LS2066 reports a MapHybridAggregate call on a non-hybrid builder")]
+    public Task ReportsAMapHybridAggregateCallOnANonHybridBuilder() =>
+        Verify.AnalyzerAsync<OptimisticConcurrencyAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Expense),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseConfiguration.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence.Expenses;
+
+                    internal sealed class FakeBuilder
+                    {
+                        public FakeBuilder MapHybridAggregate(string tableName) => this;
+                    }
+
+                    internal sealed class {|LS2066:ExpenseConfiguration|}
+                    {
+                        internal void Configure(FakeBuilder builder)
+                        {
+                            builder.MapHybridAggregate("expenses");
+                        }
                     }
                     """),
             ],

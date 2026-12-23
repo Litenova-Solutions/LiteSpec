@@ -32,7 +32,7 @@ internal sealed class FieldValidator
     // different shapes on different record types. Only three guards stay.
     // (litespec/core/language#read-each-field-name-in-its-record-type)
     /// <summary>Gets the fields excepted from the ISO date name rule.</summary>
-    private static readonly HashSet<string> IsoDateNameExceptions = new(["effectiveFrom", "expiresOn", "today"], StringComparer.Ordinal);
+    private static readonly HashSet<string> IsoDateNameExceptions = new(["created", "effectiveFrom", "expiresOn", "today"], StringComparer.Ordinal);
 
     // The word-class names the schemas carry: a link verb holds links, a
     // closed-set noun holds an enum, and a prose noun holds text. A name

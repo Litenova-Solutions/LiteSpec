@@ -171,4 +171,14 @@ Rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS501
 - [LS2087: Duplicate Audit Definition](ls2087.md): More than one IAuditDefinition implementation targets the same message type.
 - [LS2088: Repository Query Lacks Scope Parameter](ls2088.md): Repository collection query method omits an explicit tenant or parent scope parameter.
 - [LS2089: Integration Event Contract Leak](ls2089.md): Contracts integration event exposes a Domain type or personal data field name.
+- [LS2090: Raw Storage Access Outside Sanctioned Persistence Slot](ls2090.md): Bans `mt_doc_` literals and raw SQL outside sanctioned Persistence slots.
+- [LS2091: Duplicate Cross-Module Reader or Ports Model Type](ls2091.md): Refuses consumer-side `I*Reader` ports duplicating owner-side contract readers.
+- [LS2092: Unreasoned or Generatable Custom Handler](ls2092.md): Requires closed `customHandlerReason` on hand-written handlers and refuses generatable templates.
+- [LS2093: Hand-Written Hosted Background Loop in Module Project](ls2093.md): Refuses hand-written `BackgroundService` or `IHostedService` loops in module projects.
+- [LS2094: Undeclared or Duplicate HttpClient Usage](ls2094.md): Refuses undeclared `HttpClient` usage and duplicate named `AddHttpClient` registrations.
+- [LS2095: Serialization or Persistence Attribute in Domain](ls2095.md): Refuses `Json*`, `Bson*`, and persistence attributes inside Domain code.
+- [LS2096: EF Core Read Query Omits AsNoTracking](ls2096.md): Requires `.AsNoTracking()` on EF Core read queries in query handlers and readers.
+- [LS2097: False-Pattern Discipline Violation](ls2097.md): Bans `*Mappings` and non-saga `*Orchestrator` types, no-op `Add*` extensions, banned extension targets, and non-interface `*Guard` types.
 - [LS4011: Unjustified Raw Acceptance Request](ls4011.md): Acceptance test outside Support/ calls world.SendAsync/ArrangeAsync/SendBytesAsync without a justifying comment above it.
+- [LS5019: LiteSpec Analyzer Severity Lowered Below Error](ls5019.md): Reports effective `dotnet_diagnostic.LS*.severity` lowerings lacking a live exact-path waiver.
+- [LS5020: Synced Model Bridge Missing or Stale](ls5020.md): Reports a missing, outdated, or stale `.litespec/generated/litespec-model.json` at compilation end.

@@ -26,7 +26,8 @@ static class SyncCommand
         Formats records, renders derived artifacts, writes all convention-derived sealed
         generated files for the project's stacks, persistence binding, and selected
         extensions, and updates AGENTS.md, .agents/rules/, and harness hooks.
-        With --check it writes nothing and exits 1 when any file would change.
+        With --check it writes nothing and exits 1 when any file would change, when a hand-written file
+        suppresses a generated file outside a sanctioned slot, or when the model bridge is stale.
         With --clients it also runs each configured client's OpenAPI export script and
         @hey-api/openapi-ts regeneration in its package folder, after the sync files
         are written. --clients cannot combine with --check, because regeneration writes files.
@@ -36,8 +37,9 @@ static class SyncCommand
         aggregate, reaction, job, process, or screen record (skipping existing files).
         With --module <module> or --kind <kind> it writes only that module's or kind's
         files, deletes only files inside that filtered scope, and stands down the
-        global orphan sweep, generated-region, frontend-record, model-bridge, and
-        agent-file passes, so other modules' and kinds' files stay untouched.
+        global orphan sweep, generated-region, frontend-record, and
+        agent-file passes (the model bridge still verifies and refreshes), so other modules' and
+        kinds' files stay untouched.
 
           --root       The consumer repository to read. Defaults to the working directory.
           --check      Write nothing; list each file that would change and exit 1 when any would.
@@ -181,7 +183,29 @@ static class SyncCommand
             var changedModules = ChangedModulesInGit(config.Root);
             if (changedModules.Count == 0)
             {
-                CliHost.Out.WriteLine(check ? "0 files would change." : "No changed module records; nothing to sync.");
+                // No module changed, so no scoped suppression discovery runs; the model
+                // bridge still verifies (check) or refreshes (write), so a stale bridge
+                // is caught on scoped pre-commit checks too.
+                var changedBridgeModel = ModelBuilder.Build(config, forSync: true);
+                var changedBridgeFile = ModelBridgeRenderer.BuildFile(changedBridgeModel);
+                var changedBridgeStale = IsBridgeStale(config.Root, changedBridgeFile);
+
+                if (check)
+                {
+                    if (changedBridgeStale)
+                    {
+                        CliHost.Out.WriteLine(PathText.Relative(config.Root, changedBridgeFile.AbsolutePath));
+                        CliHost.Out.WriteLine("1 files would change.");
+                        return 1;
+                    }
+
+                    CliHost.Out.WriteLine("0 files would change.");
+                    return 0;
+                }
+
+                ModelBridgeRenderer.WriteIfChanged(changedBridgeModel);
+                EnsureGitHooksActivated(config.Root);
+                CliHost.Out.WriteLine("No changed module records; nothing to sync.");
                 return 0;
             }
 
@@ -265,6 +289,26 @@ static class SyncCommand
             CliHost.Error.WriteLine(targetError);
         }
 
+        // Lock 2: a --check fails on every unauthorized hand-written suppressor
+        // in the active scope, beside the file drift reported below.
+        List<SyncAudit.SuppressedPair> unauthorizedSuppressors = [];
+        var suppressionDiscoveryFailed = false;
+
+        if (check)
+        {
+            (unauthorizedSuppressors, suppressionDiscoveryFailed) = UnauthorizedSuppressors(model, moduleFilter, kindFilter);
+
+            foreach (var pair in unauthorizedSuppressors)
+            {
+                var recordText = pair.RecordId.Length > 0 ? pair.RecordId : "an unknown record";
+                CliHost.Error.WriteLine(
+                    $"error: Hand-written file '{PathText.Relative(config.Root, pair.SuppressorPath)}' suppresses generated file '{PathText.Relative(config.Root, pair.GeneratedPath)}' for record '{recordText}'. Remove the hand-written file so sync writes the generated file, or move its code into a sanctioned slot (a partial companion, or a use case declared customHandler: true).");
+            }
+        }
+
+        var bridgeFile = ModelBridgeRenderer.BuildFile(model);
+        var bridgeStale = IsBridgeStale(config.Root, bridgeFile);
+
         // The read-and-compare runs in parallel into a pre-sized status array;
         // the changed list is then taken in plan order, so the reported and
         // written order stays exactly the sequential pass's order.
@@ -325,10 +369,10 @@ static class SyncCommand
 
             PruneEmptyParents(plan.Deletions, config);
 
-            if (!filtered)
-            {
-                ModelBridgeRenderer.WriteIfChanged(model);
-            }
+            // The model bridge refreshes in every write mode, filtered or not,
+            // so a partial sync never leaves a stale Bridge v2 behind.
+            ModelBridgeRenderer.WriteIfChanged(model);
+            EnsureGitHooksActivated(config.Root);
         }
 
         // A filtered sync writes only its scope: the generated-region and
@@ -344,6 +388,11 @@ static class SyncCommand
         reported.AddRange(renderedRegions);
         reported.AddRange(renderedFrontend);
 
+        if (check && bridgeStale)
+        {
+            reported.Add(PathText.Relative(config.Root, bridgeFile.AbsolutePath));
+        }
+
         foreach (var file in reported)
         {
             CliHost.Out.WriteLine(file);
@@ -353,7 +402,7 @@ static class SyncCommand
         CliHost.Out.WriteLine(check ? $"{total} files would change." : $"{total} files rewritten.");
         PrintSyncSummary(plan);
 
-        var exit = plan.Errors.Count > 0 || (check && total > 0) ? 1 : 0;
+        var exit = plan.Errors.Count > 0 || suppressionDiscoveryFailed || unauthorizedSuppressors.Count > 0 || (check && total > 0) ? 1 : 0;
 
         if (!filtered && LiteSpecHome.Root is not null && File.Exists(Path.Combine(config.Root, "AGENTS.md")))
         {
@@ -788,6 +837,97 @@ static class SyncCommand
     private static bool IsParseFailure(Finding finding) =>
         finding.Message.Contains("could not be read", StringComparison.Ordinal)
         || finding.Message.StartsWith("The glossary is not YAML", StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Discovers the unauthorized suppressed pairs in the active sync scope for Lock 2:
+    ///     every verified pair whose hand-written suppressor stands outside a sanctioned slot.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="moduleFilter">The module filter as passed on the command line, or null for every module.</param>
+    /// <param name="kindFilter">The kind filter as passed on the command line, or null for every kind.</param>
+    /// <returns>The unauthorized pairs in generated path order, and whether discovery failed.</returns>
+    private static (List<SyncAudit.SuppressedPair> Unauthorized, bool DiscoveryFailed) UnauthorizedSuppressors(
+        ProjectModel model, string? moduleFilter, string? kindFilter)
+    {
+        try
+        {
+            var report = SyncAudit.Build(
+                model,
+                new SyncPlan.SyncBuildOptions(FilterModule: moduleFilter, FilterKind: kindFilter),
+                includeAccurateContents: false);
+            var unauthorized = report.Suppressed
+                .Where(pair => !SyncAudit.IsSanctionedSuppressor(pair, model))
+                .OrderBy(pair => pair.GeneratedPath, StringComparer.Ordinal)
+                .ToList();
+            return (unauthorized, false);
+        }
+        catch (InvalidOperationException exception)
+        {
+            CliHost.Error.WriteLine($"error: Suppression discovery failed: {exception.Message}");
+            return ([], true);
+        }
+    }
+
+    /// <summary>Whether the model bridge file on disk differs from the rendered bridge, or is missing while the <c>.litespec</c> folder stands.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="bridgeFile">The rendered model bridge file.</param>
+    /// <returns>True when the bridge is stale.</returns>
+    private static bool IsBridgeStale(string root, SyncPlan.SyncedFile bridgeFile)
+    {
+        if (!Directory.Exists(Path.Combine(root, ".litespec")))
+        {
+            return false;
+        }
+
+        try
+        {
+            return !File.Exists(bridgeFile.AbsolutePath)
+                || File.ReadAllText(bridgeFile.AbsolutePath) != bridgeFile.Content;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    ///     Activates the consumer <c>.githooks</c> folder during a write-mode sync when the
+    ///     folder and a <c>.git</c> entry stand and <c>core.hooksPath</c> is unset: runs
+    ///     <c>git config core.hooksPath .githooks</c> best-effort, never failing the sync
+    ///     when <c>git</c> is unavailable.
+    /// </summary>
+    /// <param name="root">The consumer repository root.</param>
+    private static void EnsureGitHooksActivated(string root)
+    {
+        if (!Directory.Exists(Path.Combine(root, ".githooks")))
+        {
+            return;
+        }
+
+        if (!Directory.Exists(Path.Combine(root, ".git")) && !File.Exists(Path.Combine(root, ".git")))
+        {
+            return;
+        }
+
+        try
+        {
+            var current = ProcessRunner.Capture(
+                "git", ["config", "--get", "core.hooksPath"], root, TimeSpan.FromSeconds(15));
+
+            if (current.Status == 0 && current.Stdout.Trim().Length > 0)
+            {
+                return;
+            }
+
+            ProcessRunner.Capture(
+                "git", ["config", "core.hooksPath", ".githooks"], root, TimeSpan.FromSeconds(15));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Best-effort activation: a sync in a folder git cannot serve still
+            // writes every file; the next sync retries.
+        }
+    }
 
     /// <summary>Reads changed module record folders from <c>git status --porcelain</c>.</summary>
     /// <param name="root">The consumer repository root.</param>

@@ -21,7 +21,12 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>internal sealed class {Stem}ProcessOrchestrator</c> under
 ///     <c>Application/Processes/{Stem}/</c> carrying <c>Steps</c>, <c>after</c> waits,
 ///     <c>onHeld.retryAfter</c>, tenant-bearing <c>CorrelationKey</c>, and
-///     <c>completesWith</c>.
+///     <c>completesWith</c>. A step declaring <c>compensatedBy</c> renders a compensation
+///     method sending the compensating command behind <c>CompensateWithAsync</c>; a trigger
+///     naming an integration event binds the saga to its contract event type in Contracts;
+///     and a step declaring <c>fromOutcome</c> mappings captures the named earlier outcome
+///     fields into the process state and builds its command from them. The orchestrator
+///     carries a public parameterless constructor and a slash-free <c>SagaDefinitionId</c>.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ProcessDispatchRenderer
@@ -31,11 +36,13 @@ static class ProcessDispatchRenderer
     /// <param name="MethodName">The private C# method name executing this step.</param>
     /// <param name="Dispatch">The mapped command dispatch for this step.</param>
     /// <param name="After">The step keys this step waits for, in record order.</param>
+    /// <param name="Compensation">The mapped compensating command dispatch declared by <c>compensatedBy</c>, or null.</param>
     public sealed record ProcessStepSpec(
         string Id,
         string MethodName,
         ReactionDispatchRenderer.MappedDispatch Dispatch,
-        IReadOnlyList<string> After);
+        IReadOnlyList<string> After,
+        ReactionDispatchRenderer.MappedDispatch? Compensation = null);
 
     /// <summary>One constructor parameter or settable property of one command declaration found in source.</summary>
     /// <param name="TypeText">The parameter or property type text exactly as the declaration writes it.</param>
@@ -253,7 +260,9 @@ static class ProcessDispatchRenderer
     {
         var seenCommands = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var command in spec.Steps.Select(step => step.Dispatch.Command).Append(spec.CompletesWith.Command))
+        foreach (var command in spec.Steps.Select(step => step.Dispatch.Command)
+            .Concat(spec.Steps.Where(step => step.Compensation is not null).Select(step => step.Compensation!.Command))
+            .Append(spec.CompletesWith.Command))
         {
             if (command.Module.Equals(spec.Module, StringComparison.OrdinalIgnoreCase)
                 || !seenCommands.Add(command.UseCaseId)
@@ -301,6 +310,13 @@ static class ProcessDispatchRenderer
             if (runs.Length > 0)
             {
                 rawCommands.Add(runs);
+            }
+
+            var compensatedBy = SyncPlan.EntryText(entry, RecordFields.CompensatedBy);
+
+            if (compensatedBy.Length > 0)
+            {
+                rawCommands.Add(compensatedBy);
             }
         }
 
@@ -1970,6 +1986,11 @@ static class ProcessDispatchRenderer
         foreach (var step in spec.Steps)
         {
             usings.Add(step.Dispatch.Command.InputsNamespace);
+
+            if (step.Compensation is not null)
+            {
+                usings.Add(step.Compensation.Command.InputsNamespace);
+            }
         }
 
         var lines = new List<string>(SyncNaming.FileHeaderLines());
@@ -2000,7 +2021,12 @@ static class ProcessDispatchRenderer
         }
         lines.Add("{");
         lines.Add("    /// <summary>The saga definition identifier: the process record this orchestrator drives.</summary>");
-        lines.Add($"    public string SagaDefinitionId => \"{SyncNaming.EscapeLiteral(spec.ProcessId)}\";");
+        lines.Add($"    public string SagaDefinitionId => \"{SyncNaming.EscapeLiteral(spec.ProcessId.Replace('/', '.'))}\";");
+        lines.Add("");
+        lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{orchestratorName}\"/> class.</summary>");
+        lines.Add($"    public {orchestratorName}()");
+        lines.Add("    {");
+        lines.Add("    }");
 
         if (spec.RetryAfterTicks is { } retryTicks)
         {
@@ -2108,6 +2134,61 @@ static class ProcessDispatchRenderer
             lines.Add("    }");
         }
 
+        if (spec.Steps.Any(step => step.Compensation is not null))
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Compensates one completed step by sending its declared compensating command.</summary>");
+            lines.Add("    /// <param name=\"stepKey\">The key of the completed step to compensate.</param>");
+            lines.Add("    /// <param name=\"state\">The saga state.</param>");
+            lines.Add("    /// <param name=\"commands\">The command mediator.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+            lines.Add("    /// <returns>A task representing the asynchronous operation.</returns>");
+            lines.AddRange(SyncNaming.WrapArguments(
+                "public async Task CompensateWithAsync(",
+                ["string stepKey", $"{stateName} state", "ICommandMediator commands", "CancellationToken cancellationToken = default"],
+                ")",
+                "    "));
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(state);");
+            lines.Add("        ArgumentNullException.ThrowIfNull(commands);");
+            lines.Add("        switch (stepKey)");
+            lines.Add("        {");
+
+            foreach (var step in spec.Steps.Where(step => step.Compensation is not null))
+            {
+                lines.Add($"            case \"{SyncNaming.EscapeLiteral(step.Id)}\":");
+                lines.Add($"                await Compensate{Naming.Pascal(step.Id)}Async(state, commands, cancellationToken).ConfigureAwait(false);");
+                lines.Add("                return;");
+            }
+
+            lines.Add("        }");
+            lines.Add("");
+            lines.Add("        throw new ArgumentOutOfRangeException(nameof(stepKey), stepKey, \"Unknown process step key.\");");
+            lines.Add("    }");
+
+            foreach (var step in spec.Steps.Where(step => step.Compensation is not null))
+            {
+                var compensation = step.Compensation!;
+                lines.Add("");
+                lines.Add($"    /// <summary>Compensates the '{SyncNaming.EscapeXml(step.Id)}' step by sending {SyncNaming.EscapeXml(compensation.Command.UseCaseId)}.</summary>");
+                lines.Add("    /// <param name=\"state\">The saga state.</param>");
+                lines.Add("    /// <param name=\"commands\">The command mediator.</param>");
+                lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+                lines.Add("    /// <returns>A task representing the asynchronous operation.</returns>");
+                lines.AddRange(SyncNaming.WrapArguments(
+                    $"private async Task Compensate{Naming.Pascal(step.Id)}Async(",
+                    [$"{stateName} state", "ICommandMediator commands", "CancellationToken cancellationToken"],
+                    ")",
+                    "    "));
+                lines.Add("    {");
+                lines.Add($"        var command = {ReactionDispatchRenderer.BuildCommandConstruction(compensation.Command, compensation.ArgumentExpressions)};");
+                ReactionDispatchRenderer.EmitSettingsBlock(lines, "settings", compensation.IdempotencyKeyExpression, compensation.TenantIdExpression, "        ");
+                lines.Add("");
+                lines.Add("        await commands.SendAsync(command, settings, cancellationToken).ConfigureAwait(false);");
+                lines.Add("    }");
+            }
+        }
+
         lines.Add("}");
 
         TrimRenderedUsings(lines, spec.ProcessNamespace);
@@ -2142,7 +2223,7 @@ static class ProcessDispatchRenderer
             return false;
         }
 
-        if (!ReactionDispatchRenderer.TryResolveTrigger(model, target, process.Id, triggeredBy, allowIntegration: false, out var trigger, out var triggerError)
+        if (!ReactionDispatchRenderer.TryResolveTrigger(model, target, process.Id, triggeredBy, allowIntegration: true, out var trigger, out var triggerError)
             || trigger is null)
         {
             errors.Add(triggerError!);
@@ -2186,7 +2267,7 @@ static class ProcessDispatchRenderer
             retryAfterTicks = retryDuration.Ticks;
         }
 
-        var rawSteps = new List<(string Id, string Runs, List<string> After)>();
+        var rawSteps = new List<(string Id, string Runs, List<string> After, string CompensatedBy, Dictionary<string, string> FromOutcome)>();
 
         foreach (var entry in process.Objects(RecordFields.Steps))
         {
@@ -2206,7 +2287,23 @@ static class ProcessDispatchRenderer
             }
 
             var after = SyncPlan.EntryStrings(entry, RecordFields.After);
-            rawSteps.Add((stepId, runs, after));
+            var compensatedBy = SyncPlan.EntryText(entry, RecordFields.CompensatedBy);
+            var fromOutcome = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            if (entry.TryGetProperty(RecordFields.FromOutcome, out var fromOutcomeNode)
+                && fromOutcomeNode.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in fromOutcomeNode.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind == JsonValueKind.String
+                        && prop.Value.GetString() is { Length: > 0 } source)
+                    {
+                        fromOutcome[prop.Name] = source;
+                    }
+                }
+            }
+
+            rawSteps.Add((stepId, runs, after, compensatedBy, fromOutcome));
         }
 
         if (rawSteps.Count == 0)
@@ -2226,7 +2323,9 @@ static class ProcessDispatchRenderer
         var resolvedCommands = new Dictionary<string, ReactionDispatchRenderer.ResolvedCommand>(StringComparer.Ordinal);
         var orderedCommands = new List<ReactionDispatchRenderer.ResolvedCommand>();
 
-        foreach (var useCaseId in rawSteps.Select(step => step.Runs).Append(completesRuns))
+        foreach (var useCaseId in rawSteps.Select(step => step.Runs)
+            .Concat(rawSteps.Select(step => step.CompensatedBy).Where(id => id.Length > 0))
+            .Append(completesRuns))
         {
             var bare = Naming.StripFragment(useCaseId);
 
@@ -2246,6 +2345,29 @@ static class ProcessDispatchRenderer
             orderedCommands.Add(command);
         }
 
+        var fromOutcomeTargetsByCommand = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        foreach (var rawStep in rawSteps)
+        {
+            if (rawStep.FromOutcome.Count == 0)
+            {
+                continue;
+            }
+
+            var targetKey = Naming.StripFragment(rawStep.Runs);
+
+            if (!fromOutcomeTargetsByCommand.TryGetValue(targetKey, out var targets))
+            {
+                targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                fromOutcomeTargetsByCommand[targetKey] = targets;
+            }
+
+            foreach (var targetInput in rawStep.FromOutcome.Keys)
+            {
+                targets.Add(targetInput);
+            }
+        }
+
         var stateFields = new List<ProcessStateField>();
         var stateDomainFields = new List<DomainEventsRenderer.DomainEventField>();
         var seenProps = new HashSet<string>(StringComparer.Ordinal);
@@ -2262,6 +2384,12 @@ static class ProcessDispatchRenderer
                 var propName = ScaffoldNaming.PropertyName(input.Name);
 
                 if (!seenProps.Add(propName))
+                {
+                    continue;
+                }
+
+                if (fromOutcomeTargetsByCommand.TryGetValue(command.UseCaseId, out var outcomeTargets)
+                    && outcomeTargets.Contains(input.Name))
                 {
                     continue;
                 }
@@ -2285,6 +2413,73 @@ static class ProcessDispatchRenderer
                     input.Name,
                     csharpType,
                     input.Identifies));
+            }
+        }
+
+        var resolvedFromOutcomeByStep = new List<Dictionary<string, string>>(rawSteps.Count);
+
+        for (var stepIndex = 0; stepIndex < rawSteps.Count; stepIndex++)
+        {
+            var rawStep = rawSteps[stepIndex];
+            var resolvedSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            resolvedFromOutcomeByStep.Add(resolvedSources);
+
+            if (rawStep.FromOutcome.Count == 0)
+            {
+                continue;
+            }
+
+            var stepCommand = resolvedCommands[Naming.StripFragment(rawStep.Runs)];
+
+            foreach (var (targetInput, sourceRaw) in rawStep.FromOutcome.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (!stepCommand.Inputs.Any(input => string.Equals(input.Name, targetInput, StringComparison.OrdinalIgnoreCase)))
+                {
+                    errors.Add($"Process '{process.Id}' step '{rawStep.Id}' maps 'fromOutcome.{targetInput}' onto no input of '{stepCommand.UseCaseId}'.");
+                    return false;
+                }
+
+                var sourceSegments = sourceRaw.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                if (sourceSegments.Length > 1)
+                {
+                    var prefixIndex = rawSteps.FindIndex(candidate =>
+                        string.Equals(candidate.Id, sourceSegments[0], StringComparison.OrdinalIgnoreCase));
+
+                    if (prefixIndex >= 0 && prefixIndex >= stepIndex)
+                    {
+                        errors.Add($"Process '{process.Id}' step '{rawStep.Id}' maps 'fromOutcome.{targetInput}' from '{sourceRaw}', which names step '{sourceSegments[0]}' that is not an earlier step.");
+                        return false;
+                    }
+                }
+
+                var sourceName = FromOutcomeSourceNameOf(sourceRaw);
+
+                if (!triggerLookup.TryGetValue(sourceName, out var sourceField))
+                {
+                    errors.Add($"Process '{process.Id}' step '{rawStep.Id}' maps 'fromOutcome.{targetInput}' from outcome field '{sourceRaw}', which trigger '{trigger.EventId}' does not carry.");
+                    return false;
+                }
+
+                var sourceProp = ScaffoldNaming.PropertyName(sourceField.Name);
+                resolvedSources[targetInput] = sourceProp;
+
+                if (seenProps.Add(sourceProp))
+                {
+                    var csharpType = TriggerStateTypeOf(sourceField);
+                    stateFields.Add(new ProcessStateField(
+                        sourceField.Name,
+                        sourceProp,
+                        $"The outcome field '{sourceField.Name}' captured for step '{rawStep.Id}'.",
+                        csharpType,
+                        sourceField.Identifies,
+                        sourceField.PropertyName,
+                        sourceField.Type == "text"));
+                    stateDomainFields.Add(new DomainEventsRenderer.DomainEventField(
+                        sourceField.Name,
+                        csharpType,
+                        sourceField.Identifies));
+                }
             }
         }
 
@@ -2342,8 +2537,9 @@ static class ProcessDispatchRenderer
         var stepMethodNames = new HashSet<string>(StringComparer.Ordinal);
         var steps = new List<ProcessStepSpec>(rawSteps.Count);
 
-        foreach (var rawStep in rawSteps)
+        for (var stepIndex = 0; stepIndex < rawSteps.Count; stepIndex++)
         {
+            var rawStep = rawSteps[stepIndex];
             var command = resolvedCommands[Naming.StripFragment(rawStep.Runs)];
 
             if (!TryMapProcessCommand(
@@ -2354,13 +2550,30 @@ static class ProcessDispatchRenderer
                     tenantStateProp,
                     tenantStateIsText,
                     out var mapped,
+                    errors,
+                    resolvedFromOutcomeByStep[stepIndex]))
+            {
+                return false;
+            }
+
+            ReactionDispatchRenderer.MappedDispatch? compensation = null;
+
+            if (rawStep.CompensatedBy.Length > 0
+                && !TryMapProcessCommand(
+                    process.Id,
+                    resolvedCommands[Naming.StripFragment(rawStep.CompensatedBy)],
+                    stateFieldByProp,
+                    stateTriggerFields,
+                    tenantStateProp,
+                    tenantStateIsText,
+                    out compensation,
                     errors))
             {
                 return false;
             }
 
             var methodName = SyncNaming.UniqueName($"Execute{Naming.Pascal(rawStep.Id)}Async", stepMethodNames);
-            steps.Add(new ProcessStepSpec(rawStep.Id, methodName, mapped!, rawStep.After));
+            steps.Add(new ProcessStepSpec(rawStep.Id, methodName, mapped!, rawStep.After, compensation));
         }
 
         var completesCommand = resolvedCommands[Naming.StripFragment(completesRuns)];
@@ -2405,6 +2618,23 @@ static class ProcessDispatchRenderer
         return true;
     }
 
+    /// <summary>The outcome field name one <c>fromOutcome</c> source names: its last dotted segment, so step keys and the <c>outcome</c> segment are stripped.</summary>
+    /// <param name="source">The <c>fromOutcome</c> source text as written.</param>
+    /// <returns>The outcome field name.</returns>
+    private static string FromOutcomeSourceNameOf(string source)
+    {
+        var segments = source.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return segments.Length > 0 ? segments[^1] : source.Trim();
+    }
+
+    /// <summary>Resolves the C# type of one process state field captured from one trigger field.</summary>
+    /// <param name="field">The trigger field captured into state.</param>
+    /// <returns>The C# type name.</returns>
+    private static string TriggerStateTypeOf(ReactionDispatchRenderer.TriggerField field) =>
+        field.Type == "id"
+            ? ScaffoldNaming.IdType(field.Identifies)
+            : ScaffoldNaming.FieldType(field.Type, true);
+
     /// <summary>Maps one process step or completion command against the process state record.</summary>
     /// <param name="processId">The process identifier.</param>
     /// <param name="command">The command descriptor to map.</param>
@@ -2414,6 +2644,7 @@ static class ProcessDispatchRenderer
     /// <param name="tenantStateIsText">Whether the tenant property is plain text.</param>
     /// <param name="mapped">The mapped dispatch descriptor on success.</param>
     /// <param name="errors">The error list to append mapping failures to.</param>
+    /// <param name="fromOutcomeSources">Optional <c>fromOutcome</c> mappings of target input name to captured state property name.</param>
     /// <returns>True when all required inputs mapped; otherwise false.</returns>
     private static bool TryMapProcessCommand(
         string processId,
@@ -2423,7 +2654,8 @@ static class ProcessDispatchRenderer
         string? tenantStateProp,
         bool tenantStateIsText,
         out ReactionDispatchRenderer.MappedDispatch? mapped,
-        List<string> errors)
+        List<string> errors,
+        Dictionary<string, string>? fromOutcomeSources = null)
     {
         mapped = null;
         var args = new List<string>(command.Inputs.Count);
@@ -2432,7 +2664,11 @@ static class ProcessDispatchRenderer
         {
             var propName = ScaffoldNaming.PropertyName(input.Name);
 
-            if (input.Required && stateFieldByProp.ContainsKey(propName))
+            if (fromOutcomeSources is not null && fromOutcomeSources.TryGetValue(input.Name, out var sourceProp))
+            {
+                args.Add($"state.{sourceProp}");
+            }
+            else if (input.Required && stateFieldByProp.ContainsKey(propName))
             {
                 args.Add($"state.{propName}");
             }

@@ -79,11 +79,29 @@ static partial class Checker
     /// <returns>The check tagged Proof.</returns>
     private static TaggedCheck Proof(Action<ProjectModel, List<Finding>> run) => new(run, RecordLayer.Proof);
 
-    /// <summary>The findings cache format version: bumped whenever the key inputs or the cached findings layout change, so a scoped run never reuses findings an older checker stored.</summary>
-    private const string FindingsCacheVersion = "findings-cache-v5";
+    /// <summary>The findings cache format version: bumped whenever the key inputs or the cached findings layout change, so a scoped run never reuses findings an older checker stored. Version 6 keys scoped runs by their changed-file signature and scoped module set, so a warm <c>--changed</c> run cannot reuse or pollute the findings of a full check.</summary>
+    internal const string FindingsCacheVersion = "findings-cache-v6";
 
     /// <summary>The names of the checks that ran in the last timed check of each model, in reporting order.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, string[]> RanCheckNames = new();
+
+    /// <summary>The suppression plan of the last partition of each model, so waiver discovery runs once per check invocation on one model instead of once per repeated check of it.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, SuppressMemo> SuppressMemos = new();
+
+    /// <summary>The gate serializing suppression memo reads and writes, because a warm host can check one model from several requests.</summary>
+    private static readonly object SuppressGate = new();
+
+    /// <summary>One memoized suppression partition and the fingerprint of the inputs that produced it.</summary>
+    /// <param name="Key">The fingerprint of the findings, waiver records, record identities and date the partition was computed from.</param>
+    /// <param name="Result">The standing and covered findings the partition produced.</param>
+    private sealed class SuppressMemo(string Key, (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Result)
+    {
+        /// <summary>Gets the fingerprint of the inputs the memoized partition was computed from.</summary>
+        public string Key { get; } = Key;
+
+        /// <summary>Gets the standing and covered findings the memoized partition produced.</summary>
+        public (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Result { get; } = Result;
+    }
 
     /// <summary>Every check in reporting order. Each reads the built model and adds its findings to the list it is given.</summary>
     private static readonly TaggedCheck[] Checks =
@@ -98,6 +116,7 @@ static partial class Checker
         Any(GateChecks.Run),
         Any(RuleStatementChecks.Run),
         Any(WaiverChecks.Run),
+        Any((model, findings) => findings.AddRange(GitHooksChecks.Run(model))),
         Any(ProofChecks.Run),
         Implementation(ProofChecks.RunStepUnimplemented),
         Proof(ProofChecks.RunUnverified),
@@ -238,7 +257,7 @@ static partial class Checker
         Any(ContractChecks.RunIdentifiedParts),
         Any(CallerIdentifierChecks.Run),
         Any(SweepChecks.RunSystemCommandDerivedId),
-        Implementation(EscapeHatchChecks.Run),
+        Implementation(StrictEnforcementChecks.Run),
         Any(GraphChecks.RunExercises),
         Any(ContractChecks.RunDoors),
         Any(ExtensionFieldChecks.Run),
@@ -380,6 +399,20 @@ static partial class Checker
         foreach (var own in raised)
         {
             findings.AddRange(own);
+        }
+
+        // A backend read that tried semantic mode, failed, and fell back to syntax
+        // reports one global finding naming the concrete reason, so degraded facts
+        // never pass as a clean semantic inspection. The model command decides its
+        // outcome: reported in a normal check, blocking under --release.
+        if (model.BackendSemantics is null && model.SemanticUnavailableReason is { Length: > 0 } unavailable)
+        {
+            findings.Add(new Finding(
+                "semantic-read-degraded",
+                $"Backend semantic read degraded to syntax: {unavailable}",
+                Path.Combine(model.Config.Root, ".litespec", "project.yaml"),
+                1,
+                null));
         }
 
         // A project reports only the findings its layer claims cover.
@@ -623,6 +656,7 @@ static partial class Checker
             ["checker-version"] = FindingsCacheVersion,
             ["checks"] = ModelCacheStore.HashText(string.Join(",", Checks.Select(check => CheckName(check.Run)))),
             ["scope"] = ModelCacheStore.HashText(string.Join(",", scope.OrderBy(name => name, StringComparer.Ordinal))),
+            ["semantic-unavailable"] = model.SemanticUnavailableReason ?? "",
             ["only-module"] = model.OnlyModule ?? "",
             ["date"] = DateTime.UtcNow.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["shape"] = config.Shape,
@@ -880,6 +914,20 @@ static partial class Checker
                     entries[$"changed:{relative}"] = ModelCacheStore.HashFile(file);
                 }
             }
+
+            // The scoped diff signature: the changed paths themselves plus the affected
+            // module set, so two scoped runs over different diffs never share findings
+            // even when every file they read hashes alike.
+            entries["changed-signature"] = ModelCacheStore.HashText(
+                string.Join("\n", changed
+                    .Select(file => RelativeToRoot(config.Root, file))
+                    .OrderBy(path => path, StringComparer.Ordinal))
+                + "|"
+                + string.Join(",", scope.OrderBy(name => name, StringComparer.Ordinal)));
+        }
+        else
+        {
+            entries["changed-signature"] = "";
         }
 
         return ModelCacheStore.CombineHashes(entries.Select(entry => (entry.Key, entry.Value)));
@@ -1050,19 +1098,73 @@ static partial class Checker
         writer.WriteEndObject();
     }
 
-    /// <summary>Partitions findings into the ones that stand and the ones a waiver covers.</summary>
+    /// <summary>
+    ///     Partitions findings into the ones that stand and the ones a waiver covers. Suppression
+    ///     discovery is single-plan per check invocation: this partition is the one call a check
+    ///     makes, and a repeated check of the same model with unchanged findings, waiver records
+    ///     and date reuses the memoized partition instead of discovering waivers again.
+    /// </summary>
     /// <param name="model">The built project model the findings belong to.</param>
     /// <param name="findings">The findings from every check, in sorted order.</param>
     /// <returns>The standing findings and the suppressed findings.</returns>
     private static (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Suppress(
-        ProjectModel model, List<Finding> findings) =>
-        Suppression.Partition(
-            findings,
-            model.Records,
-            model.Config.Root,
-            DateTime.UtcNow.Date,
-            home => ModelBuilder.UseCaseOf(model, home)?.Id,
-            null);
+        ProjectModel model, List<Finding> findings)
+    {
+        var key = SuppressionKey(model, findings);
+
+        lock (SuppressGate)
+        {
+            if (SuppressMemos.TryGetValue(model, out var memo) && memo.Key == key)
+            {
+                return memo.Result;
+            }
+
+            var result = Suppression.Partition(
+                findings,
+                model.Records,
+                model.Config.Root,
+                DateTime.UtcNow.Date,
+                home => ModelBuilder.UseCaseOf(model, home)?.Id,
+                null);
+            SuppressMemos.Remove(model);
+            SuppressMemos.Add(model, new SuppressMemo(key, result));
+            return result;
+        }
+    }
+
+    /// <summary>The fingerprint of one suppression partition: the date, every record identity, every waiver record as written, and every finding identity.</summary>
+    /// <param name="model">The built project model the findings belong to.</param>
+    /// <param name="findings">The findings to partition, in sorted order.</param>
+    /// <returns>The combined SHA-256 fingerprint.</returns>
+    private static string SuppressionKey(ProjectModel model, List<Finding> findings)
+    {
+        var text = new StringBuilder();
+        text.Append(DateTime.UtcNow.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append('\n');
+
+        foreach (var record in model.Records)
+        {
+            if (!record.Derived)
+            {
+                text.Append(record.Id).Append('\n');
+            }
+        }
+
+        foreach (var waiver in model.Records.Where(record => !record.Derived && record.Type == "waiver"))
+        {
+            text.Append(waiver.Raw.GetRawText()).Append('\n');
+        }
+
+        foreach (var finding in findings)
+        {
+            text.Append(finding.Code).Append('|')
+                .Append(finding.Path).Append('|')
+                .Append(finding.Line).Append('|')
+                .Append(finding.Subject ?? "").Append('|')
+                .Append(finding.Message).Append('\n');
+        }
+
+        return ModelCacheStore.HashText(text.ToString());
+    }
 
     /// <summary>Whether the file sits under the project's implementation decisions folder.</summary>
     /// <param name="config">The consumer configuration holding the project root.</param>

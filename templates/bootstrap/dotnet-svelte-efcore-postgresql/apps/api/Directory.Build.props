@@ -11,6 +11,6 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
-    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json" Condition="Exists('$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json')" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)../../.litespec/generated/litespec-model.json" />
   </ItemGroup>
 </Project>

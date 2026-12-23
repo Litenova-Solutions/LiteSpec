@@ -3,6 +3,7 @@ id: waiver/starter-refusal-problem-catalog
 title: Starter Refusal Problem Catalog
 summary: The generated Health module entry delegates its refusal problem catalog to the generated wiring.
 kind: gap
+created: __GAP_CREATED__
 waives:
 - refusal-status-drift
 appliesTo:

@@ -3,6 +3,7 @@ id: waiver/starter-test-results-pending
 title: Starter Test Results Pending
 summary: A freshly initialized starter holds no recorded test results yet.
 kind: gap
+created: __GAP_CREATED__
 waives:
 - test-results-missing
 appliesTo:

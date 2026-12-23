@@ -3,6 +3,7 @@ id: waiver/starter-measures-pending
 title: Starter Measures Pending
 summary: A freshly initialized starter has recorded no passing measure run yet.
 kind: gap
+created: __GAP_CREATED__
 waives:
 - requirement-measure-missing
 appliesTo:

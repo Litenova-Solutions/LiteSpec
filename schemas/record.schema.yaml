@@ -568,6 +568,22 @@ $defs:
       - $ref: '#/$defs/settingId'
       - $ref: '#/$defs/readModelId'
       - $ref: '#/$defs/ruleTableId'
+      - type: object
+        additionalProperties: false
+        required:
+        - source
+        properties:
+          source:
+            anyOf:
+            - $ref: '#/$defs/aggregateId'
+            - $ref: '#/$defs/settingId'
+            - $ref: '#/$defs/readModelId'
+            - $ref: '#/$defs/ruleTableId'
+          purpose:
+            enum:
+            - snapshot
+            - guard
+            - lookup
   scenarioResultValue:
     anyOf:
     - $ref: '#/$defs/resultId'
@@ -1248,6 +1264,9 @@ $defs:
         type: boolean
       sign:
         $ref: '#/$defs/amountSign'
+      from:
+        description: Optional closed transform expression sourcing this output field from the aggregate, command, or act outcome.
+        $ref: '#/$defs/nonEmptyString'
     allOf:
     - $ref: '#/$defs/contractValueRules'
     - if:
@@ -2461,6 +2480,22 @@ $defs:
           minItems: 1
           items:
             $ref: '#/$defs/integrationEventField'
+      placement:
+        description: Where request fields are placed on the wire HTTP request.
+        enum:
+        - body
+        - query
+        - path
+        - header
+      envelope:
+        description: Optional JSON response wrapper property name unwrapped before deserialization.
+        $ref: '#/$defs/nonEmptyString'
+      onStatus:
+        description: Explicit mapping from HTTP status code strings to declared outcome names or refusal codes.
+        type: object
+        minProperties: 1
+        additionalProperties:
+          $ref: '#/$defs/nonEmptyString'
       cache:
         $ref: '#/$defs/nonEmptyString'
   erasureValue:
@@ -2960,6 +2995,9 @@ $defs:
         $ref: '#/$defs/classification'
       sign:
         $ref: '#/$defs/amountSign'
+      from:
+        description: Optional closed transform expression sourcing this output field from the aggregate, command, or act outcome.
+        $ref: '#/$defs/nonEmptyString'
       shape:
         description: The reusable input shape the input follows, by shape identifier.
         $ref: '#/$defs/shapeId'
@@ -4565,10 +4603,11 @@ $defs:
     type: string
     pattern: '^process/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$'
   processTriggerEvent:
-    description: The event that starts a process instance, named as one domain-event or module-event identifier.
+    description: The event that starts a process instance, named as one domain-event, module-event, or integration-event identifier.
     anyOf:
     - $ref: '#/$defs/domainEventId'
     - $ref: '#/$defs/moduleEventId'
+    - $ref: '#/$defs/integrationEventId'
   processStepKey:
     description: The key of one process step, naming the step inside its process.
     type: string
@@ -4602,6 +4641,12 @@ $defs:
       timeout:
         description: The maximum duration this process step may stay pending before timing out.
         $ref: '#/$defs/isoDuration'
+      fromOutcome:
+        description: Optional mapping from this step's command input names to earlier step outcome fields.
+        type: object
+        minProperties: 1
+        additionalProperties:
+          $ref: '#/$defs/nonEmptyString'
   flowPage:
     type: object
     additionalProperties: false
@@ -5025,6 +5070,58 @@ $defs:
       customHandler:
         description: Whether a hand-written handler owns this non-declarative use case in the sanctioned custom handler slot.
         type: boolean
+      customHandlerReason:
+        description: Closed justification reason required when customHandler is true.
+        enum:
+        - multi-aggregate-tx
+        - external-workflow
+        - bespoke-projection
+        - streaming-io
+        - cryptographic-flow
+        - bespoke-policy
+      creates:
+        description: Aggregate created by this command when creation is explicit.
+        x-reads-as: creates
+        x-read-back-as: created by
+        anyOf:
+        - type: boolean
+        - $ref: '#/$defs/aggregateId'
+      actArguments:
+        description: Optional closed argument transforms mapped onto the domain act parameters.
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - name
+          - from
+          properties:
+            name:
+              $ref: '#/$defs/nonEmptyString'
+            from:
+              $ref: '#/$defs/nonEmptyString'
+      calls:
+        description: Declarative external-system or collaborator calls invoked by the command handler before or after staging.
+        type: array
+        minItems: 1
+        items:
+          type: object
+          additionalProperties: false
+          required:
+          - operation
+          properties:
+            operation:
+              $ref: '#/$defs/nonEmptyString'
+            from:
+              type: object
+              additionalProperties:
+                $ref: '#/$defs/nonEmptyString'
+            into:
+              $ref: '#/$defs/nonEmptyString'
+      storeWhen:
+        description: Optional closed predicate controlling whether the generated command handler stages the aggregate.
+        $ref: '#/$defs/nonEmptyString'
       paging:
         $ref: '#/$defs/pagingValue'
       writes:
@@ -5216,7 +5313,45 @@ $defs:
       schedule:
         $ref: '#/$defs/scheduleObject'
       selection:
-        $ref: '#/$defs/nonEmptyString'
+        anyOf:
+        - $ref: '#/$defs/nonEmptyString'
+        - type: object
+          additionalProperties: false
+          required:
+          - kind
+          properties:
+            kind:
+              enum:
+              - retention-cutoff
+              - deadline
+              - custom-reader
+            aggregate:
+              $ref: '#/$defs/aggregateId'
+              x-reads-as: selects from
+              x-read-back-as: selected by
+            timestampField:
+              $ref: '#/$defs/nonEmptyString'
+            window:
+              $ref: '#/$defs/isoDuration'
+            excludeErasedField:
+              $ref: '#/$defs/nonEmptyString'
+            excludeHoldField:
+              $ref: '#/$defs/nonEmptyString'
+            orderBy:
+              $ref: '#/$defs/nonEmptyString'
+            port:
+              $ref: '#/$defs/nonEmptyString'
+            method:
+              $ref: '#/$defs/nonEmptyString'
+      defaults:
+        description: Literal scalar default values supplied to the command the recurring job dispatches.
+        type: object
+        minProperties: 1
+        additionalProperties:
+          anyOf:
+          - type: string
+          - type: number
+          - type: boolean
       batchSize:
         type: integer
       lease:
@@ -5475,6 +5610,31 @@ $defs:
             enum:
             - standard
             - none
+          auth:
+            type: object
+            additionalProperties: false
+            required:
+            - scheme
+            properties:
+              scheme:
+                enum:
+                - bearer
+                - api-key
+                - basic
+                - custom
+              header:
+                $ref: '#/$defs/nonEmptyString'
+              secretSetting:
+                $ref: '#/$defs/nonEmptyString'
+          retry:
+            type: object
+            additionalProperties: false
+            properties:
+              maxAttempts:
+                type: integer
+                minimum: 1
+              baseDelay:
+                $ref: '#/$defs/isoDuration'
       erasure:
         $ref: '#/$defs/erasureValue'
       optional:
@@ -5740,6 +5900,20 @@ $defs:
         uniqueItems: true
         items:
           $ref: '#/$defs/indexEntry'
+      readerPaging:
+        description: Optional default and maximum row limits for generated cross-module reader list lookups.
+        type: object
+        additionalProperties: false
+        required:
+        - defaultLimit
+        - maxLimit
+        properties:
+          defaultLimit:
+            type: integer
+            minimum: 1
+          maxLimit:
+            type: integer
+            minimum: 1
       terms:
         $ref: '#/$defs/termIdArray'
         x-reads-as: uses
@@ -5875,6 +6049,8 @@ $defs:
         enum:
         - gap
         - lasting
+      created:
+        $ref: '#/$defs/isoDate'
       terms:
         $ref: '#/$defs/termIdArray'
         x-reads-as: uses

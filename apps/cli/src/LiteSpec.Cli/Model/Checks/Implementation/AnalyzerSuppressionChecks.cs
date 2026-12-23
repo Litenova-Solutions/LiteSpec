@@ -21,9 +21,6 @@ internal static class AnalyzerSuppressionChecks
         "LB1017", "LB1023", "LB1024", "LB1029", "LB1032",
     };
 
-    /// <summary>The longest span, in days, a gap waiver may run from its start to its <c>expiresOn</c> date.</summary>
-    private const int MaximumGapDays = 30;
-
     /// <summary>One budget entry for a watched budget rule in an editorconfig or globalconfig file.</summary>
     private static readonly Regex BudgetEntry = new(
         @"^\s*litespec\.(?<rule>LS2043|LS2074|LS1028|LS2078)\.(?<key>[A-Za-z0-9_]+)\s*=\s*(?<value>[0-9]+)",
@@ -34,7 +31,12 @@ internal static class AnalyzerSuppressionChecks
         @"<(?<property>LiteSpecImplementation|LiteSpecProof|LiteSpecLayer|RunAnalyzersDuringBuild|RunAnalyzers)\b[^>]*>(?<value>[^<]*)</(?<property2>LiteSpecImplementation|LiteSpecProof|LiteSpecLayer|RunAnalyzersDuringBuild|RunAnalyzers)\s*>",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    /// <summary>The finding code every lowering, budget raise, and MSBuild override in this check reports.</summary>
+    /// <summary>One <c>&lt;Compile Remove&gt;</c> item entry in a build file, with the removed source path it names.</summary>
+    private static readonly Regex CompileRemove = new(
+        "<Compile\\s+Remove\\s*=\\s*(?:\"(?<detail>[^\"]*)\"|'(?<detail2>[^']*)')",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>The finding code every lowering, budget raise, MSBuild override, and compile removal in this check reports.</summary>
     private const string FindingCode = "analyzer-lowering-unrecorded";
 
     /// <summary>
@@ -42,12 +44,14 @@ internal static class AnalyzerSuppressionChecks
     ///     required LiteBus rules lowered or suppressed in an .editorconfig, a
     ///     .globalconfig, a NoWarn element, a #pragma warning disable or a
     ///     SuppressMessage, every raise of an LS2043, LS2074, LS1028, or LS2078
-    ///     budget in an .editorconfig or .globalconfig, and every MSBuild
-    ///     LiteSpecImplementation, LiteSpecProof, or LiteSpecLayer override and
-    ///     every RunAnalyzers or RunAnalyzersDuringBuild set to false in a
-    ///     Directory.Build.props, Directory.Build.targets, Directory.Packages.props
-    ///     or project file, while no live waiver names the exact lowered rule or
-    ///     property on the exact file the lowering states. A waiver names the
+    ///     budget in an .editorconfig or .globalconfig, every MSBuild
+    ///     LiteSpecImplementation, LiteSpecProof, or LiteSpecLayer override,
+    ///     every RunAnalyzers or RunAnalyzersDuringBuild set to false, and every
+    ///     <c>&lt;Compile Remove&gt;</c> entry that takes compiled sources out of
+    ///     a build, in a Directory.Build.props, Directory.Build.targets,
+    ///     Directory.Packages.props or project file, while no live waiver names
+    ///     the exact lowered rule or property on the exact file the lowering
+    ///     states. A waiver names the
     ///     rule in its single <c>waives</c> item and the file in its <c>paths</c>;
     ///     a waiver naming only the finding code covers the same exact path and
     ///     no other. A lasting waiver never covers an analyzer lowering.
@@ -131,6 +135,27 @@ internal static class AnalyzerSuppressionChecks
                 ReaderIsQualified = true,
             });
         }
+
+        foreach (var removal in CompileRemoves(files))
+        {
+            var relative = Relative(root, removal.File);
+
+            if (Covered(waivers, "CompileRemove", relative))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding(
+                FindingCode,
+                $"Project file '{Path.GetFileName(removal.File)}' removes source file '{removal.Detail}' with <Compile Remove> in '{relative}' with no live waiver covering '{FindingCode}' on path '{relative}'.",
+                removal.File,
+                removal.Line,
+                null)
+            {
+                Reader = Finding.RoslynReader,
+                ReaderIsQualified = true,
+            });
+        }
     }
 
     /// <summary>Whether this finding code watches the rule: every LiteSpec rule, and the required LiteBus rules.</summary>
@@ -157,7 +182,8 @@ internal static class AnalyzerSuppressionChecks
     /// <summary>
     ///     Every waiver that can cover an analyzer lowering: its single <c>waives</c> item, its
     ///     exact paths, and a live span for its kind. A gap waiver lives inside its thirty-day
-    ///     span and until its expiry date. A lasting waiver never lives here, because no perpetual
+    ///     span and until its expiry date, at the tighter banned-family caps when it names this
+    ///     finding code. A lasting waiver never lives here, because no perpetual
     ///     waiver covers an analyzer rule. A waiver with no stated kind lives by its expiry date
     ///     alone, and never with no expiry date.
     /// </summary>
@@ -181,7 +207,10 @@ internal static class AnalyzerSuppressionChecks
                 record.Ids(RecordFields.Paths).Select(ExactPath).Where(path => path is not null).Select(path => path!),
                 StringComparer.Ordinal);
 
-            if (paths.Count == 0 || !Live(record, today))
+            var bannedFamily = Suppression.IsLastingBanned(covers[0].Trim());
+            var targets = record.Ids(RecordFields.AppliesTo).Count + paths.Count;
+
+            if (paths.Count == 0 || !Live(record, today, bannedFamily, targets))
             {
                 continue;
             }
@@ -192,11 +221,19 @@ internal static class AnalyzerSuppressionChecks
         return waivers;
     }
 
-    /// <summary>Whether a waiver is live for an analyzer lowering today, under the span its kind allows.</summary>
+    /// <summary>
+    ///     Whether a waiver is live for an analyzer lowering today, under the span its kind
+    ///     allows. A waiver naming this finding code itself belongs to a lasting-banned
+    ///     family, so its span and its combined appliesTo and paths target count follow the
+    ///     banned-family caps in <see cref="Suppression" />; a waiver naming one exact rule
+    ///     or property follows the general gap span.
+    /// </summary>
     /// <param name="record">The waiver record.</param>
     /// <param name="today">Today's date.</param>
+    /// <param name="bannedFamily">Whether the waiver names a lasting-banned finding code.</param>
+    /// <param name="targets">The waiver's combined appliesTo and paths target count.</param>
     /// <returns>True when the waiver holds an analyzer lowering today.</returns>
-    private static bool Live(Record record, DateOnly today)
+    private static bool Live(Record record, DateOnly today, bool bannedFamily, int targets)
     {
         var expiresOn = record.Field(RecordFields.ExpiresOn);
         var expires = default(DateOnly);
@@ -211,6 +248,11 @@ internal static class AnalyzerSuppressionChecks
                     return false;
                 }
 
+                if (bannedFamily && targets > Suppression.MaximumBannedFamilyTargets)
+                {
+                    return false;
+                }
+
                 var created = record.Field(RecordFields.Created);
                 var anchor = created is not null && IsoDate(created, out var stated) ? stated : today;
 
@@ -220,15 +262,32 @@ internal static class AnalyzerSuppressionChecks
                 }
 
                 var span = expires.DayNumber - anchor.DayNumber;
+                var maximumSpan = bannedFamily ? Suppression.MaximumBannedFamilyGapDays : Suppression.MaximumGapDays;
 
-                return span >= 0 && span <= MaximumGapDays;
+                return span >= 0 && span <= maximumSpan;
             }
 
             case "lasting":
                 return false;
 
             default:
-                return expiresOn is not null && hasExpiry && today <= expires;
+            {
+                if (expiresOn is null || !hasExpiry || today > expires)
+                {
+                    return false;
+                }
+
+                if (!bannedFamily)
+                {
+                    return true;
+                }
+
+                var span = expires.DayNumber - today.DayNumber;
+
+                return targets <= Suppression.MaximumBannedFamilyTargets
+                    && span >= 0
+                    && span <= Suppression.MaximumBannedFamilyGapDays;
+            }
         }
     }
 
@@ -364,6 +423,38 @@ internal static class AnalyzerSuppressionChecks
         return overrides;
     }
 
+    /// <summary>Every <c>&lt;Compile Remove&gt;</c> entry in a build file, in file and line order: the detection folded here from the deleted escape-hatch check, so a project file that takes compiled sources out of the build reports like every other unrecorded lowering.</summary>
+    /// <param name="files">Every file under the project root, outside the skipped folders, in ordinal path order.</param>
+    /// <returns>Every compile removal the build files state; empty when they state none.</returns>
+    private static List<CompileRemoveEntry> CompileRemoves(IReadOnlyList<string> files)
+    {
+        var removals = new List<CompileRemoveEntry>();
+
+        foreach (var file in ProjectFiles(files))
+        {
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (Match match in CompileRemove.Matches(text))
+            {
+                var detail = match.Groups["detail"].Success
+                    ? match.Groups["detail"].Value
+                    : match.Groups["detail2"].Value;
+                removals.Add(new CompileRemoveEntry(detail, file, LineOf(text, match.Index)));
+            }
+        }
+
+        return removals;
+    }
+
     /// <summary>The canonical casing of an MSBuild override property name.</summary>
     /// <param name="property">The property name as the build file states it.</param>
     /// <returns>The property name in its standard casing.</returns>
@@ -478,6 +569,12 @@ internal static class AnalyzerSuppressionChecks
     /// <param name="File">The absolute path of the config file.</param>
     /// <param name="Line">The 1-based line that states the raise.</param>
     private sealed record BudgetRaise(string Rule, string Key, int Value, string File, int Line);
+
+    /// <summary>One <c>&lt;Compile Remove&gt;</c> entry in a build file.</summary>
+    /// <param name="Detail">The removed source path the entry names.</param>
+    /// <param name="File">The absolute path of the build file.</param>
+    /// <param name="Line">The 1-based line that states the removal.</param>
+    private sealed record CompileRemoveEntry(string Detail, string File, int Line);
 
     /// <summary>One MSBuild override property set in a build file.</summary>
     /// <param name="Property">The property name, in its standard casing.</param>

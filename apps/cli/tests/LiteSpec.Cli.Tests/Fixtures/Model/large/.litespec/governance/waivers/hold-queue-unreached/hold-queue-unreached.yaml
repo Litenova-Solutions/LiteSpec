@@ -2,12 +2,13 @@ type: waiver
 id: waiver/hold-queue-unreached
 title: Hold queue unreached
 kind: gap
+created: 2026-12-22
 waives:
 - intent-unreached
 appliesTo:
 - feature/hold-queue
 reason: The hold queue ships after the borrowing flow proves out.
 exitWhen: The hold queue holds no requirement yet. The gap closes when its first requirement lands.
-expiresOn: 2027-01-10
+expiresOn: 2027-01-04
 closedBy:
 - feature/hold-queue
