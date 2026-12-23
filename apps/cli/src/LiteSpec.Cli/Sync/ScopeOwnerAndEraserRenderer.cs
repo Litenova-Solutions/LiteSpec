@@ -126,6 +126,9 @@ internal static class ScopeOwnerAndEraserRenderer
 
             var idNamespace = PlatformTypeLocator.ResolveAnyTypeNamespace(model, aggregate.Pascal + "Id")
                 ?? moduleNamespace + ".Domain." + aggregate.Plural + ".Identifiers";
+            var tenantTypeNamespace = aggregate.TenantTypeName is not ("Guid" or "string")
+                ? PlatformTypeLocator.ResolveAnyTypeNamespace(model, aggregate.TenantTypeName)
+                : null;
             files.Add(new GeneratedFile(
                 path,
                 RenderScopeOwner(
@@ -134,6 +137,7 @@ internal static class ScopeOwnerAndEraserRenderer
                     persistence.IsEfCore,
                     moduleNamespace,
                     idNamespace,
+                    tenantTypeNamespace,
                     readContextNamespace,
                     useQueryMethod,
                     scopeLookupNamespace)));
@@ -350,6 +354,7 @@ internal static class ScopeOwnerAndEraserRenderer
     /// <param name="useEfCore">Whether the lookup queries EF Core instead of Marten.</param>
     /// <param name="moduleNamespace">The namespace of the owning module.</param>
     /// <param name="idNamespace">The namespace declaring the aggregate identifier.</param>
+    /// <param name="tenantTypeNamespace">Optional namespace declaring the typed tenant identifier, or null for primitive tenant types.</param>
     /// <param name="readContextNamespace">The namespace declaring <c>IReadDbContext</c> under EF Core.</param>
     /// <param name="useQueryMethod">Whether <c>IReadDbContext</c> exposes <c>Query</c> instead of <c>Set</c>.</param>
     /// <param name="scopeLookupNamespace">The namespace declaring <c>IScopeOwnerLookup</c> when the platform declares it, or null.</param>
@@ -360,6 +365,7 @@ internal static class ScopeOwnerAndEraserRenderer
         bool useEfCore,
         string moduleNamespace,
         string idNamespace,
+        string? tenantTypeNamespace,
         string readContextNamespace,
         bool useQueryMethod,
         string? scopeLookupNamespace)
@@ -375,6 +381,11 @@ internal static class ScopeOwnerAndEraserRenderer
             domainNamespace,
             idNamespace,
         };
+
+        if (tenantTypeNamespace is { Length: > 0 })
+        {
+            usings.Add(tenantTypeNamespace);
+        }
 
         if (useEfCore)
         {
@@ -466,8 +477,11 @@ internal static class ScopeOwnerAndEraserRenderer
             lines.Add($"        var tenant = await _session.Query<{aggregate.Pascal}>()");
         }
 
+        var selectExpr = string.Equals(aggregate.TenantTypeName, "string", StringComparison.Ordinal)
+            ? $"candidate.{aggregate.TenantProperty}"
+            : $"({aggregate.TenantTypeName}?)candidate.{aggregate.TenantProperty}";
         lines.Add("            .Where(candidate => candidate.Id == id)");
-        lines.Add($"            .Select(candidate => candidate.{aggregate.TenantProperty}{aggregate.TenantUnwrap})");
+        lines.Add($"            .Select(candidate => {selectExpr})");
         lines.Add("            .FirstOrDefaultAsync(cancellationToken)");
         lines.Add("            .ConfigureAwait(false);");
         lines.Add("");

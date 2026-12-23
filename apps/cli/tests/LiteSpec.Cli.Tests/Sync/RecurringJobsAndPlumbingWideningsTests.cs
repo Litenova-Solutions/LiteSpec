@@ -206,7 +206,7 @@ public sealed class RecurringJobsAndPlumbingWideningsTests
         Assert.Contains("private readonly IReadDbContext _readContext;", owner.Content, StringComparison.Ordinal);
         Assert.Contains("_readContext.Set<Subscription>().AsNoTracking()", owner.Content, StringComparison.Ordinal);
         Assert.Contains(".Where(candidate => candidate.Id == id)", owner.Content, StringComparison.Ordinal);
-        Assert.Contains(".Select(candidate => candidate.TenantId)", owner.Content, StringComparison.Ordinal);
+        Assert.Contains(".Select(candidate => (Guid?)candidate.TenantId)", owner.Content, StringComparison.Ordinal);
         Assert.Contains("Task<Guid?> FindOwnerIdAsync(SubscriptionId id", owner.Content, StringComparison.Ordinal);
         Assert.Contains("Task<Guid?> FindOrganizerIdAsync(Guid recordId", owner.Content, StringComparison.Ordinal);
         Assert.Contains("SubscriptionId.From(recordId)", owner.Content, StringComparison.Ordinal);
