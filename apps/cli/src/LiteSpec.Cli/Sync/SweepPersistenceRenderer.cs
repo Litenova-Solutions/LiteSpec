@@ -589,6 +589,10 @@ internal static class SweepPersistenceRenderer
     private static HashSet<string> MappedColumnsOf(ProjectModel model, SweepSpec spec)
     {
         var mapped = new HashSet<string>(StringComparer.Ordinal) { "Id", "State", "TenantId" };
+        if (SyncNaming.TenantIdentifierNameOf(model.Config.TenancyTenantTerm) is { } configuredTenant)
+        {
+            mapped.Add(configuredTenant);
+        }
         if (model.ById.TryGetValue(spec.AggregateId, out var aggregate))
         {
             foreach (var index in SyncPlan.IndexesOf(aggregate))

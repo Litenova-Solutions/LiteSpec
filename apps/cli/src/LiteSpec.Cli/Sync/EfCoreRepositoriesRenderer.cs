@@ -608,9 +608,8 @@ static class EfCoreRepositoriesRenderer
 
         var hasInterfaceTenantTypes = types.Count > 0;
 
-        if (types.Count == 0 && model.Config.TenancyTenantTerm is { Length: > 0 } tenantTerm)
+        if (types.Count == 0 && SyncNaming.TenantIdentifierNameOf(model.Config.TenancyTenantTerm) is { } tenantTypeName)
         {
-            var tenantTypeName = SyncNaming.ModulePascal(tenantTerm) + "Id";
             var qualified = Qualify(tenantTypeName);
 
             if (!qualified.Contains('.', StringComparison.Ordinal))
@@ -834,9 +833,7 @@ static class EfCoreRepositoriesRenderer
         bool hasInterfaceTenantTypes)
     {
         var declared = DeclaredPropertyNamesOf(record);
-        var tenancyProperty = model.Config.TenancyTenantTerm is { Length: > 0 } term
-            ? SyncNaming.ModulePascal(term) + "Id"
-            : null;
+        var tenancyProperty = SyncNaming.TenantIdentifierNameOf(model.Config.TenancyTenantTerm);
         var candidates = new List<string>();
 
         void AddCandidate(string? typeText)

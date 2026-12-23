@@ -350,6 +350,22 @@ static class SyncNaming
         "",
     ];
 
+    /// <summary>Returns the PascalCase tenant identifier name (for example <c>OrganizerId</c> from <c>term/organizer</c> or <c>WorkspaceId</c> from <c>workspace</c>), or null when empty.</summary>
+    /// <param name="tenancyTenantTerm">The configured <c>tenancy.tenant</c> value, which may carry a <c>term/</c> prefix.</param>
+    /// <returns>The PascalCase identifier property/type name, or null.</returns>
+    public static string? TenantIdentifierNameOf(string? tenancyTenantTerm)
+    {
+        if (string.IsNullOrWhiteSpace(tenancyTenantTerm))
+        {
+            return null;
+        }
+
+        var raw = Identifiers.TrySplit(tenancyTenantTerm, out _, out _, out var termName) && termName.Length > 0
+            ? termName
+            : tenancyTenantTerm.Trim();
+        return ModulePascal(raw) + "Id";
+    }
+
     /// <summary>Splits a PascalCase identifier into word and acronym segments.</summary>
     /// <param name="name">The PascalCase identifier.</param>
     /// <returns>The word segments in order.</returns>

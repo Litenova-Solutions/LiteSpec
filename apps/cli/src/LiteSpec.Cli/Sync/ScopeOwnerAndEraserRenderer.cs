@@ -206,14 +206,10 @@ internal static class ScopeOwnerAndEraserRenderer
         var declaredNames = fields.Select(field => field.Name).ToHashSet(StringComparer.Ordinal);
         string? tenantProperty = null;
 
-        if (model.Config.TenancyTenantTerm is { Length: > 0 } term)
+        if (SyncNaming.TenantIdentifierNameOf(model.Config.TenancyTenantTerm) is { } configuredTenant
+            && declaredNames.Contains(configuredTenant))
         {
-            var candidate = SyncNaming.ModulePascal(term) + "Id";
-
-            if (declaredNames.Contains(candidate))
-            {
-                tenantProperty = candidate;
-            }
+            tenantProperty = configuredTenant;
         }
 
         tenantProperty ??= declaredNames.Contains("TenantId") ? "TenantId" : null;

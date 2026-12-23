@@ -923,7 +923,7 @@ static partial class SyncPlan
                 aggregateIndexes,
                 HybridColumns: hybridColumns,
                 SchemaName: Naming.Snake(module),
-                TenantProperty: TenantPropertyOf(record, aggregateIndexes));
+                TenantProperty: TenantPropertyOf(record, aggregateIndexes, model.Config.TenancyTenantTerm));
             var folder = Path.Combine(
                 ResolveDotnetFolder(model.Config.Root, target, module),
                 "Infrastructure",
@@ -1004,9 +1004,12 @@ static partial class SyncPlan
             }
 
             var (_, readModelNamespace, _, _) = ReadModelHomeOf(model, target, module, name);
+            var configuredTenant = SyncNaming.TenantIdentifierNameOf(model.Config.TenancyTenantTerm);
             var tenantProperty = readModelFields
                 .Select(field => SyncNaming.SanitizeConstName(field.Name))
-                .FirstOrDefault(property => string.Equals(property, "TenantId", StringComparison.OrdinalIgnoreCase));
+                .FirstOrDefault(property =>
+                    (configuredTenant is not null && string.Equals(property, configuredTenant, StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(property, "TenantId", StringComparison.OrdinalIgnoreCase));
             var readModelIndexes = IndexesOf(record)
                 .Select(index => index.TenantScoped && tenantProperty is null ? index with { TenantScoped = false } : index)
                 .ToList();
@@ -1041,14 +1044,18 @@ static partial class SyncPlan
     /// <summary>The tenant column property an aggregate record declares: its tenant part or data field, TenantId for a tenant-scoped index or an explicitly tenant data scope, or null when the aggregate carries no tenant column.</summary>
     /// <param name="record">The aggregate record.</param>
     /// <param name="indexes">The declared index entries of the aggregate.</param>
+    /// <param name="tenancyTenantTerm">Optional configured <c>tenancy.tenant</c> term (for example <c>term/organizer</c>).</param>
     /// <returns>The tenant property name, or null.</returns>
-    private static string? TenantPropertyOf(Record record, IReadOnlyList<IndexEntry> indexes)
+    private static string? TenantPropertyOf(Record record, IReadOnlyList<IndexEntry> indexes, string? tenancyTenantTerm = null)
     {
+        var configuredTenant = SyncNaming.TenantIdentifierNameOf(tenancyTenantTerm);
+
         foreach (var entry in record.Objects(RecordFields.Parts).Concat(record.Objects("data")))
         {
             var property = SyncNaming.SanitizeConstName(EntryText(entry, RecordFields.Name));
 
-            if (string.Equals(property, "TenantId", StringComparison.OrdinalIgnoreCase))
+            if ((configuredTenant is not null && string.Equals(property, configuredTenant, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(property, "TenantId", StringComparison.OrdinalIgnoreCase))
             {
                 return property;
             }
@@ -1057,7 +1064,7 @@ static partial class SyncPlan
         if (indexes.Any(index => index.TenantScoped)
             || string.Equals(record.Field(RecordFields.DataScope), "tenant", StringComparison.OrdinalIgnoreCase))
         {
-            return "TenantId";
+            return configuredTenant ?? "TenantId";
         }
 
         return null;
