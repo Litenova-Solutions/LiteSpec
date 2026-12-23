@@ -458,16 +458,33 @@ static class SyncCommand
         return exit;
     }
 
-    /// <summary>Whether <paramref name="absolutePath"/> lies inside the scope the module filter names, by the same PascalCase or kebab-case path test the plan applies to its rendered files.</summary>
+    /// <summary>Whether <paramref name="absolutePath"/> lies inside the module project or module folder the module filter names, matching module path segments rather than arbitrary substrings so a targeted sync never deletes another module's generated files.</summary>
     /// <param name="absolutePath">The absolute candidate file path.</param>
     /// <param name="moduleFilter">The module filter as passed on the command line.</param>
-    /// <returns>True when the path names the filtered module in either form.</returns>
+    /// <returns>True when the path belongs to the filtered module's own project or folder.</returns>
     private static bool PathInModuleScope(string absolutePath, string moduleFilter)
     {
         var pascal = SyncNaming.Pascal(moduleFilter);
         var kebab = moduleFilter.ToLowerInvariant();
-        return absolutePath.Contains(pascal, StringComparison.OrdinalIgnoreCase)
-            || absolutePath.Contains(kebab, StringComparison.OrdinalIgnoreCase);
+        var segments = absolutePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < segments.Length; i++)
+        {
+            var seg = segments[i];
+            if (seg.Equals("Modules", StringComparison.OrdinalIgnoreCase) && i + 1 < segments.Length)
+            {
+                var modSeg = segments[i + 1];
+                return modSeg.Equals(pascal, StringComparison.OrdinalIgnoreCase)
+                    || modSeg.Equals(kebab, StringComparison.OrdinalIgnoreCase)
+                    || modSeg.EndsWith("." + pascal, StringComparison.OrdinalIgnoreCase)
+                    || modSeg.EndsWith("." + pascal + ".Contracts", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        return segments.Any(seg =>
+            seg.Equals(pascal, StringComparison.OrdinalIgnoreCase)
+            || seg.Equals(kebab, StringComparison.OrdinalIgnoreCase)
+            || seg.EndsWith("." + pascal, StringComparison.OrdinalIgnoreCase)
+            || seg.EndsWith("." + pascal + ".Contracts", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
