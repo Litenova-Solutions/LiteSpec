@@ -26,6 +26,12 @@ internal static class SyncFileChecks
     {
         "AddServices", "ConfigureStore", "ContributeCommands", "ContributeRefusals", "ContributeRefusalProblems", "ContributeOutbox",
     };
+
+    /// <summary>The generated EF Core repository CRUD methods a custom-finder partial companion must never declare.</summary>
+    static readonly HashSet<string> EfCoreRepositoryGeneratedMethods = new(StringComparer.Ordinal)
+    {
+        "GetByIdAsync", "FindByIdAsync", "GuardByIdAsync", "Store", "Remove", "EraseForTenantAsync",
+    };
     /// <summary>Reports each synced file that is missing, differs from what the records render, is replaced and still present, and each hand-written file that suppresses a cleanly rendered sync output.</summary>
     /// <param name="model">The loaded project model holding the targets and frontend clients.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -837,7 +843,35 @@ internal static class SyncFileChecks
             return true;
         }
 
+        if (sameDirectory
+            && stem.StartsWith("EfCore", StringComparison.OrdinalIgnoreCase)
+            && stem.EndsWith("Repository", StringComparison.OrdinalIgnoreCase)
+            && (exactName || string.Equals(Path.GetFileName(companion), stem + ".Queries.cs", StringComparison.OrdinalIgnoreCase))
+            && HasPartialClassDeclaration(generatedContent, stem)
+            && !CompanionMethodsOf(model, companion, stem).Any(method => EfCoreRepositoryGeneratedMethods.Contains(method.Identifier.ValueText)))
+        {
+            return true;
+        }
+
         return false;
+    }
+
+    /// <summary>Whether the generated file text declares a <c>partial</c> class named <paramref name="stem"/>.</summary>
+    /// <param name="content">The generated file text, or null when unknown.</param>
+    /// <param name="stem">The expected type name.</param>
+    /// <returns>True when the generated file declares the named type with the <c>partial</c> modifier.</returns>
+    private static bool HasPartialClassDeclaration(string? content, string stem)
+    {
+        if (string.IsNullOrEmpty(content))
+        {
+            return false;
+        }
+
+        var root = CSharpSyntaxTree.ParseText(content).GetRoot();
+
+        return root.DescendantNodes().OfType<ClassDeclarationSyntax>()
+            .Any(declaration => declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                && string.Equals(declaration.Identifier.ValueText, stem, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Whether one generated file is an aggregate root file: it stands directly in the aggregate folder under Domain and its stem names no generated subkind.</summary>

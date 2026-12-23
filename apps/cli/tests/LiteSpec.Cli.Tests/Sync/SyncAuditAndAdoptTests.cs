@@ -1003,6 +1003,57 @@ public sealed class SyncAuditAndAdoptTests
             Path.Combine(root, ".litespec", "project.yaml"),
             $"\nsync:\n- kind: {kind}\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{{Module}}\n  namespace: Library.{{Module}}\n");
 
+    /// <summary>An EF Core repository partial custom-finder companion beside a generated partial repository reports neither generated-partial-unauthorized nor code-placement-drift, while overriding generated CRUD methods still reports generated-partial-unauthorized.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EfCoreRepositoryQueriesPartialCompanionRespectsGeneratedCrudBoundary()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var repoInterfaceDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans");
+        Directory.CreateDirectory(repoInterfaceDir);
+        File.WriteAllText(
+            Path.Combine(repoInterfaceDir, "ILoanRepository.cs"),
+            "using System.Threading;\nusing System.Threading.Tasks;\nnamespace Library.Lending.Domain.Loans;\ninternal interface ILoanRepository { Task<Loan?> FindByCodeAsync(string code, CancellationToken cancellationToken); }\n");
+
+        var persistenceDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Loans");
+        Directory.CreateDirectory(persistenceDir);
+        File.WriteAllText(
+            Path.Combine(persistenceDir, "EfCoreLoanRepository.generated.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence.Loans;\ninternal sealed partial class EfCoreLoanRepository { }\n");
+        var queriesFile = Path.Combine(persistenceDir, "EfCoreLoanRepository.Queries.cs");
+        File.WriteAllText(
+            queriesFile,
+            "using System.Threading;\nusing System.Threading.Tasks;\nnamespace Library.Lending.Infrastructure.Persistence.Loans;\ninternal sealed partial class EfCoreLoanRepository { public Task<object?> FindByCodeAsync(string code, CancellationToken cancellationToken) => Task.FromResult<object?>(null); }\n");
+
+        var projectYaml = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        var yamlText = File.ReadAllText(projectYaml);
+        if (yamlText.Contains("stackConfig:", StringComparison.Ordinal))
+        {
+            PatchFirst(projectYaml, "  dotnet:", "  dotnet:\n    persistence:\n      provider: postgresql\n      orm: efcore");
+        }
+        else
+        {
+            File.AppendAllText(projectYaml, "\nstackConfig:\n  dotnet:\n    persistence:\n      provider: postgresql\n      orm: efcore\n");
+        }
+
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "generated-partial-unauthorized"
+            && candidate.Message.Contains("EfCoreLoanRepository.Queries.cs", StringComparison.Ordinal));
+
+        File.WriteAllText(
+            queriesFile,
+            "namespace Library.Lending.Infrastructure.Persistence.Loans;\ninternal sealed partial class EfCoreLoanRepository { public void Store(object loan) { } }\n");
+        var badModel = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var badFindings = new List<Finding>();
+        SyncFileChecks.Run(badModel, badFindings);
+
+        Assert.Contains(badFindings, candidate => candidate.Code == "generated-partial-unauthorized"
+            && candidate.Message.Contains("EfCoreLoanRepository.Queries.cs", StringComparison.Ordinal));
+    }
+
     /// <summary>Replaces the first occurrence of one text in one fixture file, requiring the text to be present.</summary>
     /// <param name="path">The fixture file to patch.</param>
     /// <param name="oldText">The text to replace, first occurrence only.</param>

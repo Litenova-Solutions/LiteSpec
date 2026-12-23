@@ -459,6 +459,11 @@ internal static partial class ClosedFolderChecks
             "Marten" + root + "ScopeOwner",
         ];
 
+        if (string.Equals(fileName, "EfCore" + root + "Repository.Queries.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         return stems.Any(stem => string.Equals(fileName, stem + ".cs", StringComparison.OrdinalIgnoreCase)
             || string.Equals(fileName, stem + ".generated.cs", StringComparison.OrdinalIgnoreCase));
     }
