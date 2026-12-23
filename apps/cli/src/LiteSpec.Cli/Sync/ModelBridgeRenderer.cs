@@ -646,6 +646,15 @@ internal static class ModelBridgeRenderer
     private static List<SanctionedPartialBridgeEntry> BuildSanctionedPartialEntries(ProjectModel model)
     {
         var entries = new List<SanctionedPartialBridgeEntry>();
+        var isEfCore = false;
+        try
+        {
+            isEfCore = PersistenceResolution.Resolve(model.Config).IsEfCore;
+        }
+        catch (InvalidOperationException)
+        {
+            isEfCore = false;
+        }
 
         foreach (var record in model.Records.Where(item => !item.Derived).OrderBy(item => item.Id, StringComparer.Ordinal))
         {
@@ -656,7 +665,12 @@ internal static class ModelBridgeRenderer
 
             if (record.Type == RecordTypes.Aggregate)
             {
-                entries.Add(new(SyncNaming.Pascal(rawName), "aggregate", record.Id));
+                var pascal = SyncNaming.Pascal(rawName);
+                entries.Add(new(pascal, "aggregate", record.Id));
+                if (isEfCore)
+                {
+                    entries.Add(new("EfCore" + pascal + "Repository", "efcore-repository", record.Id));
+                }
             }
             else if (record.Type == RecordTypes.Module)
             {
