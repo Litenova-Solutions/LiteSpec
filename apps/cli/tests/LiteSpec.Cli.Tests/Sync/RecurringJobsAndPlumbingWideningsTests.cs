@@ -430,4 +430,64 @@ public sealed class RecurringJobsAndPlumbingWideningsTests
             + text[(index + anchorText.Length)..];
         File.WriteAllText(path, text);
     }
+
+    /// <summary>Module wiring automatically registers every generated notification dispatcher as a scoped service in AddGeneratedServices.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleWiringRegistersGeneratedNotificationDispatchers()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var messengerFolder = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Messaging");
+        Directory.CreateDirectory(messengerFolder);
+        File.WriteAllText(
+            Path.Combine(messengerFolder, "IMessenger.cs"),
+            "using System.Collections.Generic;\nusing System.Threading;\nusing System.Threading.Tasks;\n\nnamespace Library.Platform.Messaging;\n\npublic sealed record NotificationEnvelope(string TemplateKey, IReadOnlyList<string> Channels, string? ConsentRule, string Locale, string DeduplicationKey, IReadOnlyList<string> Audience, IReadOnlyDictionary<string, string> Parameters);\n\npublic interface IMessenger { Task SendAsync(NotificationEnvelope envelope, CancellationToken cancellationToken = default); }\n");
+
+        var mailFolder = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "external-systems", "mail");
+        Directory.CreateDirectory(mailFolder);
+        File.WriteAllText(
+            Path.Combine(mailFolder, "mail.yaml"),
+            """
+            type: external-system
+            id: external-system/mail
+            summary: Sends the mail.
+            vendor: Fixture mail
+            represents: actor/reader
+            """);
+
+        var notificationFolder = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "notifications", "due-reminder");
+        Directory.CreateDirectory(notificationFolder);
+        File.WriteAllText(
+            Path.Combine(notificationFolder, "due-reminder.yaml"),
+            """
+            type: notification
+            id: notification/lending.due-reminder
+            title: Due Reminder
+            summary: Reminds a borrower when a loan is due.
+            template: due-reminder-borrower
+            audience:
+              - actor/reader
+            channels:
+              - email
+            via: external-system/mail
+            frequency: once
+            deduplicationKey: due-reminder:{loanId}
+            parameters:
+              - loanId
+            typedParameters:
+              - name: loanId
+                type: text
+                required: true
+            locale: en
+            """);
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = LiteSpec.Cli.Model.ModelBuilder.Build(config);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
+
+        Assert.Empty(plan.Errors);
+        var wiring = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LendingModuleWiring.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Application.Notifications.DueReminder;", wiring.Content, StringComparison.Ordinal);
+        Assert.Contains("services.AddScoped<DueReminderNotificationDispatcher, DueReminderNotificationDispatcher>();", wiring.Content, StringComparison.Ordinal);
+    }
 }

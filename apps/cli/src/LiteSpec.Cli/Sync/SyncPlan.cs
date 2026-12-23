@@ -4490,6 +4490,62 @@ static partial class SyncPlan
             usings[readerModule].Add(readerModuleNamespace + ".Infrastructure.Readers." + readerPlural);
         }
 
+        var notificationTarget = (model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model))
+            .FirstOrDefault(candidate => string.Equals(candidate.Kind, "notifications", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(candidate.Stack, "dotnet", StringComparison.OrdinalIgnoreCase));
+
+        if (notificationTarget is not null && NotificationsRenderer.MessengerPresent(model, "IMessenger"))
+        {
+            foreach (var record in model.Records
+                .Where(candidate => candidate.Type == RecordTypes.Notification && !candidate.Derived)
+                .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+            {
+                if (!Identifiers.TrySplit(record.Id, out _, out var home, out var name) || name.Length == 0)
+                {
+                    continue;
+                }
+
+                var notificationModule = record.Module ?? home ?? name;
+
+                if (!services.ContainsKey(notificationModule))
+                {
+                    continue;
+                }
+
+                var notificationModuleNamespace = SyncNaming.ResolveModule(notificationTarget.Namespace, notificationModule);
+                var notificationPascal = SyncNaming.ModulePascal(name);
+                var notificationTypeName = NotificationsRenderer.TypeNameOf(name);
+                var dispatcherName = notificationTypeName + "Dispatcher";
+                var notificationNamespace = notificationModuleNamespace + ".Application.Notifications." + notificationPascal;
+                var folder = Path.Combine(
+                    ResolveDotnetFolder(model.Config.Root, notificationTarget, notificationModule),
+                    "Application",
+                    "Notifications",
+                    notificationPascal);
+
+                if (NotificationsRenderer.SuppressorOf(folder, notificationTypeName, []) is not null
+                    && !CurrentOptions.BypassSuppression)
+                {
+                    continue;
+                }
+
+                if (NotificationsRenderer.SuppressorOf(folder, dispatcherName, ["SendAsync"]) is not null
+                    && !CurrentOptions.BypassSuppression)
+                {
+                    continue;
+                }
+
+                var dummyErrors = new List<string>();
+                if (!NotificationsRenderer.TryBuildSpec(record, model, dummyErrors, out var spec, notificationTarget) || spec is null)
+                {
+                    continue;
+                }
+
+                AddService(notificationModule, dispatcherName, dispatcherName);
+                usings[notificationModule].Add(notificationNamespace);
+            }
+        }
+
         foreach (var element in model.Code.Elements.Where(entry => !entry.InTests))
         {
             var isAdapter = element.Kind == CodeKind.Adapter
