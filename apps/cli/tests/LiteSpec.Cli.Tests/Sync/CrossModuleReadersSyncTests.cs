@@ -27,11 +27,11 @@ public sealed class CrossModuleReadersSyncTests
         Assert.DoesNotContain("LendingDbContext", impl.Content);
         Assert.DoesNotContain("FindAsync", impl.Content);
         Assert.Contains(".AsNoTracking()", impl.Content);
-        Assert.Contains(".FirstOrDefaultAsync(document => document.Id == id, cancellationToken)", impl.Content);
+        Assert.Contains(".FirstOrDefaultAsync(document => document.LoanId == id, cancellationToken)", impl.Content);
         Assert.Contains("Task<IReadOnlyDictionary<LoanId, ReimbursedLoan>> FindByIdsAsync(IReadOnlyList<LoanId> ids, CancellationToken cancellationToken = default);", iface.Content);
         Assert.Contains("if (ids.Count == 0) return new Dictionary<LoanId, ReimbursedLoan>();", impl.Content);
-        Assert.Contains(".Where(document => ids.Contains(document.Id))", impl.Content);
-        Assert.Contains("return rows.ToDictionary(document => document.Id);", impl.Content);
+        Assert.Contains(".Where(document => ids.Contains(document.LoanId))", impl.Content);
+        Assert.Contains("return rows.ToDictionary(document => document.LoanId);", impl.Content);
     }
 
     /// <summary>A Marten reader batch-loads typed keys through LoadManyAsync over their values and short-circuits an empty key list without touching the session.</summary>

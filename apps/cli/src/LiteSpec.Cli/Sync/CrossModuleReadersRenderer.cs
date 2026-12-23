@@ -71,6 +71,7 @@ static class CrossModuleReadersRenderer
     /// <param name="ReadModelNamespace">The namespace of the read-model document type.</param>
     /// <param name="ContractsNamespace">Optional explicit Contracts namespace holding the reader interface, overriding namespace-segment inference.</param>
     /// <param name="Paging">Optional declared list paging clamped onto the index list lookups, or null when the record declares none.</param>
+    /// <param name="IdentityProperty">The CLR property name of the read model's key (e.g. <c>Id</c> or <c>StatementId</c>).</param>
     public sealed record CrossModuleReader(
         string RecordId,
         string Name,
@@ -85,7 +86,8 @@ static class CrossModuleReadersRenderer
         string? DbContextNamespace,
         string ReadModelNamespace,
         string? ContractsNamespace = null,
-        ReaderPaging? Paging = null);
+        ReaderPaging? Paging = null,
+        string IdentityProperty = "Id");
 
     /// <summary>
     ///     Renders the reader interface as C#: an internal interface in the module
@@ -267,7 +269,7 @@ static class CrossModuleReadersRenderer
         {
             lines.Add($"        return await _dbContext.Set<{pascal}>()");
             lines.Add("            .AsNoTracking()");
-            lines.Add("            .FirstOrDefaultAsync(document => document.Id == id, cancellationToken)");
+            lines.Add($"            .FirstOrDefaultAsync(document => document.{reader.IdentityProperty} == id, cancellationToken)");
             lines.Add("            .ConfigureAwait(false);");
         }
         else
@@ -290,7 +292,7 @@ static class CrossModuleReadersRenderer
         {
             lines.Add($"        var rows = await _dbContext.Set<{pascal}>()");
             lines.Add("            .AsNoTracking()");
-            lines.Add("            .Where(document => ids.Contains(document.Id))");
+            lines.Add($"            .Where(document => ids.Contains(document.{reader.IdentityProperty}))");
             lines.Add("            .ToListAsync(cancellationToken)");
             lines.Add("            .ConfigureAwait(false);");
         }
@@ -301,12 +303,12 @@ static class CrossModuleReadersRenderer
         else
         {
             lines.Add($"        var rows = await _session.Query<{pascal}>()");
-            lines.Add("            .Where(document => ids.Contains(document.Id))");
+            lines.Add($"            .Where(document => ids.Contains(document.{reader.IdentityProperty}))");
             lines.Add("            .ToListAsync(cancellationToken)");
             lines.Add("            .ConfigureAwait(false);");
         }
 
-        lines.Add("        return rows.ToDictionary(document => document.Id);");
+        lines.Add($"        return rows.ToDictionary(document => document.{reader.IdentityProperty});");
         lines.Add("    }");
 
         foreach (var method in reader.IndexMethods)
@@ -521,6 +523,11 @@ static class CrossModuleReadersRenderer
             var (dbContextType, dbContextNamespace) = useEfCore
                 ? PlatformTypeLocator.ResolveProductDbContext(model, moduleNamespace.Split('.')[0])
                 : (null, null);
+            var identityProperty = keyFields.Count == 0 && keyType is not null
+                ? fields.Where(field => string.Equals(field.CSharpType, keyType, StringComparison.Ordinal))
+                    .Select(field => SyncNaming.SanitizeConstName(field.Name))
+                    .FirstOrDefault() ?? "Id"
+                : "Id";
             var reader = new CrossModuleReader(
                 record.Id,
                 name,
@@ -535,7 +542,8 @@ static class CrossModuleReadersRenderer
                 dbContextNamespace,
                 readModelNamespace,
                 contractsNamespace,
-                paging);
+                paging,
+                identityProperty);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var className = (useEfCore ? "EfCore" : "Marten") + pascal + "Reader";
 
