@@ -2016,29 +2016,37 @@ static class WebApiTransportRenderer
         SortedSet<string>? extraUsings = null)
     {
         var (property, _) = ResolveSessionMember(model, sessionBinder, input);
+        var targetTrimmed = string.IsNullOrWhiteSpace(targetTypeName) ? "" : WithoutDefaultClause(targetTypeName).Trim();
+        var targetNullable = targetTrimmed.EndsWith('?');
+        var inputOptional = input.TryGetProperty(RecordFields.Required, out var reqNode)
+            && reqNode.ValueKind == JsonValueKind.False;
+        var guardNullSession = nullableSession && (targetNullable || inputOptional);
         var rawExpr = (nullableSession ? "session!." : "session.") + property;
 
         if (model is null || string.IsNullOrWhiteSpace(sessionBinder) || string.IsNullOrWhiteSpace(targetTypeName))
         {
-            return rawExpr;
+            return guardNullSession ? $"session?.{property}" : rawExpr;
         }
 
         var (_, _, memberTypeText) = PlatformTypeLocator.InspectTypeMember(model, sessionBinder, property);
 
         if (string.IsNullOrWhiteSpace(memberTypeText))
         {
-            return rawExpr;
+            return guardNullSession ? $"session?.{property}" : rawExpr;
         }
 
         var sourceTrimmed = memberTypeText.Trim();
         var sourceNullable = sourceTrimmed.EndsWith('?');
         var sourceBase = SimpleTypeNameText(sourceTrimmed);
-        var targetTrimmed = WithoutDefaultClause(targetTypeName).Trim();
-        var targetNullable = targetTrimmed.EndsWith('?');
         var targetBase = SimpleTypeNameText(targetTrimmed);
 
         if (string.Equals(sourceBase, targetBase, StringComparison.Ordinal))
         {
+            if (guardNullSession)
+            {
+                return $"session?.{property}";
+            }
+
             return sourceNullable && !targetNullable ? rawExpr + ".Value" : rawExpr;
         }
 
@@ -2054,23 +2062,35 @@ static class WebApiTransportRenderer
 
             if (sourceNullable)
             {
+                if (guardNullSession)
+                {
+                    return $"session?.{property} is {{ }} {Naming.Camel(property)} ? {targetBase}.From({Naming.Camel(property)}) : null";
+                }
+
                 return targetNullable
                     ? $"{rawExpr} is {{ }} {Naming.Camel(property)} ? {targetBase}.From({Naming.Camel(property)}) : null"
                     : $"{targetBase}.From({rawExpr}!.Value)";
             }
 
-            return $"{targetBase}.From({rawExpr})";
+            return guardNullSession
+                ? $"session is null ? null : {targetBase}.From(session.{property})"
+                : $"{targetBase}.From({rawExpr})";
         }
 
         if (sourceBase.EndsWith("Id", StringComparison.Ordinal)
             && string.Equals(targetBase, "Guid", StringComparison.Ordinal))
         {
+            if (guardNullSession)
+            {
+                return sourceNullable ? $"session?.{property}?.Value" : $"session?.{property}.Value";
+            }
+
             return sourceNullable
                 ? (targetNullable ? $"{rawExpr}?.Value" : $"{rawExpr}!.Value.Value")
                 : $"{rawExpr}.Value";
         }
 
-        return rawExpr;
+        return guardNullSession ? $"session?.{property}" : rawExpr;
     }
 
     /// <summary>Resolves the member name on <paramref name="sessionBinder" /> supplying a verified-claim input, falling back to the identified aggregate's PascalCase name or <c>{Aggregate}Id</c> when no member matches the input name directly.</summary>
@@ -5141,7 +5161,9 @@ static class WebApiTransportRenderer
         }
 
         var sessionProp = matchedSessionMember ?? member.Name;
+        var targetNullable = WithoutDefaultClause(member.TypeName).Trim().EndsWith('?');
         var targetBase = SimpleTypeNameText(member.TypeName);
+        var sourceNullable = matchedSessionType is not null && matchedSessionType.Trim().EndsWith('?');
         var sourceBase = matchedSessionType is not null ? SimpleTypeNameText(matchedSessionType) : null;
 
         if (targetBase != "Guid" && targetBase.EndsWith("Id", StringComparison.Ordinal))
@@ -5149,27 +5171,40 @@ static class WebApiTransportRenderer
             requiredTypeName = targetBase;
         }
 
+        var guardNullSession = nullableSession && targetNullable;
         var sessionAccess = nullableSession ? "session!." : "session.";
 
         if (sourceBase is not null && string.Equals(sourceBase, targetBase, StringComparison.Ordinal))
         {
-            expression = $"{sessionAccess}{sessionProp}";
+            expression = guardNullSession ? $"session?.{sessionProp}" : $"{sessionAccess}{sessionProp}";
             return true;
         }
 
         if (targetBase == "Guid" && sourceBase is not null && sourceBase != "Guid")
         {
-            expression = $"{sessionAccess}{sessionProp}.Value";
+            expression = guardNullSession
+                ? (sourceNullable ? $"session?.{sessionProp}?.Value" : $"session?.{sessionProp}.Value")
+                : $"{sessionAccess}{sessionProp}.Value";
             return true;
         }
 
         if (targetBase != "Guid" && (sourceBase == "Guid" || targetBase.EndsWith("Id", StringComparison.Ordinal)))
         {
-            expression = $"{targetBase}.From({sessionAccess}{sessionProp})";
+            if (guardNullSession)
+            {
+                expression = sourceNullable
+                    ? $"session?.{sessionProp} is {{ }} {Naming.Camel(sessionProp)} ? {targetBase}.From({Naming.Camel(sessionProp)}) : null"
+                    : $"session is null ? null : {targetBase}.From(session.{sessionProp})";
+            }
+            else
+            {
+                expression = $"{targetBase}.From({sessionAccess}{sessionProp})";
+            }
+
             return true;
         }
 
-        expression = $"{sessionAccess}{sessionProp}";
+        expression = guardNullSession ? $"session?.{sessionProp}" : $"{sessionAccess}{sessionProp}";
         return true;
     }
 

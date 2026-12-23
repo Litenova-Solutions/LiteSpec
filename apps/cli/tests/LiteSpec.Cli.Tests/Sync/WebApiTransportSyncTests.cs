@@ -2110,7 +2110,7 @@ public sealed class WebApiTransportSyncTests
         Assert.DoesNotContain(".RequireAuthorization(", endpoint.Content);
     }
 
-    /// <summary>An anonymous use case with a verified-claim input binds a nullable session and reads the claim through a null-forgiving access, with no session option stated.</summary>
+    /// <summary>An anonymous use case with an optional verified-claim input binds a nullable session and guards null access, with no session option stated.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AnonymousUseCaseWithVerifiedClaimRendersNullableSession()
@@ -2130,7 +2130,7 @@ public sealed class WebApiTransportSyncTests
         var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
         Assert.Contains(".AllowAnonymous()", endpoint.Content);
         Assert.Contains("VerifiedSession? session", endpoint.Content);
-        Assert.Contains("session!.ReaderId", endpoint.Content);
+        Assert.Contains("session?.ReaderId", endpoint.Content);
     }
 
     /// <summary>A use case served by a capability-token entry point binds a nullable session, while the same use case served by a session entry point binds the session non-nullable.</summary>
@@ -2164,7 +2164,7 @@ public sealed class WebApiTransportSyncTests
         Assert.Empty(tokenPlan.Errors);
         var tokenEndpoint = Assert.Single(tokenPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
         Assert.Contains("VerifiedSession? session", tokenEndpoint.Content);
-        Assert.Contains("session!.ReaderId", tokenEndpoint.Content);
+        Assert.Contains("session?.ReaderId", tokenEndpoint.Content);
 
         using var sessionRoot = ModelFixture.Prepare("small");
         DeleteHandWrittenEndpoint(sessionRoot.Path, "Loans", "ListLoans");
