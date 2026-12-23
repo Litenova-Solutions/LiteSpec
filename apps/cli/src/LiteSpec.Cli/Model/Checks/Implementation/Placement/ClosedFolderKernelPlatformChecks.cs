@@ -21,7 +21,25 @@ internal static partial class ClosedFolderChecks
 
             if (KernelFolders.Contains(name))
             {
-                CheckUseCaseFilesOnly(config, child, "grouping", findings);
+                if (string.Equals(name, "Domain", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var domainChild in ChildFolders(child, findings))
+                    {
+                        if (string.Equals(Path.GetFileName(domainChild), "Exceptions", StringComparison.OrdinalIgnoreCase))
+                        {
+                            CheckUseCaseFilesOnly(config, domainChild, "grouping", findings);
+                            CheckCodeFilesOnly(config, domainChild, findings);
+                            continue;
+                        }
+
+                        findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, domainChild)}' sits in grouping '{name}', which holds files and Exceptions/ only.", domainChild, 1, null));
+                    }
+                }
+                else
+                {
+                    CheckUseCaseFilesOnly(config, child, "grouping", findings);
+                }
+
                 CheckCodeFilesOnly(config, child, findings);
                 continue;
             }
