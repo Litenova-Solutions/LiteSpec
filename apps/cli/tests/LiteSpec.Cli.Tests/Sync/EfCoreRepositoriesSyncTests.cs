@@ -66,6 +66,53 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.DoesNotContain("SaveChanges", text);
     }
 
+    /// <summary>An aggregate whose repository interface declares custom finders renders its generated repository as a partial class beside the hand-written finder companion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CustomFinderInterfaceRendersPartialRepositoryBesideCompanionWithoutSuppression()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+        var domainFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        File.WriteAllText(
+            Path.Combine(domainFolder, "ICopyRepository.cs"),
+            """
+            namespace Library.Lending.Domain.Copies;
+
+            public interface ICopyRepository
+            {
+                Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken = default);
+
+                Task<Copy?> FindByShelfLabelAsync(string shelfLabel, CancellationToken cancellationToken = default);
+            }
+            """);
+        var persistenceFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Copies");
+        Directory.CreateDirectory(persistenceFolder);
+        File.WriteAllText(
+            Path.Combine(persistenceFolder, "EfCoreCopyRepository.Queries.cs"),
+            """
+            namespace Library.Lending.Infrastructure.Persistence.Copies;
+
+            internal sealed partial class EfCoreCopyRepository
+            {
+                public Task<Copy?> FindByShelfLabelAsync(string shelfLabel, CancellationToken cancellationToken = default) => Task.FromResult<Copy?>(null);
+            }
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-repositories", AuditSink: sink));
+
+        var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("EfCoreCopyRepository.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal sealed partial class EfCoreCopyRepository : ICopyRepository", file.Content);
+        Assert.DoesNotContain(
+            sink,
+            entry => string.Equals(entry.Status, "suppressed", StringComparison.Ordinal)
+                && entry.TargetPath.Contains("EfCoreCopyRepository", StringComparison.Ordinal));
+    }
+
     /// <summary>An aggregate whose removal a command declares also renders the Remove staging method.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

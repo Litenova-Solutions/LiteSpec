@@ -35,7 +35,8 @@ static class EfCoreRepositoriesRenderer
     /// <param name="RepositoryInterfaceNamespace">Optional namespace holding <c>I{Aggregate}Repository</c> when it lives outside <c>Domain.{Aggregates}</c>.</param>
     /// <param name="DeclaresGuardLoad">Whether the repository interface declares a guard load (<c>GetForGuardAsync</c>), so the repository renders it through <c>LoadForGuardAsync</c>; false renders no guard method, keeping the standard signatures unchanged.</param>
     /// <param name="GuardTenantParamType">Optional tenant identifier type, simple or qualified, of a tenant-scoped guard load the repository interface declares; null renders the identity-only guard load.</param>
-    public sealed record EfCoreRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException, string DbContextType, string? DbContextNamespace, IReadOnlyList<string>? TenantParamTypes = null, IReadOnlyList<string>? TenantUsings = null, string? EraseParamType = null, string? TypedIdNamespace = null, string? NotFoundNamespace = null, string? RepositoryInterfaceNamespace = null, bool DeclaresGuardLoad = false, string? GuardTenantParamType = null);
+    /// <param name="DeclaresCustomFinders">Whether the repository interface declares methods beyond the generated CRUD set, so the generated class renders <c>partial</c> beside its hand-written finder companion; false keeps the standard non-partial class.</param>
+    public sealed record EfCoreRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException, string DbContextType, string? DbContextNamespace, IReadOnlyList<string>? TenantParamTypes = null, IReadOnlyList<string>? TenantUsings = null, string? EraseParamType = null, string? TypedIdNamespace = null, string? NotFoundNamespace = null, string? RepositoryInterfaceNamespace = null, bool DeclaresGuardLoad = false, string? GuardTenantParamType = null, bool DeclaresCustomFinders = false);
 
     /// <summary>
     ///     Renders one aggregate's standard EF Core repository as C#: an internal sealed
@@ -123,7 +124,7 @@ static class EfCoreRepositoriesRenderer
             "",
             $"/// <summary>The generated EF Core repository of the {SyncNaming.EscapeXml(kebab)} aggregate ({SyncNaming.EscapeXml(repository.AggregateId)}).</summary>",
             SyncNaming.ImplementsLine(repository.AggregateId, "repository"),
-            $"internal sealed class {className} : I{pascal}Repository",
+            $"internal sealed{(repository.DeclaresCustomFinders ? " partial" : "")} class {className} : I{pascal}Repository",
             "{",
             $"    private readonly {repository.DbContextType} _dbContext;",
             "",
@@ -358,11 +359,12 @@ static class EfCoreRepositoriesRenderer
     /// <summary>
     ///     Collects one generated repository file for each EF Core-backed aggregate of the target
     ///     module: the consumer declares EF Core as its .NET ORM, and no hand-written repository
-    ///     under another class name already implements the aggregate's repository interface. Any
-    ///     hand-written class carrying the generated class name, partial or non-partial, blocks
-    ///     the file, because a second declaration beside it would not compile. A generated file
-    ///     from an earlier sync is the standard repository itself, not an override, so it never
-    ///     blocks the next render.
+    ///     under another class name already implements the aggregate's repository interface. A
+    ///     non-partial hand-written class carrying the generated class name blocks the file,
+    ///     because a second declaration beside it would not compile; when the interface declares
+    ///     custom finders beyond the generated CRUD set the file renders <c>partial</c> instead,
+    ///     beside its sanctioned hand-written partial companion. A generated file from an earlier
+    ///     sync is the standard repository itself, not an override, so it never blocks the next render.
     /// </summary>
     /// <param name="model">The built project model holding the aggregate and use case records.</param>
     /// <param name="target">The validated sync target.</param>
@@ -414,9 +416,16 @@ static class EfCoreRepositoriesRenderer
                 continue;
             }
 
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            var typedIdNamespace = SyncPlan.TypedIdNamespaceOf(model, target, module, name);
+            var (notFoundException, notFoundNamespace) = ResolveNotFoundException(model, record, name, moduleFolder, moduleNamespace);
+            var repositoryInterfaceNamespace = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, SyncPlan.ResolveContractsFolder(moduleFolder), "I" + pascal + "Repository");
+            var (tenantTypes, eraseType, tenantUsings, declaresGuardLoad, guardTenantType, hasInterfaceTenantTypes, declaresCustomFinders) = TenantFactsOf(model, target, moduleFolder, module, pascal);
+
             var namesake = HandWrittenNamesakeOf(folder, generatedName);
 
-            if (namesake is { } found && !bypass)
+            if (namesake is { } found && !bypass
+                && !(found.Trigger == "partial-companion" && declaresCustomFinders))
             {
                 RecordSuppressed(
                     model,
@@ -431,18 +440,12 @@ static class EfCoreRepositoriesRenderer
                 continue;
             }
 
-            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var typedIdNamespace = SyncPlan.TypedIdNamespaceOf(model, target, module, name);
-            var (notFoundException, notFoundNamespace) = ResolveNotFoundException(model, record, name, moduleFolder, moduleNamespace);
-            var repositoryInterfaceNamespace = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, SyncPlan.ResolveContractsFolder(moduleFolder), "I" + pascal + "Repository");
-            var (tenantTypes, eraseType, tenantUsings, declaresGuardLoad, guardTenantType, hasInterfaceTenantTypes) = TenantFactsOf(model, target, moduleFolder, module, pascal);
-
             EnsureEraseTenantColumnMapped(model, record, tenantTypes, eraseType, guardTenantType, hasInterfaceTenantTypes);
 
             files.Add(new SyncPlan.SyncedFile(
                 targetFile,
                 RenderDotnet(
-                    new EfCoreRepository(record.Id, name, DeclaresDeletion(model, record), notFoundException, productDbContextType, productDbContextNamespace, TenantParamTypes: tenantTypes, TenantUsings: tenantUsings, EraseParamType: eraseType, TypedIdNamespace: typedIdNamespace, NotFoundNamespace: notFoundNamespace, RepositoryInterfaceNamespace: repositoryInterfaceNamespace, DeclaresGuardLoad: declaresGuardLoad, GuardTenantParamType: guardTenantType),
+                    new EfCoreRepository(record.Id, name, DeclaresDeletion(model, record), notFoundException, productDbContextType, productDbContextNamespace, TenantParamTypes: tenantTypes, TenantUsings: tenantUsings, EraseParamType: eraseType, TypedIdNamespace: typedIdNamespace, NotFoundNamespace: notFoundNamespace, RepositoryInterfaceNamespace: repositoryInterfaceNamespace, DeclaresGuardLoad: declaresGuardLoad, GuardTenantParamType: guardTenantType, DeclaresCustomFinders: declaresCustomFinders),
                     moduleNamespace)));
         }
     }
@@ -485,8 +488,8 @@ static class EfCoreRepositoriesRenderer
     /// <param name="moduleFolder">The resolved folder of the aggregate's module.</param>
     /// <param name="module">The owning module name in kebab-case.</param>
     /// <param name="pascal">The aggregate name in PascalCase.</param>
-    /// <returns>The qualified tenant type names, the erase parameter type, the using namespaces, whether a guard load is declared, its tenant parameter type, and whether the tenant types came from the interface.</returns>
-    private static (List<string>? Types, string? EraseType, List<string>? Usings, bool DeclaresGuardLoad, string? GuardTenantType, bool HasInterfaceTenantTypes) TenantFactsOf(
+    /// <returns>The qualified tenant type names, the erase parameter type, the using namespaces, whether a guard load is declared, its tenant parameter type, whether the tenant types came from the interface, and whether the interface declares methods beyond the generated CRUD set.</returns>
+    private static (List<string>? Types, string? EraseType, List<string>? Usings, bool DeclaresGuardLoad, string? GuardTenantType, bool HasInterfaceTenantTypes, bool HasCustomMethods) TenantFactsOf(
         ProjectModel model,
         SyncTarget target,
         string moduleFolder,
@@ -499,6 +502,7 @@ static class EfCoreRepositoriesRenderer
         string? eraseType = null;
         var declaresGuardLoad = false;
         string? guardTenantType = null;
+        var hasCustomMethods = false;
         var expectedInterface = "I" + pascal + "Repository";
         var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
         var roots = new[]
@@ -567,6 +571,11 @@ static class EfCoreRepositoriesRenderer
 
                 foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
                 {
+                    if (method.Identifier.ValueText is not ("GetByIdAsync" or "FindByIdAsync" or "FindByIdForTenantAsync" or "GetByIdForTenantAsync" or "GetForGuardAsync" or "SaveAsync" or "RemoveAsync" or "EraseWorkspaceAsync" or "Store" or "Remove"))
+                    {
+                        hasCustomMethods = true;
+                    }
+
                     var parameters = method.ParameterList.Parameters;
                     var count = parameters.Count;
 
@@ -631,7 +640,8 @@ static class EfCoreRepositoriesRenderer
             usings.Count > 0 ? [.. usings] : null,
             declaresGuardLoad,
             guardTenantType,
-            hasInterfaceTenantTypes);
+            hasInterfaceTenantTypes,
+            hasCustomMethods);
     }
 
     /// <summary>Resolves the typed-ID namespace for <paramref name="typeName"/> from aggregate or actor records in the model.</summary>

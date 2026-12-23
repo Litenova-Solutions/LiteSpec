@@ -204,6 +204,25 @@ public sealed class WiringAndProjectionsPrecisionTests
         Assert.DoesNotContain("ConfigureSendDueRemindersOptions", outboxText);
     }
 
+    /// <summary>Outbox wiring harvests <c>DomainEvents</c> for a modern kernel aggregate root and <c>StagedDomainEvents</c> for a legacy one.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OutboxWiringHarvestsDomainEventsOrStagedDomainEventsByKernelSurface()
+    {
+        var services = new ModuleWiringRenderer.GeneratedServices(
+            [],
+            [],
+            [new ModuleWiringRenderer.OutboxHarvestEntry("Library.Tasks.Domain.TodoLists.TodoList")],
+            []);
+
+        var modern = ModuleWiringRenderer.RenderOutboxWiringDotnet("tasks", "Library.Tasks", services, liteBus: null, useStagedDomainEvents: false);
+        var legacy = ModuleWiringRenderer.RenderOutboxWiringDotnet("tasks", "Library.Tasks", services, liteBus: null, useStagedDomainEvents: true);
+
+        Assert.Contains("aggregate => aggregate.DomainEvents.Select(domainEvent => (object)domainEvent),", modern);
+        Assert.DoesNotContain("StagedDomainEvents", modern);
+        Assert.Contains("aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),", legacy);
+    }
+
     /// <summary>Module wiring rendered without a LiteBus specification delegates the outbox configuration to outbox wiring and recurring jobs to recurring job wiring instead of emitting an empty body, and the module entry delegates to both.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

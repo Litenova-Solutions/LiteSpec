@@ -21,14 +21,16 @@ internal static partial class Verify
 {
     private static readonly ImmutableArray<MetadataReference> References = LoadReferences();
 
-    /// <summary>A referenced assembly the main compilation reads as metadata, built from sources and emitted to an in-memory image.</summary>
+    /// <summary>A referenced assembly the main compilation reads as metadata, built from sources and emitted to an in-memory image, or to a file when an emit path is stated so a rule can read the assembly's folder.</summary>
     /// <param name="AssemblyName">The assembly name.</param>
     /// <param name="Files">The source files, each with its path and text. Referenced sources carry no marked spans.</param>
     /// <param name="ReferenceNames">The names of earlier assemblies this one references, or null for none.</param>
+    /// <param name="EmitPath">The file path the emitted image is written to, or null to keep the image in memory.</param>
     internal sealed record ReferencedAssembly(
         string AssemblyName,
         IReadOnlyList<(string Path, string Source)> Files,
-        IReadOnlyList<string>? ReferenceNames = null);
+        IReadOnlyList<string>? ReferenceNames = null,
+        string? EmitPath = null);
 
     /// <summary>Asserts the analyzer reports exactly the marked spans in one file.</summary>
     /// <typeparam name="TAnalyzer">The analyzer under test.</typeparam>
@@ -139,7 +141,17 @@ internal static partial class Verify
             using var stream = new MemoryStream();
             var emitted = referencedCompilation.Emit(stream);
             Assert.True(emitted.Success, "The referenced source does not emit:\n" + string.Join("\n", emitted.Diagnostics));
-            images[referenced.AssemblyName] = MetadataReference.CreateFromImage(stream.ToArray());
+
+            if (referenced.EmitPath is { } emitPath)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(emitPath)!);
+                File.WriteAllBytes(emitPath, stream.ToArray());
+                images[referenced.AssemblyName] = MetadataReference.CreateFromFile(emitPath);
+            }
+            else
+            {
+                images[referenced.AssemblyName] = MetadataReference.CreateFromImage(stream.ToArray());
+            }
         }
 
         return RunAnalyzerAsync<TAnalyzer>(

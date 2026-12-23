@@ -102,6 +102,66 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("/// <implements>aggregate/lending.copy#persistence</implements>", file.Content);
     }
 
+    /// <summary>An aggregate whose <c>State</c> property declares a custom lifecycle state type renders its configuration over that declared type and imports the namespace holding it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AggregateWithCustomStatePropertyTypeRendersConfigurationOverDeclaredStateType()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+        var customStatePath = Path.Combine(
+            temp.Path,
+            "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies", "Copy.CustomState.cs");
+        File.WriteAllText(
+            customStatePath,
+            """
+            namespace Library.Lending.Domain.Copies
+            {
+                public sealed partial class Copy
+                {
+                    public CustomLifecycleState State { get; private set; } = new CustomLifecycleState();
+                }
+            }
+
+            namespace Library.Lending.Domain.Copies.Values
+            {
+                public sealed class CustomLifecycleState
+                {
+                    public string Code => "custom";
+
+                    public static CustomLifecycleState FromCode(string code) => new CustomLifecycleState();
+                }
+            }
+            """);
+        var parsed = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.copy",
+            Path.Combine(temp.Path, "copy.yaml"),
+            """{"title": "Copy", "summary": "A copy.", "states": [{"name": "available", "meaning": "Available."}], "transitions": []}""");
+        var record = new Record
+        {
+            Type = parsed.Type,
+            Id = parsed.Id,
+            Title = parsed.Title,
+            Module = "lending",
+            File = parsed.File,
+            Line = parsed.Line,
+            Raw = parsed.Raw,
+        };
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
+
+        Assert.Empty(plan.Errors);
+
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("using Library.Lending.Domain.Copies.Values;", file.Content);
+        Assert.Contains("ValueComparer<CustomLifecycleState>", file.Content);
+        Assert.Contains("state => CustomLifecycleState.FromCode(state.Code)", file.Content);
+        Assert.Contains("code => CustomLifecycleState.FromCode(code),", file.Content);
+        Assert.DoesNotContain("ValueComparer<CopyState>", file.Content);
+    }
+
     /// <summary>An aggregate renders the platform hybrid mapping with indexed scalar columns, no inline Guid converter, and no CLR Version property mapping, keeping the state code converter with its comparer.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

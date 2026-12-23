@@ -324,4 +324,151 @@ public sealed class ModuleBoundaryAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2020 accepts a shared non-module assembly whose file sits outside every Modules folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#reach-another-module-only-through-contracts</proves>
+    [Fact(DisplayName = "LS2020 accepts a shared non-module assembly outside the Modules folder")]
+    public async Task AcceptsASharedNonModuleAssemblyOutsideModulesFolder()
+    {
+        var folder = NewTempFolder();
+        try
+        {
+            await Verify.AnalyzerWithMetadataAsync<ModuleBoundaryAnalyzer>(
+                [
+                    ("Claimwick.Billing/Application/CreateInvoice/CreateInvoiceHandler.cs", """
+                        using Claimwick.Documents.Reports;
+
+                        namespace Claimwick.Billing.Application.CreateInvoice;
+
+                        internal sealed class CreateInvoiceHandler
+                        {
+                            internal void Handle(Report report)
+                            {
+                            }
+                        }
+                        """),
+                ],
+                [
+                    new Verify.ReferencedAssembly(
+                        "Claimwick.Documents",
+                        [
+                            ("Claimwick.Documents/Reports/Report.cs", """
+                                namespace Claimwick.Documents.Reports;
+
+                                public sealed class Report
+                                {
+                                }
+                                """),
+                        ],
+                        EmitPath: Path.Combine(folder, "Claimwick.Documents", "Claimwick.Documents.dll")),
+                ],
+                assemblyName: "Claimwick.Billing");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>LS2020 accepts a Kernel assembly even when its file sits under a Modules folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#reach-another-module-only-through-contracts</proves>
+    [Fact(DisplayName = "LS2020 accepts a Kernel assembly")]
+    public async Task AcceptsAKernelAssembly()
+    {
+        var folder = NewTempFolder();
+        try
+        {
+            await Verify.AnalyzerWithMetadataAsync<ModuleBoundaryAnalyzer>(
+                [
+                    ("Claimwick.Billing/Application/CreateInvoice/CreateInvoiceHandler.cs", """
+                        using Claimwick.Sales.Kernel.Domain;
+
+                        namespace Claimwick.Billing.Application.CreateInvoice;
+
+                        internal sealed class CreateInvoiceHandler
+                        {
+                            internal void Handle(SalesClock clock)
+                            {
+                            }
+                        }
+                        """),
+                ],
+                [
+                    new Verify.ReferencedAssembly(
+                        "Claimwick.Sales.Kernel",
+                        [
+                            ("Claimwick.Sales.Kernel/Domain/SalesClock.cs", """
+                                namespace Claimwick.Sales.Kernel.Domain;
+
+                                public sealed class SalesClock
+                                {
+                                }
+                                """),
+                        ],
+                        EmitPath: Path.Combine(folder, "Modules", "Claimwick.Sales.Kernel", "Claimwick.Sales.Kernel.dll")),
+                ],
+                assemblyName: "Claimwick.Billing");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>LS2020 still reports a module assembly under a Modules folder outside its Contracts.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#reach-another-module-only-through-contracts</proves>
+    [Fact(DisplayName = "LS2020 reports a module assembly under the Modules folder outside Contracts")]
+    public async Task ReportsAModuleAssemblyUnderModulesFolderOutsideContracts()
+    {
+        var folder = NewTempFolder();
+        try
+        {
+            await Verify.AnalyzerWithMetadataAsync<ModuleBoundaryAnalyzer>(
+                [
+                    ("Claimwick.Billing/Application/CreateInvoice/CreateInvoiceHandler.cs", """
+                        using Claimwick.Organizations.Domain.Team;
+
+                        namespace Claimwick.Billing.Application.CreateInvoice;
+
+                        internal sealed class CreateInvoiceHandler
+                        {
+                            internal void Handle({|LS2020:Team|} team)
+                            {
+                            }
+                        }
+                        """),
+                ],
+                [
+                    new Verify.ReferencedAssembly(
+                        "Claimwick.Organizations",
+                        [
+                            ("Claimwick.Organizations/Domain/Team/Team.cs", """
+                                namespace Claimwick.Organizations.Domain.Team;
+
+                                public sealed class Team
+                                {
+                                }
+                                """),
+                        ],
+                        EmitPath: Path.Combine(folder, "Modules", "Claimwick.Organizations", "Claimwick.Organizations.dll")),
+                ],
+                assemblyName: "Claimwick.Billing");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>Creates one empty temporary folder for a file-backed referenced assembly.</summary>
+    /// <returns>The temporary folder path.</returns>
+    private static string NewTempFolder()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "litespec-ls2020-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
 }

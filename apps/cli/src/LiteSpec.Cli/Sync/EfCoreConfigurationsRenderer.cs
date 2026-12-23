@@ -2,6 +2,9 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -65,6 +68,7 @@ static class EfCoreConfigurationsRenderer
     /// <param name="HybridColumns">Optional typed column metadata for indexed aggregate parts and data fields.</param>
     /// <param name="SchemaName">The snake_case module schema a PostgreSQL mapping qualifies the table with, or null to derive it from the configuration namespace.</param>
     /// <param name="TenantProperty">The tenant column property of the entity, or null when the entity carries no tenant column.</param>
+    /// <param name="StateTypeNamespace">The namespace holding the state type when it differs from the entity States namespace, or null to import the entity States namespace.</param>
     public sealed record EfCoreConfiguration(
         string RecordId,
         string EntityType,
@@ -80,7 +84,8 @@ static class EfCoreConfigurationsRenderer
         IReadOnlyList<DomainEventsRenderer.DomainEventField>? KeyFields = null,
         IReadOnlyList<HybridIndexedColumn>? HybridColumns = null,
         string? SchemaName = null,
-        string? TenantProperty = null);
+        string? TenantProperty = null,
+        string? StateTypeNamespace = null);
 
     /// <summary>
     ///     Renders one entity configuration as C#: an internal sealed non-partial class
@@ -829,7 +834,9 @@ static class EfCoreConfigurationsRenderer
 
         if (configuration.StateType is not null)
         {
-            usings.Add(configuration.EntityNamespace + ".States");
+            usings.Add(configuration.StateTypeNamespace is { Length: > 0 } stateNamespace
+                ? stateNamespace
+                : configuration.EntityNamespace + ".States");
         }
 
         if (configuration.Properties.Any(field => HoldsType(field.CSharpType, "Money")))
@@ -908,6 +915,9 @@ static partial class SyncPlan
             var pascal = SyncNaming.ModulePascal(name);
             var entityNamespace = moduleNamespace + ".Domain." + plural;
             var hasState = record.Objects(RecordFields.States).Any(entry => EntryText(entry, RecordFields.Name).Length > 0);
+            var (stateType, stateTypeNamespace) = hasState
+                ? ResolveStateTypeOf(model, target, module, plural, pascal, entityNamespace)
+                : (null, null);
             var hybridColumns = HybridColumnsOf(record, entityNamespace, moduleNamespace.Split('.')[0]);
             var aggregateIndexes = IndexesOf(record);
             var configuration = new EfCoreConfigurationsRenderer.EfCoreConfiguration(
@@ -917,13 +927,14 @@ static partial class SyncPlan
                 pascal + "Id",
                 TypedIdNamespaceOf(model, target, module, name),
                 "Id",
-                hasState ? pascal + "State" : null,
+                stateType,
                 true,
                 [],
                 aggregateIndexes,
                 HybridColumns: hybridColumns,
                 SchemaName: Naming.Snake(module),
-                TenantProperty: TenantPropertyOf(record, aggregateIndexes, model.Config.TenancyTenantTerm));
+                TenantProperty: TenantPropertyOf(record, aggregateIndexes, model.Config.TenancyTenantTerm),
+                StateTypeNamespace: stateTypeNamespace);
             var folder = Path.Combine(
                 ResolveDotnetFolder(model.Config.Root, target, module),
                 "Infrastructure",
@@ -1039,6 +1050,256 @@ static partial class SyncPlan
                 Path.Combine(folder, $"{pascal}Configuration.generated.cs"),
                 EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace, model, target, persistence)));
         }
+    }
+
+    /// <summary>The lifecycle state type an aggregate's <c>State</c> property declares in its Domain folder, with the namespace holding that type when it differs from the entity States namespace; the conventional <c>{Aggregate}State</c> name only when no <c>State</c> property declaration is found in source.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="plural">The aggregate plural folder name in PascalCase.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <param name="entityNamespace">The Domain namespace of the aggregate root.</param>
+    /// <returns>The state type simple name and its namespace, or null namespace to import the entity States namespace.</returns>
+    private static (string TypeName, string? NamespaceName) ResolveStateTypeOf(
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string plural,
+        string pascal,
+        string entityNamespace)
+    {
+        var fallback = (pascal + "State", (string?)null);
+        var domainFolder = Path.Combine(ResolveDotnetFolder(model.Config.Root, target, module), "Domain", plural);
+        var declaredTypeText = FindStatePropertyTypeOnDisk(domainFolder, pascal)
+            ?? FindStatePropertyTypeInTrees(model, pascal);
+
+        if (declaredTypeText is null)
+        {
+            return fallback;
+        }
+
+        var normalized = declaredTypeText.Trim().TrimEnd('?').Replace(" ", "", StringComparison.Ordinal);
+
+        if (normalized.StartsWith("global::", StringComparison.Ordinal))
+        {
+            normalized = normalized["global::".Length..];
+        }
+
+        if (normalized.Length == 0 || normalized.Contains('<') || normalized.Contains('['))
+        {
+            return fallback;
+        }
+
+        var dot = normalized.LastIndexOf('.');
+        string simpleName;
+        string? namespaceName;
+
+        if (dot > 0)
+        {
+            simpleName = normalized[(dot + 1)..];
+            namespaceName = normalized[..dot];
+
+            if (simpleName.Length == 0
+                || string.Equals(namespaceName, entityNamespace + ".States", StringComparison.Ordinal))
+            {
+                namespaceName = null;
+            }
+        }
+        else
+        {
+            simpleName = normalized;
+            namespaceName = FindDeclaredTypeNamespaceOnDisk(domainFolder, simpleName)
+                ?? PlatformTypeLocator.ResolveAnyTypeNamespace(model, simpleName);
+
+            if (namespaceName is not null
+                && (string.Equals(namespaceName, entityNamespace + ".States", StringComparison.Ordinal)
+                    || string.Equals(namespaceName, entityNamespace, StringComparison.Ordinal)))
+            {
+                namespaceName = string.Equals(namespaceName, entityNamespace, StringComparison.Ordinal)
+                    ? entityNamespace
+                    : null;
+            }
+        }
+
+        return simpleName.Length == 0 ? fallback : (simpleName, namespaceName);
+    }
+
+    /// <summary>The declared type text of the <c>State</c> property (or record parameter) of one aggregate type across the Domain folder files, hand-written files before generated files, each in path order; or null when no file declares one.</summary>
+    /// <param name="domainFolder">The aggregate Domain folder.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <returns>The declared <c>State</c> type text, or null.</returns>
+    private static string? FindStatePropertyTypeOnDisk(string domainFolder, string pascal)
+    {
+        if (!Directory.Exists(domainFolder))
+        {
+            return null;
+        }
+
+        List<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(domainFolder, "*.cs", SearchOption.AllDirectories).ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        var ordered = files
+            .Where(file => !Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(file => file, StringComparer.Ordinal)
+            .Concat(files
+                .Where(file => Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(file => file, StringComparer.Ordinal));
+
+        foreach (var file in ordered)
+        {
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (StatePropertyTypeOf(CSharpSyntaxTree.ParseText(text).GetRoot(), pascal) is { } declared)
+            {
+                return declared;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The declared type text of the <c>State</c> property (or record parameter) of one aggregate type across the model's loaded source trees, in path order; or null when no tree declares one.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <returns>The declared <c>State</c> type text, or null.</returns>
+    private static string? FindStatePropertyTypeInTrees(ProjectModel model, string pascal)
+    {
+        if (model.SourceTrees is null)
+        {
+            return null;
+        }
+
+        foreach (var (_, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            if (StatePropertyTypeOf(tree.GetRoot(), pascal) is { } declared)
+            {
+                return declared;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The declared type text of the <c>State</c> property or record parameter of the named top-level type in one syntax root, or null when the type declares no <c>State</c> member.</summary>
+    /// <param name="root">The syntax root to inspect.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <returns>The declared <c>State</c> type text, or null.</returns>
+    private static string? StatePropertyTypeOf(SyntaxNode root, string pascal)
+    {
+        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || !string.Equals(declaration.Identifier.ValueText, pascal, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (declaration.ParameterList is { Parameters: var parameters })
+            {
+                foreach (var parameter in parameters)
+                {
+                    if (string.Equals(parameter.Identifier.ValueText, "State", StringComparison.Ordinal)
+                        && parameter.Type is not null)
+                    {
+                        return parameter.Type.ToString();
+                    }
+                }
+            }
+
+            foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+            {
+                if (string.Equals(property.Identifier.ValueText, "State", StringComparison.Ordinal))
+                {
+                    return property.Type.ToString();
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The namespace the named top-level type declares in under the Domain folder files, in path order; or null when no file declares it inside a namespace.</summary>
+    /// <param name="domainFolder">The aggregate Domain folder.</param>
+    /// <param name="simpleName">The simple type name to locate.</param>
+    /// <returns>The declared namespace, or null.</returns>
+    private static string? FindDeclaredTypeNamespaceOnDisk(string domainFolder, string simpleName)
+    {
+        if (!Directory.Exists(domainFolder))
+        {
+            return null;
+        }
+
+        IEnumerable<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(domainFolder, "*.cs", SearchOption.AllDirectories);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+        {
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (!text.Contains(simpleName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, simpleName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var parts = declaration.Ancestors()
+                    .OfType<BaseNamespaceDeclarationSyntax>()
+                    .Select(space => space.Name.ToString())
+                    .Reverse()
+                    .Where(part => part.Length > 0)
+                    .ToList();
+
+                if (parts.Count > 0)
+                {
+                    return string.Join('.', parts);
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The tenant column property an aggregate record declares: its tenant part or data field, TenantId for a tenant-scoped index or an explicitly tenant data scope, or null when the aggregate carries no tenant column.</summary>

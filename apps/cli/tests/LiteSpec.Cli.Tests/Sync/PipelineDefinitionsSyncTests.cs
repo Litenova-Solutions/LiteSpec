@@ -603,6 +603,69 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Contains("<implements>use-case/lending.borrow-copy#authorization</implements>", text);
     }
 
+    /// <summary>Literal policy mode renders the LiteBus message-policy keys directly and imports no access namespace, for a platform with no <c>AccessPolicies</c> class.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LiteralPolicyModeRendersMessagePolicyKeysWithoutAccessPolicies()
+    {
+        using var temp = TestCli.Temp("sync");
+        string RenderLiteral(string id, string fileName, string json, string message)
+        {
+            var record = UseCase(id, Path.Combine(temp.Path, fileName), json);
+            return PipelineDefinitionsRenderer.RenderConcernDotnet(
+                record,
+                message,
+                "Authorization",
+                "Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions",
+                "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+                useLiteralPolicies: true)!;
+        }
+
+        var permission = RenderLiteral(
+            "use-case/lending.borrow-copy",
+            "borrow-copy.yaml",
+            """{"title": "Borrow Copy", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}}""",
+            "BorrowCopyCommand");
+        Assert.Contains("public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(\"permission/borrow-copy\");", permission);
+        Assert.DoesNotContain("AccessPolicies", permission);
+        Assert.DoesNotContain("using Library.Platform.Access;", permission);
+
+        var system = RenderLiteral(
+            "use-case/lending.expire-loans",
+            "expire-loans.yaml",
+            """{"title": "Expire Loans", "kind": "command", "access": {"grant": "system", "tenant": "none"}}""",
+            "ExpireLoansCommand");
+        Assert.Contains("AuthorizationDeclaration.Authorized(\"system\")", system);
+
+        var signedInRecent = RenderLiteral(
+            "use-case/lending.borrow-copy",
+            "borrow-copy-2.yaml",
+            """{"title": "Borrow Copy", "kind": "command", "access": {"grant": "signed-in", "tenant": "own", "recentSignInWindow": "PT15M"}}""",
+            "BorrowCopyCommand");
+        Assert.Contains("AuthorizationDeclaration.Authorized(\"recent-sign-in(signed-in)\")", signedInRecent);
+
+        var selfRecent = RenderLiteral(
+            "use-case/lending.read-loan",
+            "read-loan.yaml",
+            """{"title": "Read Loan", "kind": "query", "access": {"grant": "self(permission/read-loans)", "tenant": "own", "recentSignInWindow": "PT15M"}}""",
+            "ReadLoanQuery");
+        Assert.Contains("AuthorizationDeclaration.Authorized(\"recent-sign-in(self(permission/read-loans))\")", selfRecent);
+
+        var anyPermission = RenderLiteral(
+            "use-case/lending.list-loans",
+            "list-loans.yaml",
+            """{"title": "List Loans", "kind": "query", "access": {"grant": "any(permission/read-loans,permission/manage-copies)", "tenant": "own"}}""",
+            "ListLoansQuery");
+        Assert.Contains("AuthorizationDeclaration.Authorized(\"any-permission(permission/read-loans,permission/manage-copies)\")", anyPermission);
+
+        var systemOrCondition = RenderLiteral(
+            "use-case/lending.borrow-copy",
+            "borrow-copy-3.yaml",
+            """{"title": "Borrow Copy", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own", "runsAs": "system", "condition": "account-open"}}""",
+            "BorrowCopyCommand");
+        Assert.Contains("AuthorizationDeclaration.Authorized(\"when(account-open,system-or(permission/borrow-copy))\")", systemOrCondition);
+    }
+
     /// <summary>A self permission with a recent sign-in window and a module condition renders the recent sign-in self policy inside the condition policy, and a signed-in grant with a duration window binds the window as a TimeSpan.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

@@ -477,11 +477,12 @@ public sealed class SeverityLoweringMetaAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when a path ends with the <c>.litespec/project.yaml</c> segments.</summary>
+    /// <summary>Returns true when a path ends with the <c>.litespec/project.yaml</c> segments or the <c>generated/litespec-model.json</c> segments; otherwise false.</summary>
     /// <param name="path">The additional file path.</param>
-    /// <returns>True when the path names the project file; otherwise false.</returns>
+    /// <returns>True when the path names the project file or the generated model file; otherwise false.</returns>
     private static bool IsProjectFile(string? path) =>
-        HasConsecutiveSegments(path, ".litespec", "project.yaml");
+        HasConsecutiveSegments(path, ".litespec", "project.yaml")
+        || HasConsecutiveSegments(path, "generated", "litespec-model.json");
 
     /// <summary>Returns true when a path is a YAML file below a <c>.litespec</c> segment.</summary>
     /// <param name="path">The additional file path.</param>

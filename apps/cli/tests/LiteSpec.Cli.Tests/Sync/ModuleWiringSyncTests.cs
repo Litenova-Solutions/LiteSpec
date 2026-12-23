@@ -1152,6 +1152,7 @@ public sealed class ModuleWiringSyncTests
                 public abstract class AggregateRoot
                 {
                     public IReadOnlyCollection<IDomainEvent> StagedDomainEvents => Array.Empty<IDomainEvent>();
+                    public IReadOnlyCollection<IDomainEvent> DomainEvents => Array.Empty<IDomainEvent>();
                     public IReadOnlyList<IDomainEvent> DrainDomainEvents() => Array.Empty<IDomainEvent>();
                 }
             }
@@ -2010,7 +2011,7 @@ public sealed class ModuleWiringSyncTests
             namespace Claimwick.Kernel.Domain
             {
                 public interface IDomainEvent { }
-                public abstract class AggregateRoot { public IReadOnlyCollection<IDomainEvent> StagedDomainEvents => Array.Empty<IDomainEvent>(); public IReadOnlyList<IDomainEvent> DrainDomainEvents() => Array.Empty<IDomainEvent>(); }
+                public abstract class AggregateRoot { public IReadOnlyCollection<IDomainEvent> StagedDomainEvents => Array.Empty<IDomainEvent>(); public IReadOnlyCollection<IDomainEvent> DomainEvents => Array.Empty<IDomainEvent>(); public IReadOnlyList<IDomainEvent> DrainDomainEvents() => Array.Empty<IDomainEvent>(); }
             }
             namespace Claimwick.Kernel.Messaging
             {

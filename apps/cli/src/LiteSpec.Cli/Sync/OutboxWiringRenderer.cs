@@ -700,9 +700,20 @@ static class OutboxWiringRenderer
 
             var messagingFolder = Path.Combine(moduleFolder, "Infrastructure", "Messaging");
 
+            // A tree declaring no aggregate root keeps the staged harvest; only a declared root exposing DomainEvents without StagedDomainEvents switches it.
+            var stagedOnAggregateRoot = PlatformTypeLocator.HasTypeMember(model, "IAggregateRoot", "StagedDomainEvents");
+            var stagedOnRoot = PlatformTypeLocator.HasTypeMember(model, "AggregateRoot", "StagedDomainEvents");
+            var domainEventsOnAggregateRoot = PlatformTypeLocator.HasTypeMember(model, "IAggregateRoot", "DomainEvents");
+            var domainEventsOnRoot = PlatformTypeLocator.HasTypeMember(model, "AggregateRoot", "DomainEvents");
+            var declaresAggregateRoot = stagedOnAggregateRoot is not null || stagedOnRoot is not null
+                || domainEventsOnAggregateRoot is not null || domainEventsOnRoot is not null;
+            var useStagedDomainEvents = !declaresAggregateRoot
+                || stagedOnAggregateRoot == true || stagedOnRoot == true
+                || !(domainEventsOnAggregateRoot == true || domainEventsOnRoot == true);
+
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(messagingFolder, $"{moduleName}OutboxWiring.generated.cs"),
-                ModuleWiringRenderer.RenderOutboxWiringDotnet(module, wiringNs, mergedServices, spec)));
+                ModuleWiringRenderer.RenderOutboxWiringDotnet(module, wiringNs, mergedServices, spec, useStagedDomainEvents)));
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(messagingFolder, $"{moduleName}RecurringJobWiring.generated.cs"),
                 ModuleWiringRenderer.RenderRecurringJobWiringDotnet(module, wiringNs, spec)));

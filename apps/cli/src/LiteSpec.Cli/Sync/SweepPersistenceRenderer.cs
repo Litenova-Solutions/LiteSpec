@@ -288,6 +288,8 @@ internal static class SweepPersistenceRenderer
             ReactionDispatchRenderer.ResolvedCommand? resolvedTarget = null;
             ReactionDispatchRenderer.TryResolveCommand(model, target, spec.RecordId, spec.DispatchesUseCaseId!, out resolvedTarget, out _);
 
+            var useHandledClock = PlatformTypeLocator.UseHandledClockOf(model);
+
             files.Add(new SyncPlan.SyncedFile(
                 handlerPath,
                 RenderDispatchHandler(
@@ -303,7 +305,8 @@ internal static class SweepPersistenceRenderer
                     portInterface,
                     portNamespace,
                     outputs,
-                    resolvedTarget)));
+                    resolvedTarget,
+                    useHandledClock)));
         }
     }
 
@@ -620,13 +623,14 @@ internal static class SweepPersistenceRenderer
         string portInterface,
         string portNamespace,
         List<string> outputs,
-        ReactionDispatchRenderer.ResolvedCommand? resolvedTarget)
+        ReactionDispatchRenderer.ResolvedCommand? resolvedTarget,
+        bool useHandledClock = true)
     {
         var handlerName = $"{useCasePascal}CommandHandler";
         var commandType = $"{useCasePascal}Command";
         var resultType = $"{useCasePascal}CommandResult";
         var limitProp = SyncNaming.Pascal(spec.LimitInput ?? "limit");
-        var cutoffExpr = BuildCutoffExpression(spec.SelectionKind, spec.Window);
+        var cutoffExpr = BuildCutoffExpression(spec.SelectionKind, spec.Window, useHandledClock);
         var useCustomDispatcher = !string.IsNullOrWhiteSpace(config.SweepDispatcherType)
             && !string.IsNullOrWhiteSpace(config.SweepDispatcherNamespace)
             && !string.IsNullOrWhiteSpace(config.SweepDispatcherMethod);
@@ -639,11 +643,15 @@ internal static class SweepPersistenceRenderer
             resultNamespace,
             targetCommandNamespace,
             portNamespace,
-            $"{productRoot}.Platform.Persistence.Clock",
             "System",
             "System.Threading",
             "System.Threading.Tasks",
         };
+        if (useHandledClock)
+        {
+            usings.Add($"{productRoot}.Platform.Persistence.Clock");
+        }
+
         if (useCustomDispatcher)
         {
             usings.Add(config.SweepDispatcherNamespace!);
@@ -697,20 +705,26 @@ internal static class SweepPersistenceRenderer
         lines.Add($"internal sealed class {handlerName} : ICommandHandler<{commandType}, {resultType}>");
         lines.Add("{");
         lines.Add($"    private readonly {portInterface} _selection;");
-        lines.Add("    private readonly IHandledClock _handledClock;");
+        lines.Add(useHandledClock
+            ? "    private readonly IHandledClock _handledClock;"
+            : "    private readonly TimeProvider _timeProvider;");
         lines.Add($"    private readonly {dispatcherType} {dispatcherField};");
         lines.Add("");
         lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{handlerName}\"/> class.</summary>");
         lines.Add($"    /// <param name=\"selection\">The selection port returning due {spec.AggregatePascal} identities.</param>");
-        lines.Add("    /// <param name=\"handledClock\">The clock providing the current instant.</param>");
+        lines.Add(useHandledClock
+            ? "    /// <param name=\"handledClock\">The clock providing the current instant.</param>"
+            : "    /// <param name=\"timeProvider\">The time provider providing the current instant.</param>");
         lines.Add($"    /// <param name=\"dispatcher\">The command dispatcher executing each item in isolation.</param>");
         lines.Add($"    public {handlerName}(");
         lines.Add($"        {portInterface} selection,");
-        lines.Add("        IHandledClock handledClock,");
+        lines.Add(useHandledClock ? "        IHandledClock handledClock," : "        TimeProvider timeProvider,");
         lines.Add($"        {dispatcherType} dispatcher)");
         lines.Add("    {");
         lines.Add("        _selection = selection ?? throw new ArgumentNullException(nameof(selection));");
-        lines.Add("        _handledClock = handledClock ?? throw new ArgumentNullException(nameof(handledClock));");
+        lines.Add(useHandledClock
+            ? "        _handledClock = handledClock ?? throw new ArgumentNullException(nameof(handledClock));"
+            : "        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));");
         lines.Add($"        {dispatcherField} = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));");
         lines.Add("    }");
         lines.Add("");
@@ -795,20 +809,22 @@ internal static class SweepPersistenceRenderer
         return $"new {targetCommandType}(itemId)";
     }
 
-    internal static string BuildCutoffExpression(string selectionKind, string? window)
+    internal static string BuildCutoffExpression(string selectionKind, string? window, bool useHandledClock = true)
     {
+        var now = useHandledClock ? "_handledClock.Now" : "_timeProvider.GetUtcNow()";
+
         if (selectionKind == "deadline" || string.IsNullOrWhiteSpace(window))
         {
-            return "_handledClock.Now";
+            return now;
         }
 
         var match = IsoDurationRegex.Match(window);
         if (!match.Success)
         {
-            return "_handledClock.Now";
+            return now;
         }
 
-        var expr = "_handledClock.Now";
+        var expr = now;
         if (match.Groups["years"].Success && int.TryParse(match.Groups["years"].Value, out var years) && years > 0)
         {
             expr += $".AddYears(-{years})";

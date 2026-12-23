@@ -27,6 +27,24 @@ public sealed class SeverityLoweringMetaAnalyzerTests
             [(".litespec/project.yaml", ProjectYaml)],
             editorconfig: "dotnet_diagnostic.LS1001.severity = warning");
 
+    /// <summary>LS5019 reports a rule lowered below error when only the generated model file is present.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5019 reports a rule lowered below error when only the generated model file is present")]
+    public Task ReportsARuleLoweredBelowErrorWhenOnlyTheGeneratedModelFileIsPresent() =>
+        Verify.AnalyzerWithRecordsAsync<SeverityLoweringMetaAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                {|LS5019:|}using System;
+
+                namespace Shop.Loans;
+
+                internal sealed class Placeholder
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", "{}")],
+            editorconfig: "dotnet_diagnostic.LS1001.severity = warning");
+
     /// <summary>LS5019 stays silent when the rule severity stays at error.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>

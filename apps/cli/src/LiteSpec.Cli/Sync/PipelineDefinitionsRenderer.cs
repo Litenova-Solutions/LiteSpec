@@ -139,6 +139,7 @@ static class PipelineDefinitionsRenderer
                 SyncNaming.ResolveModule(
                     SyncPlan.AccessPoliciesNamespaceOf(target, moduleNamespace.Split('.')[0]),
                     module));
+            var useLiteralPolicies = PlatformTypeLocator.HasPlatformDirectory(model) && !HasAccessPoliciesOf(model);
 
             var handWrittenMessageMembers = declared.Contains("Idempotency")
                 ? HandWrittenMessageMembersOf(model, moduleFolder, contractsFolder, useCaseFolder, message)
@@ -163,7 +164,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers, auditCategorySupported, auditTargetKindSupported, requiredAuthorization, requiredSelf) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers, auditCategorySupported, auditTargetKindSupported, requiredAuthorization, requiredSelf, useLiteralPolicies) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(targetPath, content));
                 }
@@ -200,14 +201,15 @@ static class PipelineDefinitionsRenderer
     /// <param name="auditCategorySupported">Whether the consumer's <c>AuditDeclaration</c> exposes a category; when false, the audited declaration omits the stated category.</param>
     /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind; when false, the audited declaration omits the stated target kind.</param>
     /// <param name="requiredAuthorization">The resolved target authorization context, or null to render no required authorization definition.</param>
+    /// <param name="useLiteralPolicies">Whether to emit literal LiteBus message-policy keys instead of <c>AccessPolicies</c> helper calls, for a platform that declares no <c>AccessPolicies</c> class.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, bool inTenantIsMethod = true, bool auditCategorySupported = true, bool auditTargetKindSupported = true, RequiredAuthorizationContext? requiredAuthorization = null)
+    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, bool inTenantIsMethod = true, bool auditCategorySupported = true, bool auditTargetKindSupported = true, RequiredAuthorizationContext? requiredAuthorization = null, bool useLiteralPolicies = false)
     {
         var blocks = new List<(string Concern, List<string> Lines)>();
 
         foreach (var (concern, render) in new (string Concern, Func<List<string>?> Render)[]
         {
-            ("Authorization", () => AuthorizationBlock(useCase, message, inTenantIsMethod)),
+            ("Authorization", () => AuthorizationBlock(useCase, message, inTenantIsMethod, useLiteralPolicies)),
             ("RequiredAuthorization", () => requiredAuthorization is null ? null : RequiredAuthorizationBlock(useCase, message, requiredAuthorization)),
             ("Audit", () => AuditBlock(useCase, message, auditCategorySupported, auditTargetKindSupported)),
             ("Tenancy", () => TenancyBlock(useCase, message)),
@@ -280,12 +282,13 @@ static class PipelineDefinitionsRenderer
     /// <param name="auditTargetKindSupported">Whether the consumer's <c>AuditDeclaration</c> exposes a target kind; when false, the audited declaration omits the stated target kind.</param>
     /// <param name="requiredAuthorization">The resolved target authorization context for the RequiredAuthorization concern, or null to render none.</param>
     /// <param name="requiredSelf">The resolved self-authorization context for the RequiredSelf concern, or null to render none.</param>
+    /// <param name="useLiteralPolicies">Whether to emit literal LiteBus message-policy keys instead of <c>AccessPolicies</c> helper calls.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null, bool auditCategorySupported = true, bool auditTargetKindSupported = true, RequiredAuthorizationContext? requiredAuthorization = null, RequiredSelfContext? requiredSelf = null)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null, bool auditCategorySupported = true, bool auditTargetKindSupported = true, RequiredAuthorizationContext? requiredAuthorization = null, RequiredSelfContext? requiredSelf = null, bool useLiteralPolicies = false)
     {
         var block = concern switch
         {
-            "Authorization" => AuthorizationBlock(useCase, message, inTenantIsMethod),
+            "Authorization" => AuthorizationBlock(useCase, message, inTenantIsMethod, useLiteralPolicies),
             "RequiredAuthorization" => requiredAuthorization is null ? null : RequiredAuthorizationBlock(useCase, message, requiredAuthorization),
             "RequiredSelf" => requiredSelf is null ? null : RequiredSelfBlock(useCase, message, requiredSelf),
             "Audit" => AuditBlock(useCase, message, auditCategorySupported, auditTargetKindSupported),
@@ -1602,8 +1605,9 @@ static class PipelineDefinitionsRenderer
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
+    /// <param name="useLiteralPolicies">Whether to emit literal LiteBus message-policy keys instead of <c>AccessPolicies</c> helper calls.</param>
     /// <returns>The class lines, or null.</returns>
-    private static List<string>? AuthorizationBlock(Record useCase, string message, bool inTenantIsMethod = true)
+    private static List<string>? AuthorizationBlock(Record useCase, string message, bool inTenantIsMethod = true, bool useLiteralPolicies = false)
     {
         var access = ObjectOf(useCase.Raw, RecordFields.Access);
         var grant = TextOf(access, RecordFields.Grant);
@@ -1613,7 +1617,7 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        var declaration = AuthorizationOf(grant, access, inTenantIsMethod);
+        var declaration = AuthorizationOf(grant, access, inTenantIsMethod, useLiteralPolicies);
 
         var lines = DefinitionDocs($"Authorizes {useCase.Title} from the {grant} grant.", useCase.Id, "authorization");
         lines.Add($"internal sealed class {message}AuthorizationDefinition : IAuthorizationDefinition<{message}>");
@@ -1881,10 +1885,11 @@ static class PipelineDefinitionsRenderer
     /// <param name="grant">The access grant as written.</param>
     /// <param name="access">The access object, or null when the record states none.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
+    /// <param name="useLiteralPolicies">Whether to emit literal LiteBus message-policy keys instead of <c>AccessPolicies</c> helper calls.</param>
     /// <returns>The declaration expression.</returns>
-    private static string AuthorizationOf(string grant, JsonElement? access, bool inTenantIsMethod = true)
+    private static string AuthorizationOf(string grant, JsonElement? access, bool inTenantIsMethod = true, bool useLiteralPolicies = false)
     {
-        if (PolicyOf(grant, access, inTenantIsMethod) is not { } policy)
+        if (PolicyOf(grant, access, inTenantIsMethod, useLiteralPolicies) is not { } policy)
         {
             return grant == "anonymous"
                 ? "AuthorizationDeclaration.Exempt(\"Anonymous callers reach this use case.\")"
@@ -1894,12 +1899,16 @@ static class PipelineDefinitionsRenderer
         if ((TextOf(access, RecordFields.RunsAs) == "system" || BoolOf(access, RecordFields.OrSystem))
             && grant is not ("system" or "anonymous"))
         {
-            policy = $"AccessPolicies.SystemOr({policy})";
+            policy = useLiteralPolicies
+                ? $"\"system-or({LiteralKeyContentOf(policy)})\""
+                : $"AccessPolicies.SystemOr({policy})";
         }
 
         if (TextOf(access, RecordFields.Condition) is { Length: > 0 } condition)
         {
-            policy = $"AccessPolicies.When(\"{SyncNaming.EscapeLiteral(condition)}\", {policy})";
+            policy = useLiteralPolicies
+                ? $"\"when({SyncNaming.EscapeLiteral(condition)},{LiteralKeyContentOf(policy)})\""
+                : $"AccessPolicies.When(\"{SyncNaming.EscapeLiteral(condition)}\", {policy})";
         }
 
         return $"AuthorizationDeclaration.Authorized({policy})";
@@ -1909,8 +1918,9 @@ static class PipelineDefinitionsRenderer
     /// <param name="grant">The access grant as written.</param>
     /// <param name="access">The access object, or null when the record states none.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
+    /// <param name="useLiteralPolicies">Whether to emit the literal LiteBus message-policy key of the grant instead of an <c>AccessPolicies</c> helper call.</param>
     /// <returns>The policy expression, or null.</returns>
-    private static string? PolicyOf(string grant, JsonElement? access, bool inTenantIsMethod = true)
+    private static string? PolicyOf(string grant, JsonElement? access, bool inTenantIsMethod = true, bool useLiteralPolicies = false)
     {
         var window = TextOf(access, RecordFields.RecentSignInWindow)
             ?? (TextOf(access, "recentSignIn") is { Length: > 0 } inlineWindow ? inlineWindow : null);
@@ -1918,6 +1928,11 @@ static class PipelineDefinitionsRenderer
         var tenant = TextOf(access, RecordFields.Tenant);
         var selfScoped = TextOf(access, RecordFields.Scope) == "self"
             && TextOf(access, RecordFields.IdentityInput) is { Length: > 0 };
+
+        if (useLiteralPolicies)
+        {
+            return LiteralPolicyOf(grant, access, window, recentSignIn, tenant, selfScoped);
+        }
 
         var basePolicy = grant switch
         {
@@ -1961,6 +1976,167 @@ static class PipelineDefinitionsRenderer
         }
 
         return basePolicy;
+    }
+
+    /// <summary>The literal LiteBus message-policy expression of one grant: the quoted policy key a platform without an <c>AccessPolicies</c> class registers directly, or null when the grant exempts the use case instead.</summary>
+    /// <param name="grant">The access grant as written.</param>
+    /// <param name="access">The access object, or null when the record states none.</param>
+    /// <param name="window">The recent sign-in window as written, or null when the record states none.</param>
+    /// <param name="recentSignIn">Whether the record states a true recentSignIn member beside no window.</param>
+    /// <param name="tenant">The tenant statement of the access object, such as <c>own</c>, or null.</param>
+    /// <param name="selfScoped">Whether a permission grant is self-scoped by a stated scope and identity input.</param>
+    /// <returns>The quoted literal policy key expression, or null.</returns>
+    private static string? LiteralPolicyOf(string grant, JsonElement? access, string? window, bool recentSignIn, string? tenant, bool selfScoped)
+    {
+        var key = grant switch
+        {
+            "system" => "system",
+            "record-owner" => "record-owner",
+            "signed-in" => window is { Length: > 0 } || recentSignIn
+                ? "recent-sign-in(signed-in)"
+                : tenant == "own"
+                    ? "in-tenant(signed-in)"
+                    : "signed-in",
+            _ when grant.StartsWith("self(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
+                PermissionLiteralKeyOf(grant["self(permission/".Length..^1], window, recentSignIn, self: true),
+            _ when grant.StartsWith("permission/", StringComparison.Ordinal) =>
+                PermissionLiteralKeyOf(grant["permission/".Length..], window, recentSignIn, selfScoped),
+            _ when grant.StartsWith("any(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
+                AnyPermissionLiteralKeyOf(grant["any(permission/".Length..^1]),
+            _ when grant.StartsWith("in-tenant(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
+                grant,
+            _ => null,
+        };
+
+        if (key is null)
+        {
+            return null;
+        }
+
+        var callerKinds = StringArrayFrom(access, "callerKinds");
+
+        if (callerKinds.Count > 0)
+        {
+            key = $"caller-kinds({key},{string.Join(",", callerKinds)})";
+        }
+
+        var deniedCallerKinds = StringArrayFrom(access, "deniedCallerKinds");
+
+        if (deniedCallerKinds.Count > 0)
+        {
+            key = $"deny-caller-kinds({key},{string.Join(",", deniedCallerKinds)})";
+        }
+
+        return $"\"{SyncNaming.EscapeLiteral(key)}\"";
+    }
+
+    /// <summary>The literal policy key of one permission: its plain key, or its recent sign-in form when the record states a recent sign-in window or a true recentSignIn member.</summary>
+    /// <param name="permission">The permission identifier segment, without its permission prefix.</param>
+    /// <param name="window">The recent sign-in window as written, or null when the record states none.</param>
+    /// <param name="recentSignIn">Whether the record states a true recentSignIn member beside no window.</param>
+    /// <param name="self">Whether the permission is self-scoped.</param>
+    /// <returns>The literal policy key.</returns>
+    private static string PermissionLiteralKeyOf(string permission, string? window, bool recentSignIn, bool self)
+    {
+        var plain = self ? $"self(permission/{permission})" : $"permission/{permission}";
+
+        return window is { Length: > 0 } || recentSignIn
+            ? $"recent-sign-in({plain})"
+            : plain;
+    }
+
+    /// <summary>The literal any-permission policy key of an any grant: one permission key per listed permission, in declaration order.</summary>
+    /// <param name="permissions">The permission segments of the grant, comma-separated, each written as a permission identifier.</param>
+    /// <returns>The literal policy key, or null when the grant lists no permission.</returns>
+    private static string? AnyPermissionLiteralKeyOf(string permissions)
+    {
+        var keys = permissions
+            .Split(',')
+            .Select(part => part.Trim())
+            .Where(part => part.Length > 0)
+            .Select(part => part.StartsWith("permission/", StringComparison.Ordinal) ? part["permission/".Length..] : part)
+            .Select(part => $"permission/{part}")
+            .ToList();
+
+        return keys.Count == 0 ? null : $"any-permission({string.Join(",", keys)})";
+    }
+
+    /// <summary>The key content of one quoted literal policy expression, without its surrounding quotes.</summary>
+    /// <param name="expression">The quoted literal policy expression.</param>
+    /// <returns>The unquoted key content.</returns>
+    private static string LiteralKeyContentOf(string expression) =>
+        expression.Length >= 2 && expression[0] == '"' && expression[^1] == '"'
+            ? expression[1..^1]
+            : expression;
+
+    /// <summary>Whether the platform declares an <c>AccessPolicies</c> class in source trees or in the Platform folders on disk.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>True when an <c>AccessPolicies</c> declaration is found; otherwise false.</returns>
+    private static bool HasAccessPoliciesOf(ProjectModel model)
+    {
+        if (PlatformTypeLocator.ResolveAnyTypeNamespace(model, "AccessPolicies") is not null)
+        {
+            return true;
+        }
+
+        foreach (var root in AccessPoliciesRootsOf(model))
+        {
+            IEnumerable<string> diskFiles;
+
+            try
+            {
+                diskFiles = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in diskFiles.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (model.SourceTrees is not null && model.SourceTrees.ContainsKey(file))
+                {
+                    continue;
+                }
+
+                var relative = Path.GetRelativePath(root, file);
+
+                if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (!text.Contains("AccessPolicies", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var declares = CSharpSyntaxTree.ParseText(text).GetRoot()
+                    .DescendantNodes().OfType<TypeDeclarationSyntax>()
+                    .Any(declaration => declaration.Parent is not TypeDeclarationSyntax
+                        && string.Equals(declaration.Identifier.ValueText, "AccessPolicies", StringComparison.Ordinal));
+
+                if (declares)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Reads one string array member of a JSON object into a list of trimmed non-empty values.</summary>

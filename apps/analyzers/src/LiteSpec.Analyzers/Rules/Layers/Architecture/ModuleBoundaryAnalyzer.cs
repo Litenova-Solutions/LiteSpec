@@ -79,6 +79,11 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
                 return null;
             }
 
+            if (!PathHasModulesSegment(file))
+            {
+                return null;
+            }
+
             if (map.ModuleOf(file) is string other)
             {
                 return other.Equals(module, StringComparison.Ordinal) ? null : other;
@@ -111,6 +116,19 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
         if (type.ContainingAssembly is not null
             && compilation.GetMetadataReference(type.ContainingAssembly) is PortableExecutableReference pe
             && LiteSpec.Analyzers.LayerMap.Rulebooks.ProjectOf(pe.FilePath) is not null)
+        {
+            return null;
+        }
+
+        if (otherAssembly.EndsWith(".Kernel", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (type.ContainingAssembly is not null
+            && compilation.GetMetadataReference(type.ContainingAssembly) is PortableExecutableReference located
+            && located.FilePath is { Length: > 0 } locatedPath
+            && !PathHasModulesSegment(locatedPath))
         {
             return null;
         }
@@ -166,6 +184,23 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
         }
 
         return otherKey;
+    }
+
+    /// <summary>Returns true when any folder segment of a path is a Modules folder; otherwise false.</summary>
+    /// <param name="path">The file path under inspection.</param>
+    /// <returns>True when the path sits under a Modules folder; otherwise false.</returns>
+    private static bool PathHasModulesSegment(string path)
+    {
+        foreach (var segment in path.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Equals("Modules", StringComparison.Ordinal)
+                || segment.EndsWith(".Modules", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when any segment of the type namespace is Contracts; otherwise false.</summary>

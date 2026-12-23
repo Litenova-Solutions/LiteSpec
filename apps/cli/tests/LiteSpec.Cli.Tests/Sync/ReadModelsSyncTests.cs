@@ -612,6 +612,33 @@ public sealed class ReadModelsSyncTests
         Assert.True(detachIndex >= 0 && reloadIndex > detachIndex);
     }
 
+    /// <summary>A PostgreSQL EF Core projector whose handler updates a <c>latest</c> field declares the race-fallback flag as <c>applyLatestOnConflict</c> inside the catch block, so it never collides with the outer <c>applyLatest</c> declaration in the update scope.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PostgreSqlEfCoreProjectorWithLatestFieldDeclaresApplyLatestOnConflictInCatchBlock()
+    {
+        var projector = EfCoreProjector("postgresql");
+        var text = ReadModelProjectorsRenderer.RenderHandlerDotnet(
+            projector,
+            projector.Events[0],
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Equal(1, text.Split("var applyLatest = ShouldApplyLatest", StringSplitOptions.None).Length - 1);
+        Assert.Equal(1, text.Split("var applyLatestOnConflict = ShouldApplyLatest(@event, reimbursedLoan, sourceVersion);", StringSplitOptions.None).Length - 1);
+
+        var catchIndex = text.IndexOf("catch (DbUpdateException", StringComparison.Ordinal);
+        var conflictIndex = text.IndexOf("var applyLatestOnConflict = ShouldApplyLatest", StringComparison.Ordinal);
+        var conflictUseIndex = text.IndexOf("applyLatestOnConflict ? @event.Amount", StringComparison.Ordinal);
+
+        Assert.True(catchIndex >= 0 && conflictIndex > catchIndex, "The conflict flag is declared inside the catch block.");
+        Assert.True(conflictUseIndex > conflictIndex, "The conflict update reads the conflict flag, not the outer flag.");
+
+        var catchSegment = text[catchIndex..(conflictUseIndex + 100)];
+
+        Assert.DoesNotContain("var applyLatest = ShouldApplyLatest", catchSegment, StringComparison.Ordinal);
+        Assert.Contains("ApplyUpdate(applyLatestOnConflict ? @event.Amount", catchSegment, StringComparison.Ordinal);
+    }
+
     /// <summary>A SQLite EF Core projector keeps the clean creation insert and never references Npgsql.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

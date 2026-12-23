@@ -1130,12 +1130,14 @@ static class ModuleWiringRenderer
     /// <param name="namespace">The C# namespace of the synced class.</param>
     /// <param name="services">Every generated service registration of the module.</param>
     /// <param name="liteBus">Optional record-derived LiteBus wiring.</param>
+    /// <param name="useStagedDomainEvents">Whether the harvest reads <c>StagedDomainEvents</c>; false reads <c>DomainEvents</c>, for a kernel whose aggregate root declares no staged-events member.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderOutboxWiringDotnet(
         string module,
         string @namespace,
         GeneratedServices services,
-        LiteBusWiringSpec? liteBus = null)
+        LiteBusWiringSpec? liteBus = null,
+        bool useStagedDomainEvents = true)
     {
         var name = SyncNaming.ModulePascal(module);
         var className = $"{name}OutboxWiring";
@@ -1177,10 +1179,12 @@ static class ModuleWiringRenderer
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(outbox);");
 
+        var harvestMember = useStagedDomainEvents ? "StagedDomainEvents" : "DomainEvents";
+
         foreach (var harvest in orderedHarvest)
         {
             lines.Add($"        outbox.HarvestDomainEvents<{harvest.AggregateName}>(");
-            lines.Add("            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),");
+            lines.Add($"            aggregate => aggregate.{harvestMember}.Select(domainEvent => (object)domainEvent),");
             lines.Add("            aggregate => aggregate.DrainDomainEvents());");
         }
 
@@ -1304,6 +1308,7 @@ static class ModuleWiringRenderer
     /// <param name="services">Every generated service registration of the module.</param>
     /// <param name="liteBus">Optional record-derived LiteBus wiring.</param>
     /// <param name="isOutboxWiring">Whether the class renders outbox wiring instead of module wiring.</param>
+    /// <param name="useStagedDomainEvents">Whether the outbox harvest reads <c>StagedDomainEvents</c> instead of <c>DomainEvents</c>.</param>
     /// <returns>The file text with LF line endings.</returns>
     internal static string RenderWiringClass(
         string module,
@@ -1314,9 +1319,10 @@ static class ModuleWiringRenderer
         string @namespace,
         GeneratedServices services,
         LiteBusWiringSpec? liteBus,
-        bool isOutboxWiring = false) =>
+        bool isOutboxWiring = false,
+        bool useStagedDomainEvents = true) =>
         isOutboxWiring
-            ? RenderOutboxWiringDotnet(module, @namespace, services, liteBus)
+            ? RenderOutboxWiringDotnet(module, @namespace, services, liteBus, useStagedDomainEvents)
             : RenderModuleWiringDotnet(module, @namespace, services, liteBus);
 
     /// <summary>Maps a LiteSpec refusal category name to its LiteBus <c>RefusalKind</c> member and retryable flag.</summary>

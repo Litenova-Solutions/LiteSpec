@@ -1388,6 +1388,86 @@ internal static class PlatformTypeLocator
         return roots;
     }
 
+    /// <summary>The existing Platform project directories on disk in deterministic order.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <returns>The existing Platform directories.</returns>
+    private static List<string> PlatformRootsOf(ConsumerConfig config)
+    {
+        var roots = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddIfExists(string candidate)
+        {
+            if (candidate.Length == 0 || !Directory.Exists(candidate))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(candidate);
+
+            if (seen.Add(full))
+            {
+                roots.Add(full);
+            }
+        }
+
+        AddIfExists(config.PlatformRoot);
+
+        if (ApiSrcDirectoryOf(config.Root) is { } apiSrc)
+        {
+            try
+            {
+                foreach (var dir in Directory.EnumerateDirectories(apiSrc, "*.Platform")
+                    .OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    AddIfExists(dir);
+                }
+
+                AddIfExists(Path.Combine(apiSrc, "Platform"));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Ignore unreadable source directories.
+            }
+        }
+
+        return roots;
+    }
+
+    /// <summary>Whether a Platform project directory exists on disk for the model.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>True when a configured or <c>*.Platform</c> directory exists; otherwise false.</returns>
+    internal static bool HasPlatformDirectory(ProjectModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        foreach (var root in PlatformRootsOf(model.Config))
+        {
+            if (Directory.EnumerateFiles(root, "*.csproj", SearchOption.TopDirectoryOnly).Any())
+            {
+                return true;
+            }
+
+            if (Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+                .Any(file => !file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether generated handlers read the current instant from <c>IHandledClock</c>; false reads it through an injected <c>TimeProvider</c>. A tree with no Platform directory declares no platform clock surface, so it keeps <c>IHandledClock</c>; a Platform directory without an <c>IHandledClock</c> declaration switches to <c>TimeProvider</c>.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>True when handlers keep <c>IHandledClock</c>; otherwise false.</returns>
+    internal static bool UseHandledClockOf(ProjectModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        return !HasPlatformDirectory(model) || ResolveAnyTypeNamespace(model, "IHandledClock") is not null;
+    }
+
     /// <summary>The existing Platform and Kernel project directories to search on disk in deterministic order.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <returns>The existing Platform and Kernel directories.</returns>

@@ -479,17 +479,19 @@ static class ReadModelProjectorsRenderer
     /// <param name="pascal">The PascalCase document type name.</param>
     /// <param name="variable">The loaded document variable name.</param>
     /// <param name="indent">The indentation of the update call.</param>
+    /// <param name="applyLatestVariable">The name of the latest-order flag the update arguments read; the creation-race fallback passes a distinct name so its declaration never collides with the outer update scope.</param>
     private static void AddApplyUpdateOf(
         List<string> lines,
         ReadModelProjector projector,
         EventHandlerSpec handler,
         string pascal,
         string variable,
-        string indent)
+        string indent,
+        string applyLatestVariable = "applyLatest")
     {
         if (projector.UseClassStyle)
         {
-            var updateArguments = ConstructionArgumentsOf(projector, handler, variable);
+            var updateArguments = ConstructionArgumentsOf(projector, handler, variable, applyLatestVariable);
 
             if (projector.HasSyntheticId && updateArguments.Count > 0)
             {
@@ -502,7 +504,7 @@ static class ReadModelProjectorsRenderer
         }
 
         var target = projector.UseEfCore ? "updated" : variable;
-        var replacementArguments = ConstructionArgumentsOf(projector, handler, variable);
+        var replacementArguments = ConstructionArgumentsOf(projector, handler, variable, applyLatestVariable);
         lines.Add(projector.UseEfCore
             ? $"{indent}var updated = new {pascal}({string.Join(", ", replacementArguments)});"
             : $"{indent}{variable} = new {pascal}({string.Join(", ", replacementArguments)});");
@@ -552,10 +554,10 @@ static class ReadModelProjectorsRenderer
 
                 if (HasLatestUpdate(projector, handler))
                 {
-                    lines.Add($"{indent}        var applyLatest = ShouldApplyLatest(@event, {variable}, sourceVersion);");
+                    lines.Add($"{indent}        var applyLatestOnConflict = ShouldApplyLatest(@event, {variable}, sourceVersion);");
                 }
 
-                AddApplyUpdateOf(lines, projector, handler, pascal, variable, $"{indent}        ");
+                AddApplyUpdateOf(lines, projector, handler, pascal, variable, $"{indent}        ", "applyLatestOnConflict");
                 lines.Add($"{indent}    }}");
             }
 
@@ -698,11 +700,13 @@ static class ReadModelProjectorsRenderer
     /// <param name="projector">The projector specification.</param>
     /// <param name="handler">The resolved source event.</param>
     /// <param name="variable">The loaded document variable name.</param>
+    /// <param name="applyLatestVariable">The name of the latest-order flag the updated values read.</param>
     /// <returns>The construction arguments in parameter order.</returns>
     private static List<string> ConstructionArgumentsOf(
         ReadModelProjector projector,
         EventHandlerSpec handler,
-        string variable)
+        string variable,
+        string applyLatestVariable = "applyLatest")
     {
         var arguments = new List<string>();
         var fieldIndex = 0;
@@ -724,7 +728,7 @@ static class ReadModelProjectorsRenderer
             }
 
             var field = projector.Fields[fieldIndex++];
-            arguments.Add(UpdateValueOf(field, handler, variable) ?? $"{variable}.{field.PropertyName}");
+            arguments.Add(UpdateValueOf(field, handler, variable, applyLatestVariable) ?? $"{variable}.{field.PropertyName}");
         }
 
         return arguments;
@@ -761,8 +765,9 @@ static class ReadModelProjectorsRenderer
     /// <param name="field">The field projection.</param>
     /// <param name="handler">The resolved source event.</param>
     /// <param name="variable">The loaded document variable name.</param>
+    /// <param name="applyLatestVariable">The name of the latest-order flag the updated value reads.</param>
     /// <returns>The update expression, or null.</returns>
-    private static string? UpdateValueOf(FieldProjection field, EventHandlerSpec handler, string variable)
+    private static string? UpdateValueOf(FieldProjection field, EventHandlerSpec handler, string variable, string applyLatestVariable = "applyLatest")
     {
         if (string.Equals(field.ErasedByEventId, handler.EventId, StringComparison.Ordinal))
         {
@@ -782,7 +787,7 @@ static class ReadModelProjectorsRenderer
             "sum" when IsMoney(field.CSharpType) =>
                 $"new Money({variable}.{field.PropertyName}.Amount + @event.{source}.Amount, {variable}.{field.PropertyName}.Currency)",
             "sum" => $"{variable}.{field.PropertyName} + @event.{source}",
-            _ => $"applyLatest ? @event.{source} : {variable}.{field.PropertyName}",
+            _ => $"{applyLatestVariable} ? @event.{source} : {variable}.{field.PropertyName}",
         };
     }
 

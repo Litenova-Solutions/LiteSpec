@@ -48,6 +48,42 @@ public sealed class SweepPersistenceSyncTests
         Assert.Contains("due.Count >= command.Limit", handler.Content, StringComparison.Ordinal);
     }
 
+    /// <summary>A dispatch sweep in a project whose platform declares no handled clock generates a handler over an injected <c>TimeProvider</c> with no clock using.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DispatchSweepWithoutHandledClockGeneratesTimeProviderHandler()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var platformDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform");
+        Directory.CreateDirectory(platformDir);
+        File.WriteAllText(Path.Combine(platformDir, "Library.Platform.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        var aggregate = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.subscription",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "subscriptions", "subscription.yaml"),
+            """{"title": "Subscription", "summary": "A subscription.", "states": [{"name": "active", "meaning": "Active."}], "transitions": []}""");
+        var target = TestModel.Record(
+            "use-case",
+            "use-case/lending.erase-subscription-personal-data",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "subscriptions", "use-cases", "erase-subscription-personal-data", "erase-subscription-personal-data.yaml"),
+            """{"title": "Erase Subscription Personal Data", "summary": "Erases personal data.", "kind": "command", "writes": ["aggregate/lending.subscription"], "inputs": [{"name": "subscriptionId", "type": "id", "identifies": "aggregate/lending.subscription", "required": true, "origin": "caller"}], "outputs": [{"name": "erased", "type": "integer"}]}""");
+        var sweep = TestModel.Record(
+            "use-case",
+            "use-case/lending.erase-expired-subscription-data",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "subscriptions", "use-cases", "erase-expired-subscription-data", "erase-expired-subscription-data.yaml"),
+            """{"title": "Erase Expired Subscription Data", "summary": "Erases expired subscriptions.", "kind": "command", "writes": ["aggregate/lending.subscription"], "inputs": [{"name": "limit", "type": "integer", "required": true, "origin": "caller"}], "outputs": [{"name": "erased", "type": "integer"}, {"name": "limit", "type": "integer"}, {"name": "hasMoreWork", "type": "boolean"}], "sweep": {"mode": "dispatch", "aggregate": "aggregate/lending.subscription", "limitInput": "limit", "dispatches": "use-case/lending.erase-subscription-personal-data", "targetInput": "subscriptionId", "continueOnRefusal": true, "resultCountOutput": "erased", "hasMoreWorkOutput": "hasMoreWork", "selection": {"kind": "retention-cutoff", "timestampField": "startedAt", "window": "P7Y", "excludeErasedField": "personalDataErasedAt", "excludeHoldField": "retentionHoldActive", "orderBy": "startedAt"}}}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate, target, sweep);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "sweep-persistence"));
+
+        Assert.Empty(plan.Errors);
+        var handler = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("EraseExpiredSubscriptionDataCommandHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("private readonly TimeProvider _timeProvider;", handler.Content, StringComparison.Ordinal);
+        Assert.Contains("TimeProvider timeProvider,", handler.Content, StringComparison.Ordinal);
+        Assert.Contains("_timeProvider.GetUtcNow().AddYears(-7)", handler.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("IHandledClock", handler.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Platform.Persistence.Clock", handler.Content, StringComparison.Ordinal);
+    }
+
     /// <summary>A dispatch sweep with custom-reader generates port and handler without a Marten reader.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

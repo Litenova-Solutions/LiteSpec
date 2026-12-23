@@ -71,6 +71,30 @@ public sealed class RecurringJobsAndPlumbingWideningsTests
         Assert.Contains("new ExpireSubscriptionCommand(itemId, \"expired\")", worker.Content, StringComparison.Ordinal);
     }
 
+    /// <summary>A fan-out job selection declaring a <c>where</c> predicate in a project whose platform declares no handled clock binds <c>now</c> from an injected <c>TimeProvider</c>.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void JobWhereSelectionWithoutHandledClockBindsNowFromTimeProvider()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var platformDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform");
+        Directory.CreateDirectory(platformDir);
+        File.WriteAllText(Path.Combine(platformDir, "Library.Platform.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        SetPersistence(temp.Path, "postgresql", "efcore");
+        var model = JobWhereModel(temp.Path);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "recurring-jobs"));
+
+        Assert.Empty(plan.Errors);
+
+        var worker = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExpireStaleSubscriptionsFanOutWorker.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("candidate.State == \"Pending\" && candidate.ExpiresAt <= now", worker.Content, StringComparison.Ordinal);
+        Assert.Contains("var now = _timeProvider.GetUtcNow();", worker.Content, StringComparison.Ordinal);
+        Assert.Contains("TimeProvider _timeProvider", worker.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("IHandledClock", worker.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Platform.Persistence.Clock", worker.Content, StringComparison.Ordinal);
+    }
+
     /// <summary>The <c>where</c> translation escapes single-quoted text, prefixes fields, and refuses characters outside the closed predicate alphabet.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

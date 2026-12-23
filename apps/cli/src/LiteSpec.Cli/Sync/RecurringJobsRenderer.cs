@@ -343,7 +343,8 @@ static class RecurringJobsRenderer
             return;
         }
 
-        files.Add(new SyncPlan.SyncedFile(workerPath, RenderFanOutWorkerDotnet(spec)));
+        var useHandledClock = PlatformTypeLocator.UseHandledClockOf(model);
+        files.Add(new SyncPlan.SyncedFile(workerPath, RenderFanOutWorkerDotnet(spec, useHandledClock)));
     }
 
     /// <summary>Renders the sealed <c>{Job}RecurringRegistration</c> class wiring the job onto LiteBus.</summary>
@@ -724,9 +725,10 @@ static class RecurringJobsRenderer
 
     /// <summary>Renders the sealed <c>{Job}FanOutWorker</c> running one complete fan-out pass: select due identities, build the target command from each identity and the declared defaults, and dispatch it through <c>ICommandMediator</c>.</summary>
     /// <param name="spec">The resolved recurring job specification.</param>
+    /// <param name="useHandledClock">Whether the platform declares <c>IHandledClock</c>; false reads the current instant through an injected <c>TimeProvider</c> instead.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     /// <exception cref="InvalidOperationException">The job declares no command, or its command cannot be constructed from the selection and defaults.</exception>
-    public static string RenderFanOutWorkerDotnet(RecurringJobSpec spec)
+    public static string RenderFanOutWorkerDotnet(RecurringJobSpec spec, bool useHandledClock = true)
     {
         ArgumentNullException.ThrowIfNull(spec);
 
@@ -776,7 +778,7 @@ static class RecurringJobsRenderer
             }
         }
 
-        if (needsClock)
+        if (needsClock && useHandledClock)
         {
             usings.Add(rootNamespace + ".Platform.Persistence.Clock");
         }
@@ -834,7 +836,9 @@ static class RecurringJobsRenderer
 
         if (needsClock)
         {
-            lines.Add("    private readonly IHandledClock _handledClock;");
+            lines.Add(useHandledClock
+                ? "    private readonly IHandledClock _handledClock;"
+                : "    private readonly TimeProvider _timeProvider;");
         }
 
         lines.Add("");
@@ -857,7 +861,9 @@ static class RecurringJobsRenderer
 
         if (needsClock)
         {
-            lines.Add("    /// <param name=\"handledClock\">The clock providing the current instant.</param>");
+            lines.Add(useHandledClock
+                ? "    /// <param name=\"handledClock\">The clock providing the current instant.</param>"
+                : "    /// <param name=\"timeProvider\">The time provider providing the current instant.</param>");
         }
 
         lines.Add($"    public {workerName}(");
@@ -871,7 +877,7 @@ static class RecurringJobsRenderer
 
         if (needsClock)
         {
-            lines.Add("        IHandledClock handledClock)");
+            lines.Add(useHandledClock ? "        IHandledClock handledClock)" : "        TimeProvider timeProvider)");
         }
 
         lines.Add("    {");
@@ -885,7 +891,9 @@ static class RecurringJobsRenderer
 
         if (needsClock)
         {
-            lines.Add("        _handledClock = handledClock ?? throw new ArgumentNullException(nameof(handledClock));");
+            lines.Add(useHandledClock
+                ? "        _handledClock = handledClock ?? throw new ArgumentNullException(nameof(handledClock));"
+                : "        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));");
         }
 
         lines.Add("    }");
@@ -917,7 +925,7 @@ static class RecurringJobsRenderer
         {
             if (selection.NeedsNowVariable)
             {
-                lines.Add("        var now = _handledClock.Now;");
+                lines.Add(useHandledClock ? "        var now = _handledClock.Now;" : "        var now = _timeProvider.GetUtcNow();");
                 lines.Add("");
             }
 
@@ -931,7 +939,7 @@ static class RecurringJobsRenderer
 
             if (selection.PortInterfaceName is not null && selection.ReaderMethod is { } readerMethod)
             {
-                var cutoffArgument = selection.CutoffExpression is not null ? "cutoff" : "_handledClock.Now";
+                var cutoffArgument = selection.CutoffExpression is not null ? "cutoff" : useHandledClock ? "_handledClock.Now" : "_timeProvider.GetUtcNow()";
                 lines.Add($"        var ids = await _selection.{readerMethod}({cutoffArgument}, batchSize, cancellationToken).ConfigureAwait(false);");
             }
             else if (selection.UseEfCore)
@@ -1639,9 +1647,11 @@ static class RecurringJobsRenderer
             }
 
             var (portInterface, portNamespace) = ResolveSelectionPort(port, target, module);
+            var useHandledClock = PlatformTypeLocator.UseHandledClockOf(model);
             var customCutoffExpression = SweepPersistenceRenderer.BuildCutoffExpression(
                 kind.Length > 0 ? kind : "deadline",
-                window.Length > 0 ? window : null);
+                window.Length > 0 ? window : null,
+                useHandledClock);
             selection = new JobSelectionSpec(
                 aggregateId.Length > 0 ? aggregateId : readModelId,
                 readModelId.Length > 0 && aggregateId.Length == 0,
@@ -1725,7 +1735,8 @@ static class RecurringJobsRenderer
             }
 
             predicate = string.Join(" && ", clauses);
-            cutoffExpression = SweepPersistenceRenderer.BuildCutoffExpression(kind, window.Length > 0 ? window : null);
+            var useHandledClock = PlatformTypeLocator.UseHandledClockOf(model);
+            cutoffExpression = SweepPersistenceRenderer.BuildCutoffExpression(kind, window.Length > 0 ? window : null, useHandledClock);
         }
 
         var orderByProperty = orderBy.Length > 0
