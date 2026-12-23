@@ -230,6 +230,18 @@ internal static class BackendPlacementChecks
             return false;
         }
 
+        // The generated organizer data eraser sits directly in the module Persistence
+        // folder and marks the module's first aggregate for erasure, so no aggregate
+        // folder names it.
+        if (element.Kind == CodeKind.PersistencePart
+            && record.Type == RecordTypes.Aggregate
+            && element.Class.EndsWith("OrganizerDataEraser", StringComparison.Ordinal)
+            && segments.Length == 3
+            && string.Equals(segments[1], "Persistence", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         // A domain service in the module's Domain/Services folder serves several aggregates of the
         // module, so it sits at the lowest folder holding its consumers whichever aggregate's rule it marks.
         if (record.Type == RecordTypes.Rule
@@ -887,6 +899,29 @@ internal static class BackendPlacementChecks
             && significant.Count >= 2
             && SameName(significant[0], path.Module!)
             && string.Equals(significant[1], "Services", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        // The generated organizer data eraser sits in the module Persistence folder and
+        // names only the module in its namespace, beside Infrastructure and Persistence.
+        if (element.Kind == CodeKind.PersistencePart
+            && record.Type == RecordTypes.Aggregate
+            && element.Class.EndsWith("OrganizerDataEraser", StringComparison.Ordinal)
+            && significant.Count == 1
+            && SameName(significant[0], path.Module!))
+        {
+            return;
+        }
+
+        // A generated typed identifier in its module Contracts project declares the flat
+        // Contracts root namespace, naming no aggregate segment.
+        if (element.Kind == CodeKind.TypedIdentifier
+            && record.Type == RecordTypes.Aggregate
+            && IsInModuleContracts(model.Config, element.File, path.Module!)
+            && placed.Count == 2
+            && SameName(placed[0], path.Module!)
+            && SameName(placed[1], "Contracts"))
         {
             return;
         }

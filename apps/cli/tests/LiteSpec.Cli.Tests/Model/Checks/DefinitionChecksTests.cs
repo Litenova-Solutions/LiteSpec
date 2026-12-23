@@ -415,6 +415,96 @@ public sealed class DefinitionChecksTests
         Assert.Empty(Run(model));
     }
 
+    /// <summary>A system grant declared through the literal system policy key reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void LiteralSystemPolicyReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "system", "tenant": "own"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.generated.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(\"system\")");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A system grant declared through an upper-case literal system policy key reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void LiteralSystemPolicyCaseInsensitiveReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "system", "tenant": "own"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.generated.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(\"SYSTEM\")");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A system grant declared through another literal policy reports definition-drift.</summary>
+    /// <proves>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</proves>
+    [Fact]
+    public void SystemGrantWithSignedInLiteralReportsDrift()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "system", "tenant": "own"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(\"signed-in\")");
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("definition-drift", finding.Code);
+        Assert.Equal("Authorization definition 'BorrowCopyCommandAuthorizationDefinition' declares no System policy for 'use-case/lending.borrow-copy'.", finding.Message);
+    }
+
+    /// <summary>A permission grant with a recent sign-in window declared through the literal recent-sign-in permission key reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
+    [Fact]
+    public void LiteralRecentSignInPermissionKeyReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "permission/approve-expense", "tenant": "own", "recentSignInWindow": "setting/security.recent-sign-in-window"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.generated.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.generated.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(\"recent-sign-in(permission/approve-expense)\")");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A signed-in grant with a recent sign-in window declared through the literal recent-sign-in signed-in key reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
+    [Fact]
+    public void LiteralRecentSignInSignedInKeyReportsNothing()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "signed-in", "tenant": "own", "recentSignInWindow": "setting/security.recent-sign-in-window"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.generated.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.generated.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(\"recent-sign-in(signed-in)\")");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A signed-in grant with a recent sign-in window declared without any recent sign-in policy reports definition-drift.</summary>
+    /// <proves>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</proves>
+    [Fact]
+    public void SignedInGrantWithoutRecentSignInPolicyReportsDrift()
+    {
+        using var temp = TestCli.Temp("checks");
+        var folder = ApplicationFolder(temp.Path);
+        var model = DefinitionModel(temp.Path, folder, """{"access": {"grant": "signed-in", "tenant": "own", "recentSignInWindow": "setting/security.recent-sign-in-window"}}""");
+        WriteDefinition(folder, "BorrowCopyCommandTenancyDefinition.cs", "ITenancyDefinition<BorrowCopyCommand>", "TenancyDeclaration.Required()");
+        WriteDefinition(folder, "BorrowCopyCommandAuthorizationDefinition.cs", "IAuthorizationDefinition<BorrowCopyCommand>", "AuthorizationDeclaration.Authorized(\"signed-in\")");
+
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("definition-drift", finding.Code);
+        Assert.Equal("Authorization definition 'BorrowCopyCommandAuthorizationDefinition' declares no RecentSignIn policy for 'use-case/lending.borrow-copy'.", finding.Message);
+    }
+
     /// <summary>Runs the definition check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The definition findings.</returns>

@@ -326,6 +326,7 @@ internal static partial class ClosedFolderChecks
                 || string.Equals(fileName, "ChangedAggregateCollector.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "MartenDocumentRepository.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "MartenDocumentRepositoryBase.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || IsOrganizerDataEraserFile(fileName, moduleName)
                 || fileName.EndsWith("StoredType.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || fileName.EndsWith("HierarchyCase.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || fileName.EndsWith("Hierarchy.generated.cs", StringComparison.OrdinalIgnoreCase)
@@ -342,7 +343,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/, which holds only module-wide store setup ('{expectedSetup}') and one folder per aggregate.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/, which holds only module-wide store setup ('{expectedSetup}'), the generated module eraser and one folder per aggregate.", file, 1, null));
         }
 
         List<string> files;
@@ -376,7 +377,7 @@ internal static partial class ClosedFolderChecks
         CheckPersistenceAggregateLevel(config, persistence, moduleName, aggregates, findings);
     }
 
-    /// <summary>Reports every subfolder under one declared aggregate folder in Persistence, which holds files only, and every C# file in it outside the aggregate's configuration, store configuration, repository, document, row, stored type, scope lookup and eraser files: each aggregate folder holds its own persistence files only.</summary>
+    /// <summary>Reports every subfolder under one declared aggregate folder in Persistence, which holds files only, and every C# file in it outside the aggregate's configuration, store configuration, repository, document, row, stored type, scope lookup, eraser, scope owner and sweep selection reader files: each aggregate folder holds its own persistence files only.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="persistence">The absolute Persistence folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -420,18 +421,23 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Persistence/{name}/', which holds only '{root}Configuration(.generated).cs', '{root}StoreConfiguration(.generated).cs', '{root}Repository(.generated).cs', 'Marten{root}Repository(.generated).cs', 'EfCore{root}Repository(.generated).cs', 'InMemory{root}Repository(.generated).cs', '{root}Document(.generated).cs', '{root}DocumentRow(.generated).cs', '{root}Row(.generated).cs', '{root}StoredType.generated.cs', '{root}ScopeLookup(.generated).cs' and '{root}Eraser(.generated).cs' files.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Persistence/{name}/', which holds only '{root}Configuration(.generated).cs', '{root}StoreConfiguration(.generated).cs', '{root}Repository(.generated).cs', 'Marten{root}Repository(.generated).cs', 'EfCore{root}Repository(.generated).cs', 'InMemory{root}Repository(.generated).cs', '{root}Document(.generated).cs', '{root}DocumentRow(.generated).cs', '{root}Row(.generated).cs', '{root}StoredType.generated.cs', '{root}ScopeLookup(.generated).cs', '{root}Eraser(.generated).cs', '(EfCore|Marten){root}ScopeOwner(.generated).cs' and '(EfCore|Marten)*SelectionReader(.generated).cs' files.", file, 1, null));
             }
         }
     }
 
-    /// <summary>Whether a file name is one of the persistence files of its aggregate: the configuration, store configuration, repository, document, document row, row, stored type, scope lookup or eraser file of the aggregate root, hand-written or generated.</summary>
+    /// <summary>Whether a file name is one of the persistence files of its aggregate: the configuration, store configuration, repository, document, document row, row, stored type, scope lookup, eraser, scope owner or sweep selection reader file of the aggregate root, hand-written or generated.</summary>
     /// <param name="fileName">The file name as written on disk.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
     /// <returns>True when the file is a persistence file of the aggregate; otherwise false.</returns>
     private static bool IsPersistenceAggregateFile(string fileName, string root)
     {
         if (string.Equals(fileName, root + "StoredType.generated.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (IsSelectionReaderFile(fileName))
         {
             return true;
         }
@@ -449,10 +455,86 @@ internal static partial class ClosedFolderChecks
             root + "Row",
             root + "ScopeLookup",
             root + "Eraser",
+            "EfCore" + root + "ScopeOwner",
+            "Marten" + root + "ScopeOwner",
         ];
 
         return stems.Any(stem => string.Equals(fileName, stem + ".cs", StringComparison.OrdinalIgnoreCase)
             || string.Equals(fileName, stem + ".generated.cs", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Whether a file name is the generated organizer data eraser of its module: an <c>(EfCore|Marten)&lt;Module&gt;OrganizerDataEraser</c> file, hand-written or generated, at the Persistence root.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <returns>True when the file is the module organizer data eraser file; otherwise false.</returns>
+    private static bool IsOrganizerDataEraserFile(string fileName, string moduleName)
+    {
+        if (StemOf(fileName) is not { } stem
+            || !stem.EndsWith("OrganizerDataEraser", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var head = stem[..^"OrganizerDataEraser".Length];
+
+        if (head.StartsWith("EfCore", StringComparison.Ordinal))
+        {
+            head = head["EfCore".Length..];
+        }
+        else if (head.StartsWith("Marten", StringComparison.Ordinal))
+        {
+            head = head["Marten".Length..];
+        }
+        else
+        {
+            return false;
+        }
+
+        return head.Length > 0 && SameName(head, moduleName);
+    }
+
+    /// <summary>Whether a file name is a sweep selection reader file: an <c>(EfCore|Marten)*SelectionReader</c> file, hand-written or generated.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <returns>True when the file is a sweep selection reader file; otherwise false.</returns>
+    private static bool IsSelectionReaderFile(string fileName)
+    {
+        if (StemOf(fileName) is not { } stem
+            || !stem.EndsWith("SelectionReader", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var head = stem[..^"SelectionReader".Length];
+
+        if (head.StartsWith("EfCore", StringComparison.Ordinal))
+        {
+            head = head["EfCore".Length..];
+        }
+        else if (head.StartsWith("Marten", StringComparison.Ordinal))
+        {
+            head = head["Marten".Length..];
+        }
+        else
+        {
+            return false;
+        }
+
+        return head.Length > 0;
+    }
+
+    /// <summary>The stem of one C# file name, without its <c>.cs</c> or <c>.generated.cs</c> suffix, or null when the name carries neither.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <returns>The stem, or null.</returns>
+    private static string? StemOf(string fileName)
+    {
+        if (fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return fileName[..^".generated.cs".Length];
+        }
+
+        return fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            ? fileName[..^".cs".Length]
+            : null;
     }
 
     /// <summary>Reports every folder under one Persistence Settings folder, which holds the dated settings store entities only.</summary>

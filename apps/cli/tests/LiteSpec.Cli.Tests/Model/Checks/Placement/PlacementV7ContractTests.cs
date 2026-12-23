@@ -174,6 +174,197 @@ public sealed class PlacementV7ContractTests
         Assert.Empty(ClosedDrift(model));
     }
 
+    /// <summary>Scope owner and sweep selection reader files in a Persistence aggregate folder report nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ScopeOwnerAndSelectionReaderFilesInPersistenceAggregateFolderPass()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "Expenses", "EfCoreExpenseScopeOwner.generated.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence.Expenses;\n\ninternal sealed class EfCoreExpenseScopeOwner\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "Expenses", "MartenExpenseScopeOwner.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence.Expenses;\n\ninternal sealed class MartenExpenseScopeOwner\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "Expenses", "MartenSubmitExpenseSelectionReader.generated.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence.Expenses;\n\ninternal sealed class MartenSubmitExpenseSelectionReader\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "Expenses", "EfCoreExpireExpensesSelectionReader.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence.Expenses;\n\ninternal sealed class EfCoreExpireExpensesSelectionReader\n{\n}\n");
+
+        Assert.Empty(ClosedDrift(model));
+    }
+
+    /// <summary>An unknown file in a Persistence aggregate folder reports the scope owner and selection reader files it holds.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void UnknownFileInPersistenceAggregateFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "Expenses", "ExpenseWidget.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence.Expenses;\n\ninternal sealed class ExpenseWidget\n{\n}\n");
+
+        Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("'(EfCore|Marten)ExpenseScopeOwner(.generated).cs' and '(EfCore|Marten)*SelectionReader(.generated).cs'", StringComparison.Ordinal));
+    }
+
+    /// <summary>The generated organizer data eraser, persistence registry, stored type and hierarchy files at the Persistence root report nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void OrganizerEraserAndRegistryFilesInPersistencePass()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "EfCoreSpendingOrganizerDataEraser.generated.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal sealed class EfCoreSpendingOrganizerDataEraser\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "MartenSpendingOrganizerDataEraser.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal sealed class MartenSpendingOrganizerDataEraser\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "SpendingPersistenceRegistry.generated.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal sealed class SpendingPersistenceRegistry\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "ExpenseStoredType.generated.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal sealed class ExpenseStoredType\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "ExpenseHierarchy.generated.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal sealed class ExpenseHierarchy\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "ExpenseHierarchyCase.generated.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal sealed class ExpenseHierarchyCase\n{\n}\n");
+
+        Assert.Empty(ClosedDrift(model));
+    }
+
+    /// <summary>An unknown file directly in Persistence reports the generated module eraser the root holds.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void UnknownFileInPersistenceRootReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "Persistence", "SpendingWidget.generated.cs"),
+            "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal sealed class SpendingWidget\n{\n}\n");
+
+        Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("SpendingWidget.generated.cs", StringComparison.Ordinal) && finding.Message.Contains("the generated module eraser", StringComparison.Ordinal));
+    }
+
+    /// <summary>A typed identifier in its Contracts aggregate folder declaring the flat Contracts root namespace reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-each-identifier-with-its-owner</proves>
+    [Fact]
+    public void TypedIdentifierContractsRootNamespacePasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        var file = ModuleFile(temp.Path, "Contracts", "Expenses", "ExpenseId.generated.cs");
+        WriteSource(
+            file,
+            "namespace Library.Spending.Contracts;\n\npublic readonly record struct ExpenseId(Guid Value) : ITypedId\n{\n}\n");
+        model.Code.Elements.Add(Marked(CodeKind.TypedIdentifier, "ExpenseId", file, "aggregate/spending.expense"));
+
+        Assert.Empty(BackendDrift(model));
+    }
+
+    /// <summary>A typed identifier declaring the flat Contracts root namespace outside Contracts reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-each-identifier-with-its-owner</proves>
+    [Fact]
+    public void TypedIdentifierContractsNamespaceOutsideContractsReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        var file = ModuleFile(temp.Path, "Domain", "Expenses", "Identifiers", "ExpenseId.cs");
+        WriteSource(
+            file,
+            "namespace Library.Spending.Contracts;\n\npublic readonly record struct ExpenseId(Guid Value) : ITypedId\n{\n}\n");
+        model.Code.Elements.Add(Marked(CodeKind.TypedIdentifier, "ExpenseId", file, "aggregate/spending.expense"));
+
+        Assert.Contains(BackendDrift(model), finding => finding.Message.Contains("declares namespace 'Library.Spending.Contracts'", StringComparison.Ordinal));
+    }
+
+    /// <summary>An organizer data eraser in the Persistence root marking a module aggregate reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void OrganizerEraserBackendPlacementPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        var file = ModuleFile(temp.Path, "Infrastructure", "Persistence", "EfCoreSpendingOrganizerDataEraser.generated.cs");
+        WriteSource(
+            file,
+            "namespace Library.Spending.Infrastructure.Persistence;\n\ninternal sealed class EfCoreSpendingOrganizerDataEraser\n{\n}\n");
+        model.Code.Elements.Add(Marked(CodeKind.PersistencePart, "EfCoreSpendingOrganizerDataEraser", file, "aggregate/spending.expense"));
+
+        Assert.Empty(BackendDrift(model));
+    }
+
+    /// <summary>An organizer data eraser declaring a foreign module namespace reports drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void OrganizerEraserForeignNamespaceReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        var file = ModuleFile(temp.Path, "Infrastructure", "Persistence", "EfCoreSpendingOrganizerDataEraser.generated.cs");
+        WriteSource(
+            file,
+            "namespace Library.Other.Infrastructure.Persistence;\n\ninternal sealed class EfCoreSpendingOrganizerDataEraser\n{\n}\n");
+        model.Code.Elements.Add(Marked(CodeKind.PersistencePart, "EfCoreSpendingOrganizerDataEraser", file, "aggregate/spending.expense"));
+
+        Assert.Contains(BackendDrift(model), finding => finding.Message.Contains("declares namespace 'Library.Other.Infrastructure.Persistence'", StringComparison.Ordinal));
+    }
+
+    /// <summary>Generated reaction handler files with deduplicated, suffixed and owner-bearing stems in their On fact folder report nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void GeneratedReactionHandlerFilesInOnFolderPass()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        model.Records.Add(Rec("domain-event", "domain-event/expense.expense-submitted", "spending", "aggregates/expenses/domain-events/expense-submitted", """{"title": "Expense Submitted"}""", temp.Path));
+        model.Records.Add(Rec("reaction", "reaction/spending.submit-on-expense-submitted", "spending", "reactions/submit-on-expense-submitted", """{"triggeredBy": ["domain-event/expense.expense-submitted"]}""", temp.Path));
+
+        foreach (var className in new[]
+        {
+            "HandleExpenseSubmittedEventHandler",
+            "SubmitOnExpenseSubmittedEventHandler2",
+            "NotifyOnExpenseSubmittedOnExpenseEventHandler",
+        })
+        {
+            WriteSource(
+                ModuleFile(temp.Path, "Application", "Reactions", "OnExpenseSubmitted", className + ".generated.cs"),
+                "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\ninternal sealed partial class " + className + ";\n");
+        }
+
+        Assert.Empty(ClosedDrift(model));
+    }
+
+    /// <summary>Handler files naming no fact in a reaction On fact folder report drift, generated or hand-written.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void UnknownHandlerFilesInReactionFolderReportDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        model.Records.Add(Rec("domain-event", "domain-event/expense.expense-submitted", "spending", "aggregates/expenses/domain-events/expense-submitted", """{"title": "Expense Submitted"}""", temp.Path));
+        model.Records.Add(Rec("reaction", "reaction/spending.submit-on-expense-submitted", "spending", "reactions/submit-on-expense-submitted", """{"triggeredBy": ["domain-event/expense.expense-submitted"]}""", temp.Path));
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Reactions", "OnExpenseSubmitted", "WidgetEventHandler.generated.cs"),
+            "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\ninternal sealed partial class WidgetEventHandler;\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Application", "Reactions", "OnExpenseSubmitted", "HandleExpenseSubmittedEventHandler.cs"),
+            "namespace Library.Spending.Application.Reactions.OnExpenseSubmitted;\n\ninternal sealed partial class HandleExpenseSubmittedEventHandler;\n");
+
+        var drift = ClosedDrift(model);
+
+        Assert.Contains(drift, finding => finding.Message.Contains("WidgetEventHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(drift, finding => finding.Message.Contains("HandleExpenseSubmittedEventHandler.cs", StringComparison.Ordinal));
+    }
+
     /// <summary>An aggregate root EF Core configuration in the root configuration file reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]

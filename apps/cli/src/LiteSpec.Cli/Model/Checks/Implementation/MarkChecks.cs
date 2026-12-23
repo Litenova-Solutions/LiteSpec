@@ -616,6 +616,144 @@ internal static class MarkChecks
         return false;
     }
 
+    /// <summary>
+    ///     Whether a rule exception mark names a refusal the model declares: a bare
+    ///     <c>refusal/&lt;module&gt;.&lt;slug&gt;</c> implements mark on a rule exception whose
+    ///     code is one of the model's declared refusal set entries. The generated
+    ///     domain exception of a declared refusal carries exactly this mark, and a
+    ///     refusal names no record the model indexes by id, so the declared entry is
+    ///     the link the check validates against.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the declared refusal sets.</param>
+    /// <param name="element">The marked code element carrying the mark.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark names a declared refusal on a rule exception; otherwise false.</returns>
+    private static bool IsDeclaredRefusalMark(ProjectModel model, MarkedElement element, CodeMark mark) =>
+        element.Kind == CodeKind.RuleException
+        && mark.Facet is null
+        && mark.RecordId.StartsWith("refusal/", StringComparison.Ordinal)
+        && model.RefusalSets.Any(entry => string.Equals("refusal/" + entry.Code, mark.RecordId, StringComparison.Ordinal));
+
+    /// <summary>
+    ///     Whether an event handler mark is the projection mark of a read model: a
+    ///     <c>read-model/&lt;id&gt;#projection</c> mark on an event handler naming a declared
+    ///     read-model record. The generated read-model projector handler implements an
+    ///     event handler interface, so no kind claims it as a read-model part, and the
+    ///     mark states the read model it projects.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the read-model records.</param>
+    /// <param name="element">The marked code element carrying the mark.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark is a read-model projection mark on an event handler; otherwise false.</returns>
+    private static bool IsReadModelProjectionOnEventHandler(ProjectModel model, MarkedElement element, CodeMark mark) =>
+        element.Kind == CodeKind.EventHandler
+        && string.Equals(mark.Facet, "projection", StringComparison.Ordinal)
+        && model.ById.TryGetValue(mark.RecordId, out var record)
+        && record.Type == RecordTypes.ReadModel;
+
+    /// <summary>
+    ///     Whether a persistence part mark is the bare aggregate mark of a scope owner:
+    ///     a bare <c>aggregate/&lt;id&gt;</c> mark on a <c>*ScopeOwner</c> persistence part.
+    ///     The generated scope owner finds the tenant owning one aggregate, so its bare
+    ///     aggregate mark stands in for the persistence facet its kind otherwise takes.
+    /// </summary>
+    /// <param name="element">The marked code element carrying the mark.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark is the bare aggregate mark of a scope owner; otherwise false.</returns>
+    private static bool IsScopeOwnerMark(MarkedElement element, CodeMark mark) =>
+        element.Kind == CodeKind.PersistencePart
+        && mark.Facet is null
+        && element.Class.EndsWith("ScopeOwner", StringComparison.Ordinal)
+        && mark.RecordId.StartsWith("aggregate/", StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Whether a persistence part mark is the erasure mark of an organizer data eraser:
+    ///     an <c>aggregate/&lt;id&gt;#erasure</c> mark on a <c>*OrganizerDataEraser</c> persistence
+    ///     part. The generated eraser deletes one module's aggregates for one organizer
+    ///     under its first aggregate's erasure facet.
+    /// </summary>
+    /// <param name="element">The marked code element carrying the mark.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark is the erasure mark of an organizer data eraser; otherwise false.</returns>
+    private static bool IsOrganizerEraserMark(MarkedElement element, CodeMark mark) =>
+        element.Kind == CodeKind.PersistencePart
+        && string.Equals(mark.Facet, "erasure", StringComparison.Ordinal)
+        && element.Class.EndsWith("OrganizerDataEraser", StringComparison.Ordinal)
+        && mark.RecordId.StartsWith("aggregate/", StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Whether a persistence part mark is the sweep-selection mark of a selection
+    ///     reader: a <c>use-case/&lt;id&gt;#sweep-selection</c> mark on a <c>*SelectionReader</c>
+    ///     persistence part. The generated sweep selection reader selects the aggregate
+    ///     identities its sweep use case dispatches over.
+    /// </summary>
+    /// <param name="element">The marked code element carrying the mark.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark is the sweep-selection mark of a selection reader; otherwise false.</returns>
+    private static bool IsSweepSelectionMark(MarkedElement element, CodeMark mark) =>
+        element.Kind == CodeKind.PersistencePart
+        && string.Equals(mark.Facet, "sweep-selection", StringComparison.Ordinal)
+        && element.Class.EndsWith("SelectionReader", StringComparison.Ordinal)
+        && mark.RecordId.StartsWith("use-case/", StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Whether a stray mark is the reader mark of a generated read-model reader: a
+    ///     <c>read-model/&lt;id&gt;#reader</c> mark on a generated <c>(EfCore|Marten)*Reader</c>
+    ///     class under <c>Infrastructure/Readers/</c>, naming a declared read-model record.
+    ///     No code kind claims the generated reader implementation, so its mark arrives
+    ///     as a stray mark; the renderer stamps it, so the check admits it here instead
+    ///     of reporting a mark the class takes no mark for.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the read-model records.</param>
+    /// <param name="stray">The stray mark holder read from the code.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark is the reader mark of a generated read-model reader; otherwise false.</returns>
+    private static bool IsReadModelReaderMark(ProjectModel model, StrayMark stray, CodeMark mark)
+    {
+        if (stray.Member is { Length: > 0 }
+            || mark.Verb != MarkVerb.Implements
+            || !mark.IsGenerated
+            || !string.Equals(mark.Facet, "reader", StringComparison.Ordinal)
+            || !(stray.Class.StartsWith("EfCore", StringComparison.Ordinal) || stray.Class.StartsWith("Marten", StringComparison.Ordinal))
+            || !stray.Class.EndsWith("Reader", StringComparison.Ordinal)
+            || !model.ById.TryGetValue(mark.RecordId, out var record)
+            || record.Type != RecordTypes.ReadModel)
+        {
+            return false;
+        }
+
+        return stray.File.Replace('\\', '/').Split('/')
+            .Any(folder => string.Equals(folder, "Readers", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    ///     Whether a stray mark is the sweep-selection mark of a generated selection port:
+    ///     a <c>use-case/&lt;id&gt;#sweep-selection</c> mark on a generated
+    ///     <c>*SelectionReader</c> interface under <c>Ports/</c>, naming a declared use-case
+    ///     record. No code kind claims the generated sweep port interface, so its mark
+    ///     arrives as a stray mark beside its reader implementation's persistence part mark.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the use-case records.</param>
+    /// <param name="stray">The stray mark holder read from the code.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark is the sweep-selection mark of a generated selection port; otherwise false.</returns>
+    private static bool IsSweepSelectionPortMark(ProjectModel model, StrayMark stray, CodeMark mark)
+    {
+        if (stray.Member is { Length: > 0 }
+            || mark.Verb != MarkVerb.Implements
+            || !mark.IsGenerated
+            || !string.Equals(mark.Facet, "sweep-selection", StringComparison.Ordinal)
+            || !stray.Class.EndsWith("SelectionReader", StringComparison.Ordinal)
+            || !model.ById.TryGetValue(mark.RecordId, out var record)
+            || record.Type != RecordTypes.UseCase)
+        {
+            return false;
+        }
+
+        return stray.File.Replace('\\', '/').Split('/')
+            .Any(folder => string.Equals(folder, "Ports", StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>The simple name of one base type as written, without qualification or generic arguments.</summary>
     /// <param name="type">The base type syntax.</param>
     /// <returns>The simple type name, or an empty string when it has none.</returns>
@@ -699,21 +837,31 @@ internal static class MarkChecks
                     : $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which names no operation its external system declares.", mark.File, mark.Line, subject));
             }
         }
+        else if (IsDeclaredRefusalMark(model, element, mark))
+        {
+            // A generated domain exception for a declared refusal carries a refusal/ mark,
+            // which names a refusal set entry rather than a record the model indexes by id;
+            // the declared entry the helper found is its record link, so no finding follows.
+        }
         else if (!model.ById.TryGetValue(mark.RecordId, out var record))
         {
             findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which matches no record.", mark.File, mark.Line, subject));
         }
-        else if (!MarkRules.AcceptsFacet(element.Kind, mark.RecordId, null) && !IsViewMarkInViewsFolder(model, element, mark))
+        else if (!MarkRules.AcceptsFacet(element.Kind, mark.RecordId, null) && !IsViewMarkInViewsFolder(model, element, mark)
+            && !IsReadModelProjectionOnEventHandler(model, element, mark) && !IsSweepSelectionMark(element, mark))
         {
             findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which is a {record.Type} record, not a {ExpectedTypes(element.Kind)} record.", mark.File, mark.Line, subject));
         }
         else if (mark.Facet is not null
             && !MarkRules.AcceptsFacet(element.Kind, mark.RecordId, mark.Facet)
-            && !IsReadModelConfigurationMark(model, element.Class, element.Member, element.File, mark))
+            && !IsReadModelConfigurationMark(model, element.Class, element.Member, element.File, mark)
+            && !IsReadModelProjectionOnEventHandler(model, element, mark)
+            && !IsOrganizerEraserMark(element, mark)
+            && !IsSweepSelectionMark(element, mark))
         {
             findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries facet '#{mark.Facet}', not a facet its kind takes.", mark.File, mark.Line, subject));
         }
-        else if (mark.Facet is null && RequiresFacetOnMark(element.Kind))
+        else if (mark.Facet is null && RequiresFacetOnMark(element.Kind) && !IsScopeOwnerMark(element, mark))
         {
             findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries no facet, but its kind takes a facet mark.", mark.File, mark.Line, subject));
         }
@@ -902,6 +1050,16 @@ internal static class MarkChecks
                 }
 
                 if (IsReadModelConfigurationMark(model, stray.Class, stray.Member, stray.File, mark))
+                {
+                    continue;
+                }
+
+                if (IsReadModelReaderMark(model, stray, mark))
+                {
+                    continue;
+                }
+
+                if (IsSweepSelectionPortMark(model, stray, mark))
                 {
                     continue;
                 }

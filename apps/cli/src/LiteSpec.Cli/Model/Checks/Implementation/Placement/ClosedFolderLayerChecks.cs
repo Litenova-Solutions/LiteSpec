@@ -252,12 +252,90 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (!normalizedFileName.EndsWith("EventHandler.cs", StringComparison.Ordinal)
-                || !fileName.Contains(fact, StringComparison.Ordinal))
+            if (!IsReactionHandlerFile(fileName, normalizedFileName, fact))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{fact}/', which holds only '<Action>{fact}EventHandler.cs' and '*Mappings.cs' files.", file, 1, null));
             }
         }
+    }
+
+    /// <summary>Whether a file in one Reactions On fact folder is a reaction handler file of the fact: a hand-written <c>&lt;Action&gt;{Fact}EventHandler.cs</c> file naming the fact folder, or a generated <c>*EventHandler(.generated).cs</c> file whose stem names the fact, its deduplicated action ending, or a word-boundary suffix of the fact behind an <c>On</c> segment, as the reaction dispatch renderer emits.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="normalizedFileName">The file name with any <c>.generated</c> segment removed.</param>
+    /// <param name="fact">The On fact folder name holding the file.</param>
+    /// <returns>True when the file is a reaction handler file of the fact; otherwise false.</returns>
+    private static bool IsReactionHandlerFile(string fileName, string normalizedFileName, string fact)
+    {
+        var stem = normalizedFileName.EndsWith(".cs", StringComparison.Ordinal)
+            ? normalizedFileName[..^".cs".Length]
+            : normalizedFileName;
+        string core;
+
+        if (stem.EndsWith("EventHandler", StringComparison.Ordinal))
+        {
+            core = stem[..^"EventHandler".Length];
+        }
+        else if (fileName.EndsWith(".generated.cs", StringComparison.Ordinal))
+        {
+            // A repeated stem takes a digit suffix from the renderer's unique naming.
+            var at = stem.LastIndexOf("EventHandler", StringComparison.Ordinal);
+
+            if (at < 0)
+            {
+                return false;
+            }
+
+            var tail = stem[(at + "EventHandler".Length)..];
+
+            if (tail.Length == 0 || !tail.All(char.IsDigit))
+            {
+                return false;
+            }
+
+            core = stem[..at];
+        }
+        else
+        {
+            return false;
+        }
+
+        if (core.Length == 0)
+        {
+            return false;
+        }
+
+        if (!fileName.EndsWith(".generated.cs", StringComparison.Ordinal))
+        {
+            return normalizedFileName.EndsWith("EventHandler.cs", StringComparison.Ordinal)
+                && fileName.Contains(fact, StringComparison.Ordinal);
+        }
+
+        if (fileName.Contains(fact, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var factCore = fact.StartsWith("On", StringComparison.Ordinal) && fact.Length > 2
+            ? fact[2..]
+            : fact;
+
+        for (var index = 0; index < factCore.Length; index++)
+        {
+            if (index > 0 && !char.IsUpper(factCore[index]))
+            {
+                continue;
+            }
+
+            var suffix = factCore[index..];
+
+            if (core.EndsWith(suffix, StringComparison.Ordinal)
+                || core.Contains("On" + suffix, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Reports every job folder under a module Application Jobs folder that the module declares no job for, every file directly beside them, and every job home that breaks its shape.</summary>

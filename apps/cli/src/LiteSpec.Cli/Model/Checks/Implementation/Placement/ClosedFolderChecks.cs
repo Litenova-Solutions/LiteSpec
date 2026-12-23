@@ -40,7 +40,7 @@ internal static partial class ClosedFolderChecks
     /// <summary>The generated files that sit directly in a web app shared app folder beside its groupings: the records file from model render, and the capabilities, navigation and screen contracts files from sync.</summary>
     static readonly HashSet<string> GeneratedFrameFiles = new(StringComparer.OrdinalIgnoreCase)
     {
-        "capabilities.ts", "litespec-records.ts", "navigation.generated.ts", "screen-contracts.generated.ts",
+        "capabilities.ts", "capabilities.generated.ts", "litespec-records.ts", "navigation.generated.ts", "screen-contracts.generated.ts",
     };
 
     /// <summary>Grouping folders under a web app shared app folder: one folder per shared area.</summary>

@@ -2056,12 +2056,12 @@ internal static class DefinitionChecks
         return builder.ToString();
     }
 
-    /// <summary>Whether one syntax node names the system policy: a System or SystemOr member, or the System literal, on any receiver such as AccessPolicies.System, AccessPolicies.SystemOr or MessagePolicy.System.</summary>
+    /// <summary>Whether one syntax node names the system policy: a System or SystemOr member, or the System literal, on any receiver such as AccessPolicies.System, AccessPolicies.SystemOr or MessagePolicy.System. The literal policy key <c>"system"</c> the literal renderer emits matches case-insensitively, beside the <c>System.</c> and <c>System/</c> prefixes.</summary>
     /// <param name="node">The syntax node to read.</param>
     /// <returns>True when the node names the system policy; otherwise false.</returns>
     private static bool IsSystemPolicy(SyntaxNode node) =>
         NamesOf(node).Any(name => name is "System" or "SystemOr" || name.StartsWith("SystemOr", StringComparison.Ordinal))
-        || StringsOf(node).Any(value => value is "System" || value.StartsWith("System.", StringComparison.Ordinal) || value.StartsWith("System/", StringComparison.Ordinal));
+        || StringsOf(node).Any(value => value is "System" || string.Equals(value, "system", StringComparison.OrdinalIgnoreCase) || value.StartsWith("System.", StringComparison.Ordinal) || value.StartsWith("System/", StringComparison.Ordinal));
 
     /// <summary>Whether one syntax node names the self policy: a Self member or self prefix constant, or constant string text beginning with the self prefix, as a SelfPrefix concatenation or a self: literal builds it.</summary>
     /// <param name="node">The syntax node to read.</param>
@@ -2418,7 +2418,7 @@ internal static class DefinitionChecks
         || innerReceiver.EndsWith("Declaration", StringComparison.Ordinal)
         || innerArguments.Any(argument => argument.EndsWith("Declaration", StringComparison.Ordinal));
 
-    /// <summary>Whether a definition declares RecentSignIn for the record's exact window setting: a RecentSignIn invocation naming the full setting identifier or its Pascal constant, or the window constant among the Authorized arguments.</summary>
+    /// <summary>Whether a definition declares RecentSignIn for the record's exact window setting: a RecentSignIn invocation naming the full setting identifier or its Pascal constant, the window constant among the Authorized arguments, or a literal policy key starting with <c>recent-sign-in</c> among the Authorized arguments, as the literal renderer emits.</summary>
     /// <param name="parsed">The authorization definition syntax.</param>
     /// <param name="authorizedArguments">The Authorized invocation arguments, or an empty list.</param>
     /// <param name="window">The recent sign-in window setting the record states.</param>
@@ -2473,6 +2473,17 @@ internal static class DefinitionChecks
             && authorizedArguments.Any(argument => NamesOf(argument).Contains(windowName)))
         {
             declared = windowName;
+            return true;
+        }
+
+        // The literal renderer writes the recent sign-in policy as one quoted key among the
+        // Authorized arguments, such as "recent-sign-in(permission/...)" or
+        // "recent-sign-in(signed-in)", with no RecentSignIn invocation to read.
+        if (declared.Length == 0
+            && authorizedArguments.SelectMany(argument => StringsOf(argument))
+                .FirstOrDefault(value => value.StartsWith("recent-sign-in", StringComparison.OrdinalIgnoreCase)) is { } literalKey)
+        {
+            declared = literalKey;
             return true;
         }
 

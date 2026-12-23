@@ -5,6 +5,7 @@ using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -427,6 +428,188 @@ public sealed class FacetMarkChecksTests
         var findings = Checker.Check(model).Findings;
 
         Assert.DoesNotContain(findings, finding => finding.Code == "mark-missing" && finding.Path == handFile);
+    }
+
+    /// <summary>A rule exception marking a declared refusal passes, and one marking an undeclared refusal reports mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void DeclaredRefusalMarkOnRuleExceptionPassesAndUndeclaredRefusalFails()
+    {
+        using var temp = TestCli.Temp("marks");
+        var model = FacetModel(temp.Path);
+        model.RefusalSets.Add(new RefusalEntry("lending", "lending.copy-not-available", "The copy is not available.", Path.Combine(temp.Path, ".litespec", "refusals.yaml"), "loan"));
+        var declaredFile = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "CopyNotAvailableDomainException.generated.cs");
+        var undeclaredFile = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "UnknownRefusalDomainException.generated.cs");
+        model.Code.Elements.Add(Element(CodeKind.RuleException, "CopyNotAvailableDomainException", declaredFile, "refusal/lending.copy-not-available"));
+        model.Code.Elements.Add(Element(CodeKind.RuleException, "UnknownRefusalDomainException", undeclaredFile, "refusal/lending.unknown-refusal"));
+
+        var findings = Checker.Check(model).Findings;
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Path == declaredFile);
+        Assert.Contains(findings, finding => finding.Code == "mark-unknown" && finding.Subject == "refusal/lending.unknown-refusal" && finding.Message.Contains("matches no record", StringComparison.Ordinal));
+    }
+
+    /// <summary>An event handler marking a read model as projection passes, and one marking it as reader reports mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void ReadModelProjectionOnEventHandlerPassesAndWrongFacetFails()
+    {
+        using var temp = TestCli.Temp("marks");
+        var model = FacetModel(temp.Path);
+        model.Records.Add(Rec("read-model", "read-model/lending.loan-summary", temp.Path, """{"status": "reviewed"}"""));
+        var projectionFile = ProductFile(temp.Path, "Lending", "ReadModels", "LoanSummaries", "Projections", "ProjectLoanSummaryOnLoanRecordedEventHandler.generated.cs");
+        var readerFile = ProductFile(temp.Path, "Lending", "ReadModels", "LoanSummaries", "Projections", "WrongLoanSummaryEventHandler.generated.cs");
+        model.Code.Elements.Add(Element(CodeKind.EventHandler, "ProjectLoanSummaryOnLoanRecordedEventHandler", projectionFile, "read-model/lending.loan-summary", "projection"));
+        model.Code.Elements.Add(Element(CodeKind.EventHandler, "WrongLoanSummaryEventHandler", readerFile, "read-model/lending.loan-summary", "reader"));
+
+        var findings = Checker.Check(model).Findings;
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Path == projectionFile);
+        Assert.Contains(findings, finding => finding.Code == "mark-unknown" && finding.Path == readerFile && finding.Message.Contains("facet '#reader'", StringComparison.Ordinal));
+    }
+
+    /// <summary>A scope owner persistence part with a bare aggregate mark passes, and a bare aggregate mark on another persistence part reports mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void ScopeOwnerBareAggregateMarkPassesAndBareConfigurationMarkFails()
+    {
+        using var temp = TestCli.Temp("marks");
+        var model = FacetModel(temp.Path);
+        var ownerFile = ProductFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "EfCoreLoanScopeOwner.generated.cs");
+        var configFile = ProductFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "LoanConfiguration.cs");
+        model.Code.Elements.Add(Element(CodeKind.PersistencePart, "EfCoreLoanScopeOwner", ownerFile, "aggregate/lending.loan"));
+        model.Code.Elements.Add(Element(CodeKind.PersistencePart, "LoanConfiguration", configFile, "aggregate/lending.loan"));
+
+        var findings = Checker.Check(model).Findings;
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Path == ownerFile);
+        Assert.Contains(findings, finding => finding.Code == "mark-unknown" && finding.Path == configFile && finding.Message.Contains("carries no facet", StringComparison.Ordinal));
+    }
+
+    /// <summary>An organizer data eraser marking its aggregate as erasure passes, and the erasure facet on another persistence part reports mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void OrganizerEraserMarkPassesAndWrongClassEraserMarkFails()
+    {
+        using var temp = TestCli.Temp("marks");
+        var model = FacetModel(temp.Path);
+        var eraserFile = ProductFile(temp.Path, "Lending", "Infrastructure", "Persistence", "EfCoreLendingOrganizerDataEraser.generated.cs");
+        var configFile = ProductFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "LoanConfiguration.cs");
+        model.Code.Elements.Add(Element(CodeKind.PersistencePart, "EfCoreLendingOrganizerDataEraser", eraserFile, "aggregate/lending.loan", "erasure"));
+        model.Code.Elements.Add(Element(CodeKind.PersistencePart, "LoanConfiguration", configFile, "aggregate/lending.loan", "erasure"));
+
+        var findings = Checker.Check(model).Findings;
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Path == eraserFile);
+        Assert.Contains(findings, finding => finding.Code == "mark-unknown" && finding.Path == configFile && finding.Message.Contains("facet '#erasure'", StringComparison.Ordinal));
+    }
+
+    /// <summary>A selection reader persistence part marking its sweep use case passes, and the sweep-selection facet on another persistence part reports mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void SweepSelectionMarkPassesAndWrongClassSweepMarkFails()
+    {
+        using var temp = TestCli.Temp("marks");
+        var model = FacetModel(temp.Path);
+        var readerFile = ProductFile(temp.Path, "Booking", "Infrastructure", "Persistence", "Rooms", "EfCoreHoldRoomSelectionReader.generated.cs");
+        var configFile = ProductFile(temp.Path, "Booking", "Infrastructure", "Persistence", "Rooms", "HoldRoomConfiguration.cs");
+        model.Code.Elements.Add(Element(CodeKind.PersistencePart, "EfCoreHoldRoomSelectionReader", readerFile, "use-case/booking.hold-room", "sweep-selection"));
+        model.Code.Elements.Add(Element(CodeKind.PersistencePart, "HoldRoomConfiguration", configFile, "use-case/booking.hold-room", "sweep-selection"));
+
+        var findings = Checker.Check(model).Findings;
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Path == readerFile);
+        Assert.Contains(findings, finding => finding.Code == "mark-unknown" && finding.Path == configFile && finding.Subject == "use-case/booking.hold-room");
+    }
+
+    /// <summary>A generated read-model reader stray mark passes, and the same reader mark on a hand-written reader reports mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void GeneratedReadModelReaderStrayMarkPassesAndUngeneratedReaderMarkFails()
+    {
+        using var temp = TestCli.Temp("marks");
+        var model = FacetModel(temp.Path);
+        model.Records.Add(Rec("read-model", "read-model/lending.loan-summary", temp.Path, """{"status": "reviewed"}"""));
+        var generatedFile = ProductFile(temp.Path, "Lending", "Infrastructure", "Readers", "LoanSummaries", "EfCoreLoanSummaryReader.generated.cs");
+        var handWrittenFile = ProductFile(temp.Path, "Lending", "Infrastructure", "Readers", "LoanSummaries", "MartenLoanSummaryReader.cs");
+        model.Code.StrayMarks.Add(new StrayMark("EfCoreLoanSummaryReader", null, generatedFile, 5,
+            [new CodeMark("read-model/lending.loan-summary", MarkStyle.Xml, MarkVerb.Implements, generatedFile, 4, "reader", IsGenerated: true)]));
+        model.Code.StrayMarks.Add(new StrayMark("MartenLoanSummaryReader", null, handWrittenFile, 5,
+            [new CodeMark("read-model/lending.loan-summary", MarkStyle.Xml, MarkVerb.Implements, handWrittenFile, 4, "reader", IsGenerated: false)]));
+
+        var findings = Checker.Check(model).Findings;
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Path == generatedFile);
+        Assert.Contains(findings, finding => finding.Code == "mark-unknown" && finding.Path == handWrittenFile && finding.Message.Contains("takes no mark", StringComparison.Ordinal));
+    }
+
+    /// <summary>A generated sweep selection port stray mark passes, and the sweep-selection mark on a differently named port reports mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void SweepSelectionPortStrayMarkPassesAndWrongNamePortMarkFails()
+    {
+        using var temp = TestCli.Temp("marks");
+        var model = FacetModel(temp.Path);
+        var portFile = ProductFile(temp.Path, "Booking", "Ports", "HoldRoomSelectionReader", "IHoldRoomSelectionReader.generated.cs");
+        var wrongFile = ProductFile(temp.Path, "Booking", "Ports", "HoldRoomReader", "IHoldRoomReader.generated.cs");
+        model.Code.StrayMarks.Add(new StrayMark("IHoldRoomSelectionReader", null, portFile, 5,
+            [new CodeMark("use-case/booking.hold-room", MarkStyle.Xml, MarkVerb.Implements, portFile, 4, "sweep-selection", IsGenerated: true)]));
+        model.Code.StrayMarks.Add(new StrayMark("IHoldRoomReader", null, wrongFile, 5,
+            [new CodeMark("use-case/booking.hold-room", MarkStyle.Xml, MarkVerb.Implements, wrongFile, 4, "sweep-selection", IsGenerated: true)]));
+
+        var findings = Checker.Check(model).Findings;
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Path == portFile);
+        Assert.Contains(findings, finding => finding.Code == "mark-unknown" && finding.Path == wrongFile && finding.Message.Contains("takes no mark", StringComparison.Ordinal));
+    }
+
+    /// <summary>Synced generated files for a declared refusal, a read-model projection and reader, a scope owner, an eraser and a sweep selection report no mark-unknown.</summary>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact]
+    public void SyncedGeneratedFilesReportNoMarkUnknown()
+    {
+        using var temp = TestCli.Temp("marks");
+        var model = FacetModel(temp.Path);
+        model.Records.Add(Rec("read-model", "read-model/lending.loan-summary", temp.Path, """{"status": "reviewed"}"""));
+        model.Records.Add(Rec("use-case", "use-case/lending.expire-loans", temp.Path, """{"status": "reviewed", "kind": "command"}"""));
+        model.RefusalSets.Add(new RefusalEntry("lending", "lending.copy-not-available", "The copy is not available.", Path.Combine(temp.Path, ".litespec", "refusals.yaml"), "loan"));
+
+        var files = new Dictionary<string, string>
+        {
+            [ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "CopyNotAvailableDomainException.generated.cs")] =
+                "// <auto-generated/>\nnamespace Library.Lending.Domain.Loans.Exceptions;\n\n/// <summary>The copy is not available.</summary>\n/// <implements>refusal/lending.copy-not-available</implements>\ninternal sealed class CopyNotAvailableDomainException : DomainException\n{\n    public CopyNotAvailableDomainException() : base(\"lending.copy-not-available\", \"The copy is not available.\")\n    {\n    }\n}\n",
+            [ProductFile(temp.Path, "Lending", "ReadModels", "LoanSummaries", "Projections", "ProjectLoanSummaryOnLoanRecordedEventHandler.generated.cs")] =
+                "// <auto-generated/>\nnamespace Library.Lending.ReadModels.LoanSummaries.Projections;\n\n/// <summary>Projects the loan summary.</summary>\n/// <implements>read-model/lending.loan-summary#projection</implements>\ninternal sealed class ProjectLoanSummaryOnLoanRecordedEventHandler : IEventHandler<LoanRecorded>\n{\n    public System.Threading.Tasks.Task HandleAsync(LoanRecorded @event, System.Threading.CancellationToken cancellationToken) => System.Threading.Tasks.Task.CompletedTask;\n}\n",
+            [ProductFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "EfCoreLoanScopeOwner.generated.cs")] =
+                "// <auto-generated/>\nnamespace Library.Lending.Infrastructure.Persistence.Loans;\n\n/// <summary>Finds the tenant owning one loan.</summary>\n/// <implements>aggregate/lending.loan</implements>\ninternal sealed class EfCoreLoanScopeOwner : IScopeOwnerLookup\n{\n    public string FindOwner(System.Guid loanId) => string.Empty;\n}\n",
+            [ProductFile(temp.Path, "Lending", "Infrastructure", "Persistence", "EfCoreLendingOrganizerDataEraser.generated.cs")] =
+                "// <auto-generated/>\nnamespace Library.Lending.Infrastructure.Persistence;\n\n/// <summary>Deletes everything the lending module keeps for one organizer.</summary>\n/// <implements>aggregate/lending.loan#erasure</implements>\ninternal sealed class EfCoreLendingOrganizerDataEraser : IOrganizerDataEraser\n{\n    public void EraseOrganizerData(System.Guid organizerId)\n    {\n    }\n}\n",
+            [ProductFile(temp.Path, "Lending", "Infrastructure", "Persistence", "Loans", "EfCoreExpireLoansSelectionReader.generated.cs")] =
+                "// <auto-generated/>\nnamespace Library.Lending.Infrastructure.Persistence.Loans;\n\n/// <summary>Selects loan identities eligible for expiry.</summary>\n/// <implements>use-case/lending.expire-loans#sweep-selection</implements>\ninternal sealed class EfCoreExpireLoansSelectionReader : IExpireLoansSelectionReader\n{\n    public System.Collections.Generic.IReadOnlyList<System.Guid> SelectDue(System.DateTimeOffset cutoff, int limit, System.Threading.CancellationToken cancellationToken = default) => [];\n}\n",
+            [ProductFile(temp.Path, "Lending", "Ports", "ExpireLoansSelectionReader", "IExpireLoansSelectionReader.generated.cs")] =
+                "// <auto-generated/>\nnamespace Library.Lending.Ports.ExpireLoansSelectionReader;\n\n/// <summary>Selects loan identities eligible for expiry.</summary>\n/// <implements>use-case/lending.expire-loans#sweep-selection</implements>\ninternal interface IExpireLoansSelectionReader\n{\n    System.Collections.Generic.IReadOnlyList<System.Guid> SelectDue(System.DateTimeOffset cutoff, int limit, System.Threading.CancellationToken cancellationToken = default);\n}\n",
+            [ProductFile(temp.Path, "Lending", "Infrastructure", "Readers", "LoanSummaries", "EfCoreLoanSummaryReader.generated.cs")] =
+                "// <auto-generated/>\nnamespace Library.Lending.Infrastructure.Readers.LoanSummaries;\n\n/// <summary>The EF Core reader of the loan summary read model.</summary>\n/// <implements>read-model/lending.loan-summary#reader</implements>\ninternal sealed class EfCoreLoanSummaryReader : ILoanSummaryReader\n{\n    public object? FindById(object id, System.Threading.CancellationToken cancellationToken = default) => null;\n}\n",
+        };
+
+        foreach (var (path, text) in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+        }
+
+        var code = new DotnetBackendReader().Read(model.Config);
+        model.Code.Elements.AddRange(code.Elements);
+        model.Code.StrayMarks.AddRange(code.StrayMarks);
+
+        Assert.Equal(files.Count, files.Keys.Count(path => model.Code.Elements.Any(element => element.File == path) || model.Code.StrayMarks.Any(stray => stray.File == path)));
+
+        var findings = Checker.Check(model).Findings;
+
+        foreach (var path in files.Keys)
+        {
+            Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Path == path);
+        }
     }
 
     /// <summary>A technical element with one mark.</summary>
