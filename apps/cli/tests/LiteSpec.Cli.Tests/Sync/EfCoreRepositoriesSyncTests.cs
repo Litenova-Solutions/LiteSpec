@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one standard EF Core repository file per EF Core-backed aggregate.</summary>
 public sealed class EfCoreRepositoriesSyncTests
 {
-    /// <summary>One aggregate renders as a sealed EF Core repository over the module DbContext, loading detached reads through FindLocal, refusing an unknown identity, staging stores through StageHybrid, and adding the nullable and tenant-scoped finds and the workspace erase.</summary>
+    /// <summary>One aggregate renders as a sealed EF Core repository over the injected DbContext, loading detached reads through FindLocal, refusing an unknown identity, staging stores through StageHybrid, and adding the nullable and tenant-scoped finds and the workspace erase.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AggregateRendersAsAnEfCoreRepository()
@@ -210,10 +210,10 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.EndsWith(Path.Combine("Copies", "EfCoreCopyRepository.generated.cs"), file.AbsolutePath);
     }
 
-    /// <summary>Sync renders the canonical module DbContext type through its explicit constructor.</summary>
+    /// <summary>Sync renders the single product DbContext type through its explicit constructor, never a module DbContext.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void DefaultDbContextTargetRendersTheModuleDbContext()
+    public void DefaultDbContextTargetRendersTheProductDbContext()
     {
         using var temp = ModelFixture.Prepare("small");
         DeclareEfCore(temp.Path);
@@ -226,7 +226,11 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.EndsWith(Path.Combine("Copies", "EfCoreCopyRepository.generated.cs"), file.AbsolutePath);
         Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", file.Content);
         Assert.Contains("/// <implements>aggregate/lending.copy#repository</implements>", file.Content);
+        Assert.Contains("using Library.Platform.Persistence;", file.Content);
+        Assert.Contains("private readonly LibraryDbContext _dbContext;", file.Content);
+        Assert.Contains("public EfCoreCopyRepository(LibraryDbContext dbContext)", file.Content);
         Assert.DoesNotContain("using Library.Lending.Infrastructure.Persistence;", file.Content);
+        Assert.DoesNotContain("LendingDbContext", file.Content);
     }
 
     /// <summary>A hand-written repository implementing the aggregate interface blocks the standard file, while the generated file itself never blocks the next render.</summary>
@@ -474,10 +478,10 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.Contains("public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)", text);
     }
 
-    /// <summary>Sync renders the hybrid members over the canonical module DbContext.</summary>
+    /// <summary>Sync renders the hybrid members over the single product DbContext.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncRendersHybridMembersWithTheModuleDbContext()
+    public void SyncRendersHybridMembersWithTheProductDbContext()
     {
         using var temp = ModelFixture.Prepare("small");
         DeclareEfCore(temp.Path);
@@ -489,6 +493,8 @@ public sealed class EfCoreRepositoriesSyncTests
         var copy = Assert.Single(EfCoreFiles(model));
 
         Assert.Contains("using Library.Platform.Persistence;", copy.Content);
+        Assert.Contains("private readonly LibraryDbContext _dbContext;", copy.Content);
+        Assert.DoesNotContain("LendingDbContext", copy.Content);
         Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", copy.Content);
         Assert.Contains("private Task<T?> FindLocal<T>(object id, CancellationToken cancellationToken = default)", copy.Content);
         Assert.Contains("_dbContext.StageHybrid(copy);", copy.Content);
@@ -624,7 +630,7 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.DoesNotContain("WorkspaceId", text);
     }
 
-    /// <summary>Tenant types the repository interface declares render typed tenant overloads over the canonical module DbContext and the EfCore-prefixed sealed repository class.</summary>
+    /// <summary>Tenant types the repository interface declares render typed tenant overloads over the product DbContext and the EfCore-prefixed sealed repository class when the tenant property is an indexed column.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void InterfaceTenantOverloadsRenderTypedTenantMembers()
@@ -654,12 +660,15 @@ public sealed class EfCoreRepositoriesSyncTests
 
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
-            AggregateRecord("aggregate/lending.copy", "lending"));
+            AggregateRecord("aggregate/lending.copy", "lending", raw: """{"parts": [{"name": "workspace-id"}], "indexes": [{"name": "by-workspace", "fields": ["workspace-id"]}]}"""));
 
         var copy = Assert.Single(EfCoreFiles(model));
 
         Assert.EndsWith(Path.Combine("Copies", "EfCoreCopyRepository.generated.cs"), copy.AbsolutePath);
         Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", copy.Content);
+        Assert.Contains("using Library.Platform.Persistence;", copy.Content);
+        Assert.Contains("private readonly LibraryDbContext _dbContext;", copy.Content);
+        Assert.DoesNotContain("LendingDbContext", copy.Content);
         Assert.Contains("using Library.Kernel.Values;", copy.Content);
         Assert.Contains("public async Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", copy.Content);
         Assert.Contains("_dbContext.LoadForWriteAsync<Copy>(workspaceId.Value, id, cancellationToken)", copy.Content);
@@ -725,6 +734,207 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.DoesNotContain("TenantId", copy.Content);
     }
 
+    /// <summary>Both closed EF Core bindings render repositories over the single product DbContext, never a module DbContext.</summary>
+    /// <param name="provider">The database provider configured for the EF Core binding.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("sqlite")]
+    [InlineData("postgresql")]
+    public void ProductDbContextRendersUnderBothEfCoreProviders(string provider)
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+
+        if (string.Equals(provider, "postgresql", StringComparison.Ordinal))
+        {
+            var file = Path.Combine(temp.Path, ".litespec", "project.yaml");
+            File.WriteAllText(file, File.ReadAllText(file).Replace("provider: sqlite", "provider: postgresql", StringComparison.Ordinal));
+        }
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(EfCoreFiles(model));
+
+        Assert.Contains("using Library.Platform.Persistence;", copy.Content);
+        Assert.Contains("private readonly LibraryDbContext _dbContext;", copy.Content);
+        Assert.Contains("public EfCoreCopyRepository(LibraryDbContext dbContext)", copy.Content);
+        Assert.DoesNotContain("LendingDbContext", copy.Content);
+    }
+
+    /// <summary>An invalid persistence binding fails loudly instead of rendering EF Core repositories.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void InvalidPersistenceBindingFailsLoud()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+        var file = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("orm: efcore", "orm: marten", StringComparison.Ordinal));
+        var error = Assert.Throws<InvalidOperationException>(() =>
+        {
+            var model = TestModel.Model(
+                ConsumerConfig.Load(temp.Path),
+                AggregateRecord("aggregate/lending.copy", "lending"));
+            EfCoreFiles(model);
+        });
+
+        Assert.Contains("Unsupported .NET persistence binding 'sqlite' with 'marten'", error.Message);
+    }
+
+    /// <summary>A workspace erase over a tenant property that no index maps fails loudly instead of emitting an erase by an unmapped property.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EraseWorkspaceWithoutMappedTenantColumnFailsLoud()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Kernel.Values;
+
+            namespace Library.Lending.Domain.Copies;
+
+            internal interface ICopyRepository
+            {
+                Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default);
+
+                Task<Copy?> FindByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default);
+
+                Task<int> EraseWorkspaceAsync(WorkspaceId workspaceId, CancellationToken cancellationToken = default);
+            }
+            """);
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending", raw: """{"parts": [{"name": "workspace-id"}]}"""));
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-repositories"));
+
+        Assert.Empty(plan.Files);
+        var error = Assert.Single(plan.Errors);
+        Assert.Contains("requires EraseWorkspaceAsync over tenant property 'WorkspaceId'", error);
+        Assert.Contains("not mapped as an indexed scalar column", error);
+    }
+
+    /// <summary>A declared guard load renders through LoadForGuardAsync with the aggregate and identity types, refusing an unknown identity.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DeclaredGuardLoadRendersThroughLoadForGuard()
+    {
+        var text = EfCoreRepositoriesRenderer.RenderDotnet(
+            new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LibraryDbContext", DbContextNamespace: "Library.Platform.Persistence.Context", DeclaresGuardLoad: true),
+            "Library.Lending");
+
+        Assert.Contains("public async Task<Copy> GetForGuardAsync(CopyId id, CancellationToken cancellationToken = default)", text);
+        Assert.Contains("_dbContext.LoadForGuardAsync<Copy, CopyId>(id, cancellationToken)", text);
+        Assert.Contains("return copy ?? throw new CopyNotFoundDomainException();", text);
+    }
+
+    /// <summary>Without a declared guard load no guard method renders, keeping the standard repository signatures unchanged.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NoDeclaredGuardLoadRendersNoGuardMethod()
+    {
+        var text = EfCoreRepositoriesRenderer.RenderDotnet(
+            new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LibraryDbContext", DbContextNamespace: "Library.Platform.Persistence.Context"),
+            "Library.Lending");
+
+        Assert.DoesNotContain("GetForGuardAsync", text);
+        Assert.DoesNotContain("LoadForGuardAsync", text);
+        Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken = default)", text);
+    }
+
+    /// <summary>A tenant-scoped declared guard load renders its tenant parameter and unwraps it for LoadForGuardAsync.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TenantGuardLoadRendersTenantParameter()
+    {
+        var text = EfCoreRepositoriesRenderer.RenderDotnet(
+            new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LibraryDbContext", DbContextNamespace: "Library.Platform.Persistence.Context", DeclaresGuardLoad: true, GuardTenantParamType: "Library.Kernel.Values.WorkspaceId"),
+            "Library.Lending");
+
+        Assert.Contains("using Library.Kernel.Values;", text);
+        Assert.Contains("public async Task<Copy> GetForGuardAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", text);
+        Assert.Contains("_dbContext.LoadForGuardAsync<Copy, CopyId>(workspaceId.Value, id, cancellationToken)", text);
+    }
+
+    /// <summary>A guard load the repository interface declares renders through LoadForGuardAsync over the product DbContext.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void InterfaceGuardLoadRendersThroughLoadForGuard()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Copies;
+
+            internal interface ICopyRepository
+            {
+                Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken = default);
+
+                Task<Copy> GetForGuardAsync(CopyId id, CancellationToken cancellationToken = default);
+            }
+            """);
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(EfCoreFiles(model));
+
+        Assert.Contains("private readonly LibraryDbContext _dbContext;", copy.Content);
+        Assert.Contains("public async Task<Copy> GetForGuardAsync(CopyId id, CancellationToken cancellationToken = default)", copy.Content);
+        Assert.Contains("_dbContext.LoadForGuardAsync<Copy, CopyId>(id, cancellationToken)", copy.Content);
+    }
+
+    /// <summary>A tenant-scoped guard load the repository interface declares renders its tenant parameter through LoadForGuardAsync.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void InterfaceTenantGuardLoadRendersThroughLoadForGuard()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Kernel.Values;
+
+            namespace Library.Lending.Domain.Copies;
+
+            internal interface ICopyRepository
+            {
+                Task<Copy> GetForGuardAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default);
+            }
+            """);
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(EfCoreFiles(model));
+
+        Assert.Contains("public async Task<Copy> GetForGuardAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", copy.Content);
+        Assert.Contains("_dbContext.LoadForGuardAsync<Copy, CopyId>(workspaceId.Value, id, cancellationToken)", copy.Content);
+    }
+
     /// <summary>The repository files of one sync plan, in plan order.</summary>
     /// <param name="model">The built project model the plan renders from.</param>
     /// <returns>The EF Core repository files the plan renders.</returns>
@@ -735,15 +945,16 @@ public sealed class EfCoreRepositoriesSyncTests
     /// <param name="id">The aggregate record identifier.</param>
     /// <param name="module">The module folder name, or null outside a module folder.</param>
     /// <param name="derived">Whether the builder derived the record rather than reading it.</param>
+    /// <param name="raw">The record JSON text, or null for an empty record body.</param>
     /// <returns>The aggregate record.</returns>
-    private static Record AggregateRecord(string id, string? module, bool derived = false) => new()
+    private static Record AggregateRecord(string id, string? module, bool derived = false, string? raw = null) => new()
     {
         Type = RecordTypes.Aggregate,
         Id = id,
         Title = id,
         Module = module,
         Derived = derived,
-        Raw = JsonElement.Parse("{}"),
+        Raw = JsonElement.Parse(raw ?? "{}"),
     };
 
     /// <summary>One use-case record with its kind and the aggregate it writes.</summary>

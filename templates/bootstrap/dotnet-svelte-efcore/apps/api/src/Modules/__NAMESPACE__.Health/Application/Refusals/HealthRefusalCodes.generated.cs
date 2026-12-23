@@ -11,4 +11,7 @@ public static class HealthRefusalCodes
 {
     /// <summary>The check-in the caller named is unknown.</summary>
     public const string CheckInUnknown = "health.check-in-unknown";
+
+    /// <summary>The check-in the caller named is unknown, with its HTTP status mapping.</summary>
+    public const string CheckInUnknown404 = "health.check-in-unknown";
 }

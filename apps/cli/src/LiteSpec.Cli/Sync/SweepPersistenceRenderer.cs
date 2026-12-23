@@ -153,6 +153,8 @@ internal static class SweepPersistenceRenderer
     /// <summary>Collects all generated <c>sweep-persistence</c> files for <c>mode: dispatch</c> commands.</summary>
     internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files, List<string> errors)
     {
+        var persistence = PersistenceResolution.Resolve(model, target);
+
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
@@ -186,7 +188,7 @@ internal static class SweepPersistenceRenderer
                 ?? ResolveIdNamespace(model, moduleNamespace, spec.Module, spec.AggregatePlural);
             var portInterface = $"I{spec.PortStem}";
             var portNamespace = $"{moduleNamespace}.Ports.{spec.PortStem}";
-            var readerClass = $"Marten{spec.PortStem}";
+            var readerClass = persistence.IsEfCore ? $"EfCore{spec.PortStem}" : $"Marten{spec.PortStem}";
             var readerNamespace = $"{moduleNamespace}.Infrastructure.Persistence.{spec.AggregatePlural}";
 
             var portPath = Path.Combine(moduleFolder, "Ports", spec.PortStem, $"{portInterface}.generated.cs");
@@ -200,8 +202,18 @@ internal static class SweepPersistenceRenderer
                     continue;
                 }
 
+                if (persistence.IsEfCore && FirstUnmappedSweepField(model, spec) is { } unmappedField)
+                {
+                    errors.Add($"Sweep use case '{spec.RecordId}' selection field '{unmappedField}' is not a mapped column of aggregate '{spec.AggregateId}': EF Core hybrid aggregates map only Id, State, the tenant key, and declared indexes fields, so the generated EF Core sweep '{readerClass}' would fail EF translation at runtime. Declare an index covering '{unmappedField}' on the aggregate record or choose a mapped field.");
+                    continue;
+                }
+
                 var readerPath = Path.Combine(moduleFolder, "Infrastructure", "Persistence", spec.AggregatePlural, $"{readerClass}.generated.cs");
-                files.Add(new SyncPlan.SyncedFile(readerPath, RenderMartenReader(spec, readerClass, readerNamespace, portInterface, portNamespace, moduleNamespace, idType, idNamespace)));
+                files.Add(new SyncPlan.SyncedFile(
+                    readerPath,
+                    persistence.IsEfCore
+                        ? RenderEfCoreReader(spec, readerClass, readerNamespace, portInterface, portNamespace, moduleNamespace, idType, idNamespace, productRoot, model)
+                        : RenderMartenReader(spec, readerClass, readerNamespace, portInterface, portNamespace, moduleNamespace, idType, idNamespace)));
             }
 
             var handlerSegment = SegmentOfUseCase(record, spec.AggregatePlural);
@@ -242,9 +254,10 @@ internal static class SweepPersistenceRenderer
         }
     }
 
-    /// <summary>Returns scoped service registrations for every generated Marten sweep selection reader in the given modules.</summary>
+    /// <summary>Returns scoped service registrations for every generated sweep selection reader in the given modules.</summary>
     internal static IReadOnlyList<SweepServiceEntry> ServiceEntries(ProjectModel model, SyncTarget target, IReadOnlyCollection<string> modules)
     {
+        var persistence = PersistenceResolution.Resolve(model, target);
         var entries = new List<SweepServiceEntry>();
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
@@ -266,7 +279,7 @@ internal static class SweepPersistenceRenderer
                 spec.Module,
                 $"I{spec.PortStem}",
                 $"{moduleNamespace}.Ports.{spec.PortStem}",
-                $"Marten{spec.PortStem}",
+                persistence.IsEfCore ? $"EfCore{spec.PortStem}" : $"Marten{spec.PortStem}",
                 $"{moduleNamespace}.Infrastructure.Persistence.{spec.AggregatePlural}"));
         }
 
@@ -394,6 +407,144 @@ internal static class SweepPersistenceRenderer
             "",
         };
         return string.Join('\n', lines);
+    }
+
+    /// <summary>Renders the EF Core selection reader: the read context query over the aggregate set with the cutoff, exclusion, and ordering predicates, the bounded take, and the identity projection.</summary>
+    private static string RenderEfCoreReader(
+        SweepSpec spec,
+        string className,
+        string @namespace,
+        string interfaceName,
+        string interfaceNamespace,
+        string moduleNamespace,
+        string idType,
+        string idNamespace,
+        string productRoot,
+        ProjectModel model)
+    {
+        var (readContextNamespace, useQueryMethod, _, _, _) = PlatformTypeLocator.InspectReadDbContext(
+            model,
+            productRoot + ".Platform.Persistence");
+        var sourceMethod = useQueryMethod ? "Query" : "Set";
+        var tsProp = SyncNaming.Pascal(spec.TimestampField!);
+        var orderProp = SyncNaming.Pascal(spec.OrderBy ?? spec.TimestampField!);
+        var clauses = new List<string>
+        {
+            spec.SelectionKind == "deadline"
+                ? $"candidate.{tsProp} <= cutoff"
+                : $"candidate.{tsProp} < cutoff",
+        };
+        if (!string.IsNullOrWhiteSpace(spec.ExcludeErasedField))
+        {
+            clauses.Add($"candidate.{SyncNaming.Pascal(spec.ExcludeErasedField)} == null");
+        }
+
+        if (!string.IsNullOrWhiteSpace(spec.ExcludeHoldField))
+        {
+            clauses.Add($"!candidate.{SyncNaming.Pascal(spec.ExcludeHoldField)}");
+        }
+
+        var predicate = string.Join("\n                && ", clauses);
+        var lines = new List<string>
+        {
+            "// Written by litespec sync from the records. Edit the records, then run litespec sync.",
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+            "using Microsoft.EntityFrameworkCore;",
+            $"using {idNamespace};",
+            $"using {moduleNamespace}.Domain.{spec.AggregatePlural};",
+            $"using {interfaceNamespace};",
+            $"using {readContextNamespace};",
+            "using System;",
+            "using System.Collections.Generic;",
+            "using System.Linq;",
+            "using System.Threading;",
+            "using System.Threading.Tasks;",
+            "",
+            $"namespace {@namespace};",
+            "",
+            $"/// <summary>EF Core selection reader for {spec.RecordId}.</summary>",
+            $"/// <implements>{spec.RecordId}#sweep-selection</implements>",
+            $"internal sealed class {className} : {interfaceName}",
+            "{",
+            "    private readonly IReadDbContext _readContext;",
+            "",
+            $"    /// <summary>Initializes a new instance of the <see cref=\"{className}\"/> class.</summary>",
+            "    /// <param name=\"readContext\">The EF Core read context.</param>",
+            $"    public {className}(IReadDbContext readContext)",
+            "    {",
+            "        _readContext = readContext ?? throw new ArgumentNullException(nameof(readContext));",
+            "    }",
+            "",
+            "    /// <inheritdoc />",
+            $"    public async Task<IReadOnlyList<{idType}>> {spec.ReaderMethod}(",
+            "        DateTimeOffset cutoff,",
+            "        int limit,",
+            "        CancellationToken cancellationToken = default)",
+            "    {",
+            "        if (limit <= 0)",
+            "        {",
+            "            return [];",
+            "        }",
+            "",
+            $"        var ids = await _readContext.{sourceMethod}<{spec.AggregatePascal}>().AsNoTracking()",
+            "            .Where(candidate =>",
+            $"                {predicate})",
+            $"            .OrderBy(candidate => candidate.{orderProp})",
+            "            .Take(limit)",
+            "            .Select(candidate => candidate.Id)",
+            "            .ToListAsync(cancellationToken)",
+            "            .ConfigureAwait(false);",
+            "",
+            "        return ids;",
+            "    }",
+            "}",
+            "",
+        };
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>Returns the first sweep selection field that is not a mapped column of the sweep aggregate, or null when every required field is mapped.</summary>
+    private static string? FirstUnmappedSweepField(ProjectModel model, SweepSpec spec)
+    {
+        var mapped = MappedColumnsOf(model, spec);
+        var required = new List<string>();
+        foreach (var field in new[] { spec.TimestampField, spec.OrderBy, spec.ExcludeErasedField, spec.ExcludeHoldField })
+        {
+            if (!string.IsNullOrWhiteSpace(field) && !required.Contains(field, StringComparer.Ordinal))
+            {
+                required.Add(field);
+            }
+        }
+
+        foreach (var field in required)
+        {
+            if (!mapped.Contains(SyncNaming.Pascal(field)))
+            {
+                return field;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Returns the PascalCase mapped column names of a hybrid EF Core aggregate: its identity, state, and tenant key, plus every field a declared index covers.</summary>
+    private static HashSet<string> MappedColumnsOf(ProjectModel model, SweepSpec spec)
+    {
+        var mapped = new HashSet<string>(StringComparer.Ordinal) { "Id", "State", "TenantId" };
+        if (model.ById.TryGetValue(spec.AggregateId, out var aggregate))
+        {
+            foreach (var index in SyncPlan.IndexesOf(aggregate))
+            {
+                foreach (var field in index.Fields)
+                {
+                    mapped.Add(SyncNaming.Pascal(field));
+                }
+            }
+        }
+
+        return mapped;
     }
 
     private static string RenderDispatchHandler(

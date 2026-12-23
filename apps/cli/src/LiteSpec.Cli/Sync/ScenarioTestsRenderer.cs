@@ -644,7 +644,7 @@ static class ScenarioTestsRenderer
             lines.Add("");
             lines.Add("        foreach (var step in ProbeSteps)");
             lines.Add("        {");
-            lines.Add("            var outcome = await ExecuteProbeStepAsync(step, saved).ConfigureAwait(false);");
+            lines.Add("            var outcome = await ExecuteProbeStepAsync(step, saved);");
             lines.Add("");
             lines.Add("            if (step.ExpectedStatus is { } expectedStatus)");
             lines.Add("            {");
@@ -731,7 +731,7 @@ static class ScenarioTestsRenderer
         lines.Add("    [Fact]");
         lines.Add("    public async Task ProbeHoldsAsync()");
         lines.Add("    {");
-        lines.Add("        var outcome = await ExecuteProbeAsync(DeclaredRequest).ConfigureAwait(false);");
+        lines.Add("        var outcome = await ExecuteProbeAsync(DeclaredRequest);");
 
         if (probe.ExpectedStatus is not null
             || probe.ExpectedRefusal is { Length: > 0 }
@@ -857,7 +857,7 @@ static class ScenarioTestsRenderer
         lines.Add("    [MemberData(nameof(ExampleRowsData))]");
         lines.Add($"    public async Task ExampleRowHoldsAsync({rowName} row)");
         lines.Add("    {");
-        lines.Add("        await ExecuteExampleAsync(row).ConfigureAwait(false);");
+        lines.Add("        await ExecuteExampleAsync(row);");
         lines.Add("    }");
         lines.Add("");
         lines.Add("    /// <summary>Runs one example row through the generated runner: the companion arranges the row run, and the runner guards that an arrangement exists.</summary>");
@@ -907,7 +907,7 @@ static class ScenarioTestsRenderer
         lines.Add("    [Fact]");
         lines.Add("    public async Task RaceHasOneWinnerAsync()");
         lines.Add("    {");
-        lines.Add("        var outcomes = await ExecuteRaceAsync().ConfigureAwait(false);");
+        lines.Add("        var outcomes = await ExecuteRaceAsync();");
         lines.Add("        using var scope = new AssertionScope();");
         lines.Add("");
         lines.Add("        outcomes.Count.Should().Be(2);");

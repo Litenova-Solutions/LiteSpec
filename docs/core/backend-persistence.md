@@ -93,7 +93,7 @@ Three patterns cover the coordination cases that recur across products:
 
 ### Where the Stack Binding Lives
 
-The provisions below state the boundary, the transaction shape, and the obligations on stored data: writes travel through Domain repositories, queries project through the read context, and exactly one post-handler commits each command. The [.NET persistence binding](../packs/dotnet/persistence.md) names the members and configuration surface for PostgreSQL with Marten and embedded SQLite with EF Core 11. Each aggregate runs under exactly one provider.
+The provisions below state the boundary, the transaction shape, and the obligations on stored data: writes travel through Domain repositories, queries project through the read context, and exactly one post-handler commits each command. The [.NET persistence binding](../packs/dotnet/persistence.md) names the members and configuration surface for the three closed .NET persistence bindings: PostgreSQL with Marten, embedded SQLite with EF Core 11, and PostgreSQL with EF Core 11 (`--persistence efcore-postgresql`). Each aggregate runs under exactly one provider, and any other provider and ORM pair fails schema validation and fails loudly at sync time.
 
 The manifest pins the providers' packages, and `.litespec/project.yaml` records which choices a consumer took.
 

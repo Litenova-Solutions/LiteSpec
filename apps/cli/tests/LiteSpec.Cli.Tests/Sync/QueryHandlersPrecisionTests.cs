@@ -197,6 +197,28 @@ public sealed class QueryHandlersPrecisionTests
         Assert.DoesNotContain("candidate.FieldOne, candidate.FieldTwo", text);
     }
 
+    /// <summary>An EF Core list handler with a list filter short-circuits an empty <c>in</c>-list before the query, returning an empty result without touching the read context.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "EF Core list handler short-circuits an empty in-list before the query")]
+    public void EfCoreListHandlerShortCircuitsEmptyInListBeforeQuery()
+    {
+        var spec = EightFieldListSpec(recordStyle: null) with
+        {
+            Filters =
+            [
+                new QueryHandlersRenderer.FilterMap("Branches", "Branch", "string", IsList: true, Required: false, IsState: false, IsTenant: false),
+            ],
+        };
+
+        var text = QueryHandlersRenderer.RenderDotnet(spec);
+
+        Assert.Contains("if (query.Branches is { Count: 0 })", text);
+        Assert.Contains("return new ListEightFieldsQueryResult([]);", text);
+        Assert.True(
+            text.IndexOf("Count: 0", StringComparison.Ordinal) < text.IndexOf("_readContext.Set<Item>()", StringComparison.Ordinal),
+            "The empty in-list short-circuit must precede the EF Core query.");
+    }
+
     /// <summary>The unpaged list query-handler specification whose result rows carry eight scalar fields, under one declared record style.</summary>
     /// <param name="recordStyle">The declared record style, or null when the record states none.</param>
     /// <returns>The query handler specification.</returns>

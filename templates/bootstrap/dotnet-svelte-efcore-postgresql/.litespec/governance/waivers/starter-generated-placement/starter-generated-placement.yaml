@@ -1,0 +1,17 @@
+type: waiver
+id: waiver/starter-generated-placement
+title: Starter Generated Placement
+summary: Generated starter files sit in folders the placement rules do not name for them.
+kind: gap
+waives:
+- code-placement-drift
+appliesTo:
+- module/health
+paths:
+- apps/api/src/Modules/__NAMESPACE__
+- apps/api/tests/__NAMESPACE__.AcceptanceTests/Health/Generated
+reason: The starter generator writes the stored contract catalog under the product folder and the acceptance scenario probes under the module Generated folder, which the placement rules do not name.
+exitWhen: The gap closes when the generator writes those files into folders the placement rules name.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- module/health

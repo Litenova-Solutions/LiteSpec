@@ -54,7 +54,7 @@ public sealed class ReadCheckInDomainTests
 
         // Act
         var checkIn = recorded.SingleOrDefault(candidate => candidate.Id == unknown);
-        var refusal = new HealthCheckUnknownDomainException();
+        var refusal = new HealthCheckInUnknownDomainException();
 
         // Assert
         checkIn.Should().BeNull();

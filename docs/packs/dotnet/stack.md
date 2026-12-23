@@ -32,7 +32,9 @@ A closed root matching no folder reads no source, so the builder reports `reader
 
 ### Persistence Providers and Read Contexts
 
-The .NET 11 stack supports exactly two closed persistence bindings: `postgresql` with `marten`, and embedded `sqlite` with `efcore`. `stackConfig.dotnet.persistence` names the selected `provider` and `orm` as one of those two pairings. No other pairing is valid, and no pairing is supplied by default when the project omits it. A Marten query handler reads through `IQuerySession`; an EF Core query handler reads through the project's `IReadDbContext`, backed by `DbContext`, with typed identifiers and values translated by EF Core value converters.
+The .NET 11 stack supports exactly three closed persistence bindings: `postgresql` with `marten`, embedded `sqlite` with `efcore`, and `postgresql` with `efcore`. `stackConfig.dotnet.persistence` names the selected `provider` and `orm` as one of those three pairings, and `litespec init --persistence` selects `marten`, `efcore`, or `efcore-postgresql` for them. No other pairing is valid: any other provider and ORM pair fails schema validation and fails loudly at sync time, and no pairing is supplied by default when the project omits it. A Marten query handler reads through `IQuerySession`; an EF Core query handler under either `efcore` binding reads through the project's `IReadDbContext`, backed by `DbContext`, with typed identifiers and values translated by EF Core value converters.
+
+The bootstrap starters map to the bindings: `dotnet-svelte` for `postgresql` with `marten`, `dotnet-svelte-efcore` for `sqlite` with `efcore`, and `dotnet-svelte-efcore-postgresql` for `postgresql` with `efcore`.
 
 ### Generated Values and Tables
 

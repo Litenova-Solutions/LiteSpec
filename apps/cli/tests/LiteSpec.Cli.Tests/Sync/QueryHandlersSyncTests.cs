@@ -419,6 +419,207 @@ public sealed class QueryHandlersSyncTests
             "The empty in-list short-circuit must precede the PostgreSQL query.");
     }
 
+    /// <summary>An EF Core ListPaged handler short-circuits an empty <c>in</c>-list before any query, on PostgreSQL and on SQLite alike, returning an empty page without a database round trip.</summary>
+    /// <param name="dialect">The persistence binding under test: PostgreSQL with EF Core, or SQLite with EF Core.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("relational")]
+    [InlineData("hybrid-sqlite")]
+    [Trait("Category", "Sync")]
+    public void EfCoreEmptyInListShortCircuitsBeforeQuery(string dialect)
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, dialect);
+        DeleteFixtureListLoansFolder(temp.Path);
+        var plan = BuildPlan(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ListLoansRecord(
+                temp.Path,
+                extraInputs: ",{\"name\":\"branches\",\"meaning\":\"The branches.\",\"type\":\"list\",\"items\":{\"type\":\"text\"},\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"}")));
+
+        Assert.Empty(plan.Errors);
+        var content = Assert.Single(plan.Files).Content;
+
+        Assert.Contains("if (query.Branches is { Count: 0 })", content);
+        Assert.Contains("return new ListLoansQueryResult([]);", content);
+        Assert.True(
+            content.IndexOf("Count: 0", StringComparison.Ordinal) < content.IndexOf("_readContext.Set<Loan>()", StringComparison.Ordinal),
+            "The empty in-list short-circuit must precede the EF Core query.");
+        Assert.DoesNotContain("_queries.Query", content);
+    }
+
+    /// <summary>An EF Core ReadById handler short-circuits an empty <c>in</c>-list filter with the not-found exception before any query.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "EF Core ReadById handler short-circuits an empty in-list with the not-found exception")]
+    public void EfCoreReadByIdEmptyInListShortCircuitsWithNotFound()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var plan = BuildPlan(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(
+                temp.Path,
+                "use-case/lending.read-loan",
+                "read-loan",
+                """{"title": "Read Loan", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "public"}, "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"}, {"name": "branches", "meaning": "The branches.", "type": "list", "items": {"type": "text"}, "required": false, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan."}}""")));
+
+        Assert.Empty(plan.Errors);
+        var content = Assert.Single(plan.Files).Content;
+
+        Assert.Contains("if (query.Branches is { Count: 0 })", content);
+        Assert.True(
+            content.IndexOf("Count: 0", StringComparison.Ordinal) < content.IndexOf("_readContext.Set<Loan>()", StringComparison.Ordinal),
+            "The empty in-list short-circuit must precede the EF Core query.");
+        Assert.Contains("throw new LoanNotFoundDomainException();", content);
+    }
+
+    /// <summary>PostgreSQL with EF Core generates the same ListPaged handler text as SQLite with EF Core: the provider never changes the rendered query handler.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "PostgreSQL EF Core handler matches the SQLite EF Core handler")]
+    public void PostgreSqlEfCoreHandlerMatchesSqliteEfCoreHandler()
+    {
+        string Generate(string dialect)
+        {
+            using var temp = ModelFixture.Prepare("small");
+            AppendSyncTarget(temp.Path, dialect);
+            DeleteFixtureListLoansFolder(temp.Path);
+            var plan = BuildPlan(TestModel.Model(
+                TestModel.Config(temp.Path),
+                LoanAggregate(temp.Path),
+                ListLoansRecord(temp.Path)));
+
+            Assert.Empty(plan.Errors);
+            return Assert.Single(plan.Files).Content;
+        }
+
+        var postgresql = Generate("relational");
+        var sqlite = Generate("hybrid-sqlite");
+
+        Assert.Equal(sqlite, postgresql);
+        Assert.Contains("var source = _readContext.Set<Loan>().AsNoTracking();", postgresql);
+        Assert.Contains("candidate.State.Code == query.State", postgresql);
+        Assert.Contains("source = source.OrderBy(candidate => candidate.DueDate).ThenBy(candidate => candidate.Id);", postgresql);
+        Assert.Contains("source.Skip(offset).Take(limit)", postgresql);
+    }
+
+    /// <summary>An EF Core query filtering an aggregate on a field no index maps refuses with a sync error naming the field and aggregate; the same field indexed, or the same query under Marten, generates.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "EF Core unindexed aggregate filter refuses while indexed and Marten queries generate")]
+    public void EfCoreUnindexedAggregateFilterRefusesWhileIndexedAndMartenGenerate()
+    {
+        const string branchInput = ",{\"name\":\"branch\",\"meaning\":\"The lending branch.\",\"type\":\"text\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"}";
+
+        using (var temp = ModelFixture.Prepare("small"))
+        {
+            AppendSyncTarget(temp.Path, "relational");
+            DeleteFixtureListLoansFolder(temp.Path);
+            var plan = BuildPlan(TestModel.Model(
+                TestModel.Config(temp.Path),
+                LoanAggregateWithBranchIndex(temp.Path, indexed: false),
+                ListLoansRecord(temp.Path, extraInputs: branchInput)));
+
+            Assert.Empty(plan.Files);
+            Assert.Contains(plan.Errors, error => error.Contains("unindexed field 'branch'", StringComparison.Ordinal)
+                && error.Contains("'Branch'", StringComparison.Ordinal)
+                && error.Contains("aggregate/lending.loan", StringComparison.Ordinal)
+                && error.Contains("Add an index", StringComparison.Ordinal)
+                && error.Contains("read model", StringComparison.Ordinal));
+        }
+
+        using (var temp = ModelFixture.Prepare("small"))
+        {
+            AppendSyncTarget(temp.Path, "relational");
+            DeleteFixtureListLoansFolder(temp.Path);
+            var plan = BuildPlan(TestModel.Model(
+                TestModel.Config(temp.Path),
+                LoanAggregateWithBranchIndex(temp.Path, indexed: true),
+                ListLoansRecord(temp.Path, extraInputs: branchInput)));
+
+            Assert.Empty(plan.Errors);
+            Assert.Contains("candidate.Branch == query.Branch", Assert.Single(plan.Files).Content);
+        }
+
+        using (var temp = ModelFixture.Prepare("small"))
+        {
+            AppendSyncTarget(temp.Path, "marten-standard");
+            DeleteFixtureListLoansFolder(temp.Path);
+            var plan = BuildPlan(TestModel.Model(
+                TestModel.Config(temp.Path),
+                LoanAggregateWithBranchIndex(temp.Path, indexed: false),
+                ListLoansRecord(temp.Path, extraInputs: branchInput)));
+
+            Assert.Empty(plan.Errors);
+            Assert.Contains("candidate.Branch == query.Branch", Assert.Single(plan.Files).Content);
+        }
+    }
+
+    /// <summary>An EF Core list query ordering by a field no index maps refuses with a sync error; the same order over the indexed field generates the ordered handler.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "EF Core unindexed aggregate order refuses while the indexed order generates")]
+    public void EfCoreUnindexedAggregateOrderRefusesWhileIndexedOrderGenerates()
+    {
+        using (var temp = ModelFixture.Prepare("small"))
+        {
+            AppendSyncTarget(temp.Path, "relational");
+            DeleteFixtureListLoansFolder(temp.Path);
+            var plan = BuildPlan(TestModel.Model(
+                TestModel.Config(temp.Path),
+                LoanAggregateWithBranchIndex(temp.Path, indexed: false),
+                ListLoansRecord(temp.Path, order: "Branch, earliest first.")));
+
+            Assert.Empty(plan.Files);
+            Assert.Contains(plan.Errors, error => error.Contains("orders by unindexed field 'branch'", StringComparison.Ordinal)
+                && error.Contains("aggregate/lending.loan", StringComparison.Ordinal)
+                && error.Contains("read model", StringComparison.Ordinal));
+        }
+
+        using (var temp = ModelFixture.Prepare("small"))
+        {
+            AppendSyncTarget(temp.Path, "relational");
+            DeleteFixtureListLoansFolder(temp.Path);
+            var plan = BuildPlan(TestModel.Model(
+                TestModel.Config(temp.Path),
+                LoanAggregateWithBranchIndex(temp.Path, indexed: true),
+                ListLoansRecord(temp.Path, order: "Branch, earliest first.")));
+
+            Assert.Empty(plan.Errors);
+            Assert.Contains(
+                "source = source.OrderBy(candidate => candidate.Branch).ThenBy(candidate => candidate.Id);",
+                Assert.Single(plan.Files).Content);
+        }
+    }
+
+    /// <summary>An EF Core query filtering a read model on a field with no index generates, because every read-model field is a mapped column.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "EF Core read-model filter on a field without an index generates")]
+    public void EfCoreReadModelFilterOnFieldWithoutIndexGenerates()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var readModel = TestModel.Record(
+            "read-model",
+            "read-model/lending.loan-summary",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "loan-summary", "loan-summary.yaml"),
+            """{"title": "Loan Summary", "summary": "The loan code by loan.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "from": "domain-event/lending.loan-issued#loanId", "classification": "internal"}, {"name": "code", "meaning": "The loan code.", "type": "text", "from": "domain-event/lending.loan-issued#code", "classification": "internal"}, {"name": "branch", "meaning": "The lending branch.", "type": "text", "from": "domain-event/lending.loan-issued#branch", "classification": "internal"}], "freshness": {"mode": "immediate"}}""");
+        var plan = BuildPlan(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            readModel,
+            ReadLoanRecord(
+                temp.Path,
+                "use-case/lending.read-loan-summary",
+                "read-loan-summary",
+                """{"title": "Read Loan Summary", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "public"}, "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"}, {"name": "branch", "meaning": "The lending branch.", "type": "text", "required": false, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}, {"name": "branch", "meaning": "The lending branch.", "type": "text"}], "classification": "internal", "reads": ["read-model/lending.loan-summary"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan summary."}}""")));
+
+        Assert.Empty(plan.Errors);
+        var content = Assert.Single(plan.Files).Content;
+
+        Assert.Contains("_readContext.Set<LoanSummary>().AsNoTracking();", content);
+        Assert.Contains("candidate.Branch == query.Branch", content);
+    }
+
     /// <summary>A Marten handler always resolves the standard query session; no module query session dialect remains.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Marten handler uses the standard query session")]
@@ -1073,7 +1274,7 @@ public sealed class QueryHandlersSyncTests
             "aggregate",
             "aggregate/lending.loan",
             Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml"),
-            """{"title": "Loan", "states": [{"name": "active", "meaning": "The loan is active."}, {"name": "returned", "meaning": "The loan is returned."}], "data": [{"name": "code", "meaning": "The loan code.", "type": "text", "classification": "internal"}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "classification": "internal"}, {"name": "branch", "meaning": "The lending branch.", "type": "text", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "classification": "internal"}, {"name": "address", "meaning": "The postal address.", "type": "object", "classification": "internal", "fields": [{"name": "street", "meaning": "The street.", "type": "text"}, {"name": "city", "meaning": "The city.", "type": "text"}]}, {"name": "lines", "meaning": "The loan lines.", "type": "list", "classification": "internal", "items": {"fields": [{"name": "description", "meaning": "The line description.", "type": "text"}, {"name": "amount", "meaning": "The line amount.", "type": "integer"}]}}%%NOTES%%], "parts": [{"name": "payment-method", "choices": ["card", "bank-transfer"]}], "indexes": [{"name": "by-due-date", "fields": ["dueDate"]}]}"""
+            """{"title": "Loan", "states": [{"name": "active", "meaning": "The loan is active."}, {"name": "returned", "meaning": "The loan is returned."}], "data": [{"name": "code", "meaning": "The loan code.", "type": "text", "classification": "internal"}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "classification": "internal"}, {"name": "branch", "meaning": "The lending branch.", "type": "text", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "classification": "internal"}, {"name": "address", "meaning": "The postal address.", "type": "object", "classification": "internal", "fields": [{"name": "street", "meaning": "The street.", "type": "text"}, {"name": "city", "meaning": "The city.", "type": "text"}]}, {"name": "lines", "meaning": "The loan lines.", "type": "list", "classification": "internal", "items": {"fields": [{"name": "description", "meaning": "The line description.", "type": "text"}, {"name": "amount", "meaning": "The line amount.", "type": "integer"}]}}%%NOTES%%], "parts": [{"name": "payment-method", "choices": ["card", "bank-transfer"]}], "indexes": [{"name": "by-due-date", "fields": ["dueDate"]}, {"name": "by-code", "fields": ["code"]}, {"name": "by-branch", "fields": ["branch"]}, {"name": "by-payment-method", "fields": ["paymentMethod"]}]}"""
                 .Replace("%%NOTES%%", notesField, StringComparison.Ordinal));
     }
 
@@ -1148,7 +1349,19 @@ public sealed class QueryHandlersSyncTests
             .Replace("%%GROUPS%%", groupsText, StringComparison.Ordinal);
     }
 
-    /// <summary>The loans aggregate record every fixture reads, with data fields, a tenant identity field, lifecycle states and a due-date index.</summary>
+    /// <summary>The loans aggregate record with a due-date index and, when <paramref name="indexed" /> stands, a branch index covering the branch field.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <param name="indexed">Whether the branch field carries an index.</param>
+    /// <returns>The aggregate record.</returns>
+    private static Record LoanAggregateWithBranchIndex(string root, bool indexed) =>
+        TestModel.Record(
+            "aggregate",
+            "aggregate/lending.loan",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml"),
+            """{"title": "Loan", "states": [{"name": "active", "meaning": "The loan is active."}, {"name": "returned", "meaning": "The loan is returned."}], "data": [{"name": "code", "meaning": "The loan code.", "type": "text", "classification": "internal"}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "classification": "internal"}, {"name": "branch", "meaning": "The lending branch.", "type": "text", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "classification": "internal"}], "indexes": [{"name": "by-due-date", "fields": ["dueDate"]}%%BRANCH_INDEX%%]}"""
+                .Replace("%%BRANCH_INDEX%%", indexed ? ", {\"name\": \"by-branch\", \"fields\": [\"branch\"]}" : "", StringComparison.Ordinal));
+
+    /// <summary>The loans aggregate record every fixture reads, with data fields, a tenant identity field, lifecycle states and code, branch and due-date indexes.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <returns>The aggregate record.</returns>
     private static Record LoanAggregate(string root) =>
@@ -1156,7 +1369,7 @@ public sealed class QueryHandlersSyncTests
             "aggregate",
             "aggregate/lending.loan",
             Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml"),
-            """{"title": "Loan", "states": [{"name": "active", "meaning": "The loan is active."}, {"name": "returned", "meaning": "The loan is returned."}], "data": [{"name": "code", "meaning": "The loan code.", "type": "text", "classification": "internal"}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "classification": "internal"}, {"name": "branch", "meaning": "The lending branch.", "type": "text", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "classification": "internal"}], "indexes": [{"name": "by-due-date", "fields": ["dueDate"]}]}""");
+            """{"title": "Loan", "states": [{"name": "active", "meaning": "The loan is active."}, {"name": "returned", "meaning": "The loan is returned."}], "data": [{"name": "code", "meaning": "The loan code.", "type": "text", "classification": "internal"}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "classification": "internal"}, {"name": "branch", "meaning": "The lending branch.", "type": "text", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "classification": "internal"}], "indexes": [{"name": "by-due-date", "fields": ["dueDate"]}, {"name": "by-code", "fields": ["code"]}, {"name": "by-branch", "fields": ["branch"]}]}""");
 
     /// <summary>The ReadById query record under the loans aggregate, with switchable tenant input, reads, group facts and output fields.</summary>
     /// <param name="root">The prepared fixture root.</param>

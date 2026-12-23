@@ -115,6 +115,7 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `LiteBus.Analyzers` | `8.3+` |
 | nuget | `LiteBus.Auditing` | `8.3+` |
 | nuget | `LiteBus.Auditing.Abstractions` | `8.3+` |
+| nuget | `LiteBus.Auditing.Storage.EntityFrameworkCore` | `8.3+` |
 | nuget | `LiteBus.Auditing.Storage.Marten` | `8.3+` |
 | nuget | `LiteBus.Auditing.Storage.Sqlite` | `8.3+` |
 | nuget | `LiteBus.Commands` | `8.3+` |

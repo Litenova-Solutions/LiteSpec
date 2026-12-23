@@ -20,11 +20,12 @@ namespace LiteSpec.Maintain.Validate.Repository;
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed class BootstrapContractValidator
 {
-    /// <summary>The bootstrap templates and the persistence provider each one ships.</summary>
-    private static readonly (string Relative, string Provider)[] Templates =
+    /// <summary>The bootstrap templates and the closed persistence pairing (provider, orm) each one ships.</summary>
+    private static readonly (string Relative, string Provider, string Orm)[] Templates =
     [
-        ("templates/bootstrap/dotnet-svelte", "marten"),
-        ("templates/bootstrap/dotnet-svelte-efcore", "efcore"),
+        ("templates/bootstrap/dotnet-svelte", "postgresql", "marten"),
+        ("templates/bootstrap/dotnet-svelte-efcore", "sqlite", "efcore"),
+        ("templates/bootstrap/dotnet-svelte-efcore-postgresql", "postgresql", "efcore"),
     ];
 
     /// <summary>The test-project suffixes every bootstrap template ships.</summary>
@@ -141,7 +142,7 @@ internal sealed class BootstrapContractValidator
     /// <summary>Checks every bootstrap template the repository holds.</summary>
     internal void CheckBootstrapContracts()
     {
-        foreach (var (relative, provider) in Templates)
+        foreach (var (relative, provider, orm) in Templates)
         {
             var folder = JoinRoot(Context.Root, relative);
             if (!Directory.Exists(folder))
@@ -156,7 +157,7 @@ internal sealed class BootstrapContractValidator
                 continue;
             }
 
-            CheckProjectShape(relative, provider);
+            CheckProjectShape(relative, provider, orm);
             CheckGeneratedLayout(relative, folder);
             CheckAgentContext(relative, folder);
             CheckTestProjects(relative, folder);
@@ -171,8 +172,9 @@ internal sealed class BootstrapContractValidator
 
     /// <summary>Checks that one template declares the trimmed v7 project shape for its persistence binding and no obsolete knob.</summary>
     /// <param name="relative">The template path, relative to the repository root.</param>
-    /// <param name="provider">The persistence ORM the template ships.</param>
-    private void CheckProjectShape(string relative, string provider)
+    /// <param name="expectedProvider">The persistence database provider the template ships.</param>
+    /// <param name="expectedOrm">The persistence ORM the template ships.</param>
+    private void CheckProjectShape(string relative, string expectedProvider, string expectedOrm)
     {
         var add = Context.Add;
         var yamlRelative = relative + "/.litespec/project.bootstrap.yaml";
@@ -221,10 +223,9 @@ internal sealed class BootstrapContractValidator
             add(yamlRelative, version < 0 ? 1 : version, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"bootstrap project declares schemaVersion '{declaredVersion ?? "none"}'; the trimmed shape declares 2");
         }
 
-        var expectedProvider = provider == "efcore" ? "sqlite" : "postgresql";
-        if (!string.Equals(declaredProvider, expectedProvider, StringComparison.Ordinal) || !string.Equals(declaredOrm, provider, StringComparison.Ordinal))
+        if (!string.Equals(declaredProvider, expectedProvider, StringComparison.Ordinal) || !string.Equals(declaredOrm, expectedOrm, StringComparison.Ordinal))
         {
-            add(yamlRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"bootstrap project declares persistence '{declaredProvider ?? "none"}' with '{declaredOrm ?? "none"}'; this template ships '{expectedProvider}' with '{provider}'");
+            add(yamlRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"bootstrap project declares persistence '{declaredProvider ?? "none"}' with '{declaredOrm ?? "none"}'; this template ships '{expectedProvider}' with '{expectedOrm}'");
         }
     }
 
@@ -614,7 +615,7 @@ internal sealed class BootstrapContractValidator
             }
         }
 
-        foreach (var (relative, _) in Templates)
+        foreach (var (relative, _, _) in Templates)
         {
             var propsRelative = relative + "/apps/api/Directory.Packages.props";
             var propsFile = JoinRoot(root, propsRelative);

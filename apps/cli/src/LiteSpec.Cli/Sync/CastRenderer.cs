@@ -39,7 +39,9 @@ static class CastRenderer
         lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
         lines.Add("public static class CastData");
         lines.Add("{");
+        lines.Add("    /// <summary>The cast reference day, or null when unstated.</summary>");
         lines.Add($"    public const string? Today = {CSharpNullableString(today)};");
+        lines.Add("    /// <summary>The cast reference time zone, or null when unstated.</summary>");
         lines.Add($"    public const string? TimeZone = {CSharpNullableString(timeZone)};");
         lines.Add("}");
         lines.Add("#endif");
@@ -159,20 +161,22 @@ static class CastRenderer
     /// <returns>The <c>All</c> field lines.</returns>
     private static List<string> AllLinesOf(string typeName, List<string> names)
     {
+        const string summary = "    /// <summary>Every generated cast entry in record order.</summary>";
         if (names.Count == 0)
         {
-            return [$"    public static readonly IReadOnlyList<{typeName}> All = [];"];
+            return [summary, $"    public static readonly IReadOnlyList<{typeName}> All = [];"];
         }
 
         var single = $"    public static readonly IReadOnlyList<{typeName}> All = [{string.Join(", ", names)}];";
 
         if (single.Length <= 140)
         {
-            return [single];
+            return [summary, single];
         }
 
         var lines = new List<string>
         {
+            summary,
             $"    public static readonly IReadOnlyList<{typeName}> All =",
             "    [",
         };
@@ -454,6 +458,7 @@ static class CastRenderer
             var description = party.Field(RecordFields.Description) ?? "";
             var facts = FactsOf(party);
 
+            lines.Add($"    /// <summary>Cast party entry {SyncNaming.EscapeXml(party.Id)}.</summary>");
             lines.Add($"    public static readonly CastParty {member} = new(");
             lines.Add($"        {CSharpString(party.Id)},");
             lines.Add($"        {CSharpString(name)},");
@@ -511,6 +516,7 @@ static class CastRenderer
             var email = person.Field(RecordFields.Email);
             var does = person.Field(RecordFields.Does) ?? "";
 
+            lines.Add($"    /// <summary>Cast person entry {SyncNaming.EscapeXml(person.Id)}.</summary>");
             lines.Add($"    public static readonly CastPerson {member} = new(");
             lines.Add($"        {CSharpString(person.Id)},");
             lines.Add($"        {CSharpString(key)},");
@@ -560,6 +566,7 @@ static class CastRenderer
                 ? "[]"
                 : $"[{string.Join(", ", involves.Select(CSharpString))}]";
 
+            lines.Add($"    /// <summary>Cast occasion entry {SyncNaming.EscapeXml(occasion.Id)}.</summary>");
             lines.Add($"    public static readonly CastOccasion {member} = new(");
             lines.Add($"        {CSharpString(occasion.Id)},");
             lines.Add($"        {CSharpString(title)},");
@@ -602,6 +609,7 @@ static class CastRenderer
             var term = figure.Field(RecordFields.Term);
             var value = ReadFigureValue(figure);
 
+            lines.Add($"    /// <summary>Cast figure entry {SyncNaming.EscapeXml(figure.Id)}.</summary>");
             lines.Add($"    public static readonly CastFigure {member} = new(");
             lines.Add($"        {CSharpString(figure.Id)},");
             lines.Add($"        {CSharpString(title)},");

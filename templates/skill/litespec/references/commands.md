@@ -4,7 +4,7 @@ The LiteSpec skill names several command forms, and this reference collects them
 
 ## Bootstrap a Project
 
-`litespec init --preset <name> --size <small|large> [--install tool|standalone] [--root <path>] [--name <project>] [--persistence marten|efcore] [--bootstrap]` writes `.litespec/project.yaml` from the named preset, stamped with the carried release, beside the starting agent context, glossary, and cast. With `--install tool` it also writes `.config/dotnet-tools.json` pinning the tool at the release. With `--bootstrap` it also copies the preset's runnable starter into the root and runs `litespec sync`. It never overwrites an existing project file.
+`litespec init --preset <name> --size <small|large> [--install tool|standalone] [--root <path>] [--name <project>] [--persistence marten|efcore|efcore-postgresql] [--bootstrap]` writes `.litespec/project.yaml` from the named preset, stamped with the carried release, beside the starting agent context, glossary, and cast. With `--install tool` it also writes `.config/dotnet-tools.json` pinning the tool at the release. With `--bootstrap` it also copies the preset's runnable starter into the root and runs `litespec sync`. It never overwrites an existing project file. The persistence pair is one of three closed bindings: `marten` (`postgresql` with `marten`, starter `dotnet-svelte`), `efcore` (`sqlite` with `efcore`, starter `dotnet-svelte-efcore`), or `efcore-postgresql` (`postgresql` with `efcore`, starter `dotnet-svelte-efcore-postgresql`); any other provider and ORM pair fails schema validation and fails loudly at sync time.
 
 ```bash
 litespec init --preset dotnet-svelte --size small --root ../consumer

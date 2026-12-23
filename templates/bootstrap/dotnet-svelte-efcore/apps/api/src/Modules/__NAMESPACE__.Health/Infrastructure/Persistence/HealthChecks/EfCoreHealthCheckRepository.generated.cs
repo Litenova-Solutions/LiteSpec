@@ -17,11 +17,11 @@ namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 /// <implements>aggregate/health.health-check#repository</implements>
 internal sealed class EfCoreHealthCheckRepository : IHealthCheckRepository
 {
-    private readonly HealthDbContext _dbContext;
+    private readonly __NAMESPACE__DbContext _dbContext;
 
     /// <summary>Creates a new <see cref="EfCoreHealthCheckRepository"/>.</summary>
     /// <param name="dbContext">The module DbContext the repository loads and stages through.</param>
-    public EfCoreHealthCheckRepository(HealthDbContext dbContext)
+    public EfCoreHealthCheckRepository(__NAMESPACE__DbContext dbContext)
     {
         _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
     }

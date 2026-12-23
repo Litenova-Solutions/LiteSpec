@@ -31,7 +31,7 @@ The schema states the project name (`project.name`). `litespec init` sets it fro
 
 ### The `stackConfig.dotnet` Object
 
-`stackConfig.dotnet` names the closed .NET persistence pair under `persistence`: either `provider: postgresql` with `orm: marten`, or `provider: sqlite` with `orm: efcore`. Mixed pairs are rejected by the schema. Optional path overrides (`modules`, `kernel`, `platform`, `webapi`, `worker`) follow the closed solution layout.
+`stackConfig.dotnet` names the closed .NET persistence pair under `persistence`: one of `provider: postgresql` with `orm: marten`, `provider: sqlite` with `orm: efcore`, or `provider: postgresql` with `orm: efcore` (`--persistence efcore-postgresql`). Any other provider and ORM pair fails schema validation and fails loudly at sync time. Optional path overrides (`modules`, `kernel`, `platform`, `webapi`, `worker`) follow the closed solution layout.
 
 ### Convention-Derived Sync Targets
 

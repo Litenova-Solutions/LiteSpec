@@ -1399,6 +1399,12 @@ static class ModuleWiringRenderer
             }
         }
 
+        foreach (var service in services.Services)
+        {
+            AddOptionalNamespace(usings, NamespaceOfQualified(service.InterfaceName));
+            AddOptionalNamespace(usings, NamespaceOfQualified(service.ImplementationName));
+        }
+
         if (liteBus is not null)
         {
             AddOptionalNamespace(usings, liteBus.RefusalCodesNamespace);
@@ -1449,6 +1455,21 @@ static class ModuleWiringRenderer
 
         usings.Remove(@namespace);
         return [.. usings];
+    }
+
+    /// <summary>The namespace portion of a qualified service type name (everything before the last dot), or null for a simple name or a generic type name.</summary>
+    /// <param name="typeName">The service interface or implementation name as written.</param>
+    /// <returns>The namespace, or null when the name carries none.</returns>
+    private static string? NamespaceOfQualified(string typeName)
+    {
+        if (typeName.Contains('<', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var dot = typeName.LastIndexOf('.');
+
+        return dot > 0 && dot < typeName.Length - 1 ? typeName[..dot] : null;
     }
 
     /// <summary>Adds a non-empty namespace string to the target <see cref="SortedSet{T}"/>.</summary>

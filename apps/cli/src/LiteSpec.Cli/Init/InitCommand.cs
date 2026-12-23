@@ -53,7 +53,7 @@ static class InitCommand
 
     /// <summary>The command's usage text.</summary>
     public const string Usage = """
-        Usage: litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--persistence <marten|efcore>] [--bootstrap] [--help]
+        Usage: litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--persistence <marten|efcore|efcore-postgresql>] [--bootstrap] [--help]
 
         Writes .litespec/project.yaml into root from the named preset, stamped with the
         LiteSpec release this tool carries, and copies the starting agent context,
@@ -62,7 +62,8 @@ static class InitCommand
         under .litespec/intent/requirements/, leaving existing files alone. With --install tool,
         the command also writes .config/dotnet-tools.json pinning LiteSpec.Cli at the release.
         With --bootstrap, valid only with a preset that carries a runnable starter
-        (dotnet-svelte, or dotnet-svelte-efcore with --persistence efcore), the command also copies
+        (dotnet-svelte, dotnet-svelte-efcore with --persistence efcore, or
+        dotnet-svelte-efcore-postgresql with --persistence efcore-postgresql), the command also copies
         templates/bootstrap/<starter>/ from the carried release into the root after writing the
         project file, and runs litespec sync to generate derived code, AGENTS.md, and .agents/rules/.
 
@@ -71,7 +72,7 @@ static class InitCommand
           --install      How the project installs the CLI: tool (default) or standalone.
           --root         The consumer repository to write into. Defaults to the working directory.
           --name         The project name. Defaults to the root folder's name.
-          --persistence  The .NET persistence pairing: marten (default, postgresql) or efcore (sqlite).
+          --persistence  The .NET persistence pairing: marten (default, postgresql), efcore (sqlite), or efcore-postgresql (postgresql).
           --bootstrap    Copy the runnable starter of the preset from the carried release into the root.
           --help         Print this text and exit.
 
@@ -124,9 +125,9 @@ static class InitCommand
         var persistenceOption = parsed.Value("--persistence");
         var persistence = persistenceOption ?? "marten";
 
-        if (persistence is not ("marten" or "efcore"))
+        if (persistence is not ("marten" or "efcore" or "efcore-postgresql"))
         {
-            return CommandFailure.UsageError($"Unknown persistence '{persistence}'; use marten or efcore.", Usage, json: false);
+            return CommandFailure.UsageError($"Unknown persistence '{persistence}'; use marten, efcore, or efcore-postgresql.", Usage, json: false);
         }
 
         if (persistenceOption is not null && preset != "dotnet-svelte")
@@ -134,9 +135,12 @@ static class InitCommand
             return CommandFailure.UsageError($"--persistence needs a preset with a .NET backend; preset '{preset}' has none.", Usage, json: false);
         }
 
-        // EF Core selects its own runnable starter beside the preset starter;
-        // every other pairing bootstraps from the preset folder itself.
-        var starterPreset = persistence == "efcore" ? "dotnet-svelte-efcore" : preset;
+        var (persistenceProvider, persistenceOrm, starterPreset) = persistence switch
+        {
+            "efcore" => ("sqlite", "efcore", "dotnet-svelte-efcore"),
+            "efcore-postgresql" => ("postgresql", "efcore", "dotnet-svelte-efcore-postgresql"),
+            _ => ("postgresql", "marten", preset),
+        };
         var bootstrap = parsed.Has("--bootstrap");
 
         if (bootstrap)
@@ -427,8 +431,8 @@ static class InitCommand
 
             dotnetConfig["persistence"] = new JsonObject
             {
-                ["provider"] = persistence == "efcore" ? "sqlite" : "postgresql",
-                ["orm"] = persistence,
+                ["provider"] = persistenceProvider,
+                ["orm"] = persistenceOrm,
             };
         }
 
@@ -582,7 +586,9 @@ static class InitCommand
             AgentProtocol.FormatExtensions(extensionNames),
             AgentProtocol.FormatLayers(layerClaims),
             AgentProtocol.DocsFor(Path.Combine(home, "docs"), root),
-            command);
+            command,
+            persistenceProvider,
+            persistenceOrm);
 
         foreach (var (file, relative) in Scaffold)
         {

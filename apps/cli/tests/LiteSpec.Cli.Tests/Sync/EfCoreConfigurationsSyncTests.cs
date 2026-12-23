@@ -49,7 +49,8 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains(".HasColumnName(\"id\");", text);
         Assert.Contains("code => CopyState.FromCode(code),", text);
         Assert.DoesNotContain("entity.Version", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("IsConcurrencyToken", text, StringComparison.Ordinal);
+        Assert.Contains("builder.Property<uint>(\"Version\").IsConcurrencyToken();", text);
+        Assert.DoesNotContain("\"xmin\"", text, StringComparison.Ordinal);
         Assert.Contains("builder.HasIndex(entity => entity.ShelfLabel)", text);
         Assert.Contains(".IsUnique()", text);
         Assert.Contains(".HasDatabaseName(\"uq_shelf_label\");", text);
@@ -135,7 +136,8 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.DoesNotContain("\n\n\n", text, StringComparison.Ordinal);
         Assert.DoesNotContain("entity.Version", text, StringComparison.Ordinal);
         Assert.DoesNotContain("HasColumnType(\"integer\")", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("IsConcurrencyToken", text, StringComparison.Ordinal);
+        Assert.Contains("builder.Property<uint>(\"Version\").IsConcurrencyToken();", text);
+        Assert.DoesNotContain("\"xmin\"", text, StringComparison.Ordinal);
         Assert.Contains("builder.Metadata.SetAnnotation(\"LiteSpec.IndexOrder:shelf-label\", \"by shelf label, newest first\");", text);
         Assert.Contains("builder.HasIndex(entity => entity.ShelfLabel)", text);
         Assert.Contains("internal const string ShelfLabelConflictRefusal = \"lending.copy-already-registered\";", text);
@@ -234,6 +236,8 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Empty(plan.Errors);
         var configuration = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("CopyConfiguration.generated.cs", StringComparison.Ordinal));
         Assert.Contains("builder.MapHybridAggregate<Copy>(\"copies\");", configuration.Content);
+        Assert.Contains("builder.Property<uint>(\"Version\").IsConcurrencyToken();", configuration.Content);
+        Assert.DoesNotContain("\"xmin\"", configuration.Content, StringComparison.Ordinal);
         Assert.DoesNotContain("ValueConverter<CopyId, Guid>", configuration.Content, StringComparison.Ordinal);
     }
 
@@ -382,7 +386,8 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("builder.IgnoreUnmappedProperties();", text);
         Assert.DoesNotContain("entity.Version", text, StringComparison.Ordinal);
         Assert.DoesNotContain("HasColumnType(\"integer\")", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("IsConcurrencyToken", text, StringComparison.Ordinal);
+        Assert.Contains("builder.Property<uint>(\"Version\").IsConcurrencyToken();", text);
+        Assert.DoesNotContain("\"xmin\"", text, StringComparison.Ordinal);
         Assert.DoesNotContain("StateComparer", text, StringComparison.Ordinal);
         Assert.DoesNotContain("entity.State", text, StringComparison.Ordinal);
     }
@@ -566,11 +571,19 @@ public sealed class EfCoreConfigurationsSyncTests
                     public IMutableEntityType Metadata { get; } = new MutableEntityType();
 
                     public PropertyBuilder<TProperty> Property<TProperty>(Expression<Func<TEntity, TProperty>> propertyExpression) => new();
+
+                    public PropertyBuilder<TProperty> Property<TProperty>(string propertyName) => new();
                 }
 
                 public sealed class PropertyBuilder<TProperty>
                 {
                     public PropertyBuilder<TProperty> HasColumnName(string name) => this;
+
+                    public PropertyBuilder<TProperty> HasColumnType(string columnType) => this;
+
+                    public PropertyBuilder<TProperty> IsConcurrencyToken() => this;
+
+                    public PropertyBuilder<TProperty> ValueGeneratedNever() => this;
                 }
 
                 public interface IMutableEntityType
@@ -649,6 +662,183 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
     }
 
+    /// <summary>A PostgreSQL aggregate renders the three-argument hybrid mapping with the module schema and jsonb payload, the explicit xmin token, the tenant scalar column, and the tenant-composite unique index in descending order.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PostgreSqlAggregateRendersSchemaJsonbXminAndTenantCompositeIndex()
+    {
+        var text = EfCoreConfigurationsRenderer.RenderDotnet(
+            new EfCoreConfigurationsRenderer.EfCoreConfiguration(
+                "aggregate/lending.copy",
+                "Copy",
+                "Library.Lending.Domain.Copies",
+                "CopyId",
+                "Library.Lending.Domain.Copies.Identifiers",
+                "Id",
+                "CopyState",
+                IsStoredAggregate: true,
+                Properties: [],
+                Indexes: [new SyncPlan.IndexEntry("shelf-label", ["ShelfLabel"], Unique: true, TenantScoped: true, Order: "descending", Refusal: "lending.copy-already-registered")]),
+            "Library.Lending",
+            persistence: new PersistenceResolution("postgresql", "efcore"));
+
+        Assert.Contains("builder.MapHybridAggregate<Copy>(\"copies\", \"lending\", \"jsonb\");", text);
+        Assert.Contains("builder.IgnoreUnmappedProperties();", text);
+        Assert.Contains("builder.Property(entity => entity.TenantId)", text);
+        Assert.Contains(".HasColumnName(\"tenant_id\");", text);
+        Assert.Contains("builder.Property<uint>(\"xmin\")", text);
+        Assert.Contains(".HasColumnName(\"xmin\")", text);
+        Assert.Contains(".HasColumnType(\"xid\")", text);
+        Assert.Contains(".IsConcurrencyToken()", text);
+        Assert.Contains(".ValueGeneratedNever();", text);
+        Assert.DoesNotContain("builder.Property<uint>(\"Version\")", text, StringComparison.Ordinal);
+        Assert.Contains("builder.HasIndex(entity => new { entity.TenantId, entity.ShelfLabel })", text);
+        Assert.Contains(".IsUnique()", text);
+        Assert.Contains(".IsDescending()", text);
+        Assert.Contains(".HasDatabaseName(\"uq_shelf_label\");", text);
+    }
+
+    /// <summary>A SQLite aggregate renders the single-argument hybrid mapping with the shadow Version token and no xmin token.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SqliteAggregateRendersSingleArgumentHybridMappingWithVersionToken()
+    {
+        var text = EfCoreConfigurationsRenderer.RenderDotnet(
+            new EfCoreConfigurationsRenderer.EfCoreConfiguration(
+                "aggregate/lending.copy",
+                "Copy",
+                "Library.Lending.Domain.Copies",
+                "CopyId",
+                "Library.Lending.Domain.Copies.Identifiers",
+                "Id",
+                StateType: null,
+                IsStoredAggregate: true,
+                Properties: [],
+                Indexes: []),
+            "Library.Lending",
+            persistence: new PersistenceResolution("sqlite", "efcore"));
+
+        Assert.Contains("builder.MapHybridAggregate<Copy>(\"copies\");", text);
+        Assert.Contains("builder.Property<uint>(\"Version\").IsConcurrencyToken();", text);
+        Assert.DoesNotContain("\"xmin\"", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"jsonb\"", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>A PostgreSQL read model renders a schema-qualified table mapping, and a SQLite read model keeps the single-argument table mapping; neither carries a concurrency token.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReadModelTableMappingQualifiesSchemaOnlyOnPostgreSql()
+    {
+        EfCoreConfigurationsRenderer.EfCoreConfiguration Configuration() => new(
+            "read-model/lending.copy-overview",
+            "CopyOverview",
+            "Library.Lending.ReadModels.CopyOverviews",
+            "CopyId",
+            "Library.Lending.Domain.Copies.Identifiers",
+            "Id",
+            StateType: null,
+            IsStoredAggregate: false,
+            Properties: [new("branch-id", "BranchId", "aggregate/lending.branch")],
+            Indexes: []);
+
+        var postgreSql = EfCoreConfigurationsRenderer.RenderDotnet(
+            Configuration(),
+            "Library.Lending",
+            persistence: new PersistenceResolution("postgresql", "efcore"));
+        Assert.Contains("builder.ToTable(\"copy_overviews\", \"lending\");", postgreSql);
+        Assert.DoesNotContain("IsConcurrencyToken", postgreSql, StringComparison.Ordinal);
+
+        var sqlite = EfCoreConfigurationsRenderer.RenderDotnet(
+            Configuration(),
+            "Library.Lending",
+            persistence: new PersistenceResolution("sqlite", "efcore"));
+        Assert.Contains("builder.ToTable(\"copy_overviews\");", sqlite);
+        Assert.DoesNotContain("\"copy_overviews\", \"lending\"", sqlite, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsConcurrencyToken", sqlite, StringComparison.Ordinal);
+    }
+
+    /// <summary>The sync plan collects the PostgreSQL hybrid configuration with schema, jsonb payload, xmin token, tenant column, and tenant-composite unique index.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsPostgreSqlHybridConfiguration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var parsed = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.copy",
+            Path.Combine(temp.Path, "copy.yaml"),
+            """
+            {"title": "Copy",
+             "parts": [{"name": "shelf-label"}],
+             "indexes": [
+               {"name": "shelf-label", "fields": ["shelf-label"], "unique": true, "tenantScoped": true, "order": "descending", "refusal": "lending.copy-already-registered"}]}
+            """);
+        var aggregate = new Record
+        {
+            Type = parsed.Type,
+            Id = parsed.Id,
+            Title = parsed.Title,
+            Module = "lending",
+            File = parsed.File,
+            Line = parsed.Line,
+            Raw = parsed.Raw,
+        };
+        DeclarePostgreSqlEfCore(temp.Path);
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files, entry => entry.AbsolutePath.EndsWith("CopyConfiguration.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("builder.MapHybridAggregate<Copy>(\"copies\", \"lending\", \"jsonb\");", file.Content);
+        Assert.Contains("builder.Property(entity => entity.TenantId)", file.Content);
+        Assert.Contains(".HasColumnName(\"tenant_id\");", file.Content);
+        Assert.Contains("builder.Property<uint>(\"xmin\")", file.Content);
+        Assert.Contains(".HasColumnType(\"xid\")", file.Content);
+        Assert.Contains("builder.HasIndex(entity => new { entity.TenantId, entity.ShelfLabel })", file.Content);
+        Assert.Contains(".IsDescending()", file.Content);
+        Assert.Contains(".HasDatabaseName(\"uq_shelf_label\");", file.Content);
+    }
+
+    /// <summary>The sync plan collects a PostgreSQL read model configuration with a schema-qualified table mapping.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsPostgreSqlReadModelConfiguration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var readModel = TestModel.Record(
+            "read-model",
+            "read-model/lending.copy-overview",
+            Path.Combine(temp.Path, "copy-overview.yaml"),
+            """
+            {"title": "Copy Overview",
+             "keyedBy": "aggregate/lending.copy",
+             "fields": [
+               {"name": "branch-id", "type": "id", "identifies": "aggregate/lending.branch"}]}
+            """);
+        DeclarePostgreSqlEfCore(temp.Path);
+        var model = TestModel.Model(TestModel.Config(temp.Path), readModel);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("builder.ToTable(\"copy_overviews\", \"lending\");", file.Content);
+    }
+
+    /// <summary>The sync plan collects no EF Core configuration under the PostgreSQL Marten binding, which resolves cleanly outside the EF Core ORM.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsNoEfCoreConfigurationUnderMarten()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(TestModel.Config(temp.Path), AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
+
+        Assert.Empty(plan.Files);
+    }
+
     /// <summary>Declares SQLite with EF Core as the fixture .NET persistence choice, so EF Core configurations are convention-derived targets.</summary>
     /// <param name="root">The prepared fixture folder.</param>
     private static void DeclareEfCore(string root)
@@ -661,6 +851,21 @@ public sealed class EfCoreConfigurationsSyncTests
         File.WriteAllText(file, text.Replace(
             modules,
             modules + "    persistence:\n      provider: sqlite\n      orm: efcore\n",
+            StringComparison.Ordinal));
+    }
+
+    /// <summary>Declares PostgreSQL with EF Core as the fixture .NET persistence choice, so EF Core configurations are convention-derived targets.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void DeclarePostgreSqlEfCore(string root)
+    {
+        var file = Path.Combine(root, ".litespec", "project.yaml");
+        var text = File.ReadAllText(file);
+        const string modules = "    modules: apps/api/src/Modules/Library.Lending\n";
+
+        Assert.Contains(modules, text);
+        File.WriteAllText(file, text.Replace(
+            modules,
+            modules + "    persistence:\n      provider: postgresql\n      orm: efcore\n",
             StringComparison.Ordinal));
     }
 

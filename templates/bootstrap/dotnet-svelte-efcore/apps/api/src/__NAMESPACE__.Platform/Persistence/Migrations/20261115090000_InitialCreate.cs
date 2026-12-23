@@ -16,9 +16,7 @@ public partial class InitialCreate : Migration
             columns: table => new
             {
                 id = table.Column<Guid>(type: "TEXT", nullable: false),
-                recorded_at = table.Column<DateTimeOffset>(type: "TEXT", nullable: false),
-                note = table.Column<string>(type: "TEXT", nullable: true),
-                amount = table.Column<string>(type: "TEXT", nullable: true),
+                payload = table.Column<string>(type: "TEXT", nullable: false),
                 state = table.Column<string>(type: "TEXT", nullable: false),
                 version = table.Column<uint>(type: "INTEGER", nullable: false)
             },

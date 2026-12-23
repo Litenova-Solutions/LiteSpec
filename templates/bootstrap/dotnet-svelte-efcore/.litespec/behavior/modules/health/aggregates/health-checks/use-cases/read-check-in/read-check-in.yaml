@@ -36,6 +36,7 @@ outputs:
       - name: note
         meaning: The note recorded with the check-in, if any.
         type: text
+        required: false
       - name: state
         meaning: The state code the check-in is in.
         type: text

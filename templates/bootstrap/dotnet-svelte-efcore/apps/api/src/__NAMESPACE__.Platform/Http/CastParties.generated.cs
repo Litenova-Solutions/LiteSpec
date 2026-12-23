@@ -12,6 +12,7 @@ namespace __NAMESPACE__.Platform.Http;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class CastParties
 {
+    /// <summary>Every generated cast party for development and test seeding.</summary>
     public static readonly IReadOnlyList<CastParty> All = [];
 }
 #endif

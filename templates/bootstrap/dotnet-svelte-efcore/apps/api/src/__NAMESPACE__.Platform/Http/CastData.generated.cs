@@ -10,7 +10,9 @@ namespace __NAMESPACE__.Platform.Http;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class CastData
 {
+    /// <summary>The development seeding day, or null when no day is seeded.</summary>
     public const string? Today = null;
+    /// <summary>The development seeding time zone, or null when no time zone is seeded.</summary>
     public const string? TimeZone = null;
 }
 #endif

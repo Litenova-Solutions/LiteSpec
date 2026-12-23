@@ -102,7 +102,7 @@ properties:
     type: object
     properties:
       dotnet:
-        description: Closed .NET backend configuration. Persistence is strictly postgresql+marten or sqlite+efcore, and marks are locked to XML documentation comments.
+        description: Closed .NET backend configuration. Persistence is strictly postgresql+marten, sqlite+efcore, or postgresql+efcore, and marks are locked to XML documentation comments.
         type: object
         additionalProperties: false
         properties:
@@ -133,7 +133,7 @@ properties:
             description: 'The declared solution file at the repository root that the closed workspace walk admits.'
             $ref: '#/$defs/projectPath'
           persistence:
-            description: 'The closed .NET persistence binding: postgresql with marten, or sqlite with efcore. Defaults to postgresql with marten.'
+            description: 'The closed .NET persistence binding: postgresql with marten, sqlite with efcore, or postgresql with efcore. Defaults to postgresql with marten.'
             type: object
             additionalProperties: false
             required:
@@ -159,6 +159,11 @@ properties:
             - properties:
                 provider:
                   const: sqlite
+                orm:
+                  const: efcore
+            - properties:
+                provider:
+                  const: postgresql
                 orm:
                   const: efcore
           sweepDispatcher:

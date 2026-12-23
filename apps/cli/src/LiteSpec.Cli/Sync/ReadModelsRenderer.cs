@@ -670,14 +670,12 @@ static class ReadModelsRenderer
         && !model.Fields.Any(field =>
             string.Equals(SyncNaming.SanitizeConstName(field.Name), "Version", StringComparison.Ordinal));
 
-    /// <summary>Whether the project selects the closed sqlite and EF Core binding, by the target's <c>efcore</c> dialect or by the configured ORM when the target states none.</summary>
+    /// <summary>Whether the project selects EF Core under the single closed persistence resolution of the project model and sync target.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <returns>True when EF Core persistence is selected; otherwise false.</returns>
     internal static bool UsesEfCore(ProjectModel model, SyncTarget target) =>
-        string.Equals(target.PersistenceDialect, "efcore", StringComparison.OrdinalIgnoreCase)
-        || (string.IsNullOrEmpty(target.PersistenceDialect)
-            && string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase));
+        PersistenceResolution.Resolve(model, target).IsEfCore;
 
     /// <summary>The key of one read-model record: the typed identifier of the aggregate it is keyed by, or the declared fields its tuple key names, in declaration order.</summary>
     /// <param name="record">The read-model record.</param>

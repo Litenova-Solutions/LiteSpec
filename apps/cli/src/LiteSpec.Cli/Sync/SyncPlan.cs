@@ -184,10 +184,8 @@ static partial class SyncPlan
 
         var targets = new List<SyncTarget>();
         var product = DeriveProductNamespace(config);
-        var dialect = string.Equals(config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(config.DotnetPersistenceProvider, "sqlite", StringComparison.OrdinalIgnoreCase)
-                ? "efcore"
-                : "marten";
+        var persistence = PersistenceResolution.Resolve(config);
+        var dialect = persistence.Dialect;
 
         if (config.Stacks.Contains("dotnet", StringComparer.OrdinalIgnoreCase))
         {
@@ -302,7 +300,7 @@ static partial class SyncPlan
     /// <summary>Derives the PascalCase product root namespace from <c>project.name</c>, kernel root, or module folders.</summary>
     /// <param name="config">The loaded consumer configuration.</param>
     /// <returns>The PascalCase product namespace stem.</returns>
-    private static string DeriveProductNamespace(ConsumerConfig config)
+    internal static string DeriveProductNamespace(ConsumerConfig config)
     {
         if (!string.IsNullOrWhiteSpace(config.KernelRoot))
         {
@@ -4053,7 +4051,7 @@ static partial class SyncPlan
             .ToList();
         var servicesByModule = modules.Count == 0
             ? new Dictionary<string, ModuleWiringRenderer.GeneratedServices>(StringComparer.Ordinal)
-            : GeneratedServicesByModule(model, modules, refusals);
+            : GeneratedServicesByModule(model, target, modules, refusals);
 
         var files = new List<SyncedFile>();
 
@@ -4350,13 +4348,15 @@ static partial class SyncPlan
         return false;
     }
 
-    /// <summary>Builds the generated services of each module that renders wiring: its repository, port adapter, read-model reader and domain service registrations, its marked options, its outbox harvest entries and its refusal problem catalog entries.</summary>
+    /// <summary>Builds the generated services of each module that renders wiring: its repository, port adapter, read-model reader and domain service registrations, its marked options, its outbox harvest entries and its refusal problem catalog entries. Every keyed read model registers its generated cross-module reader pair directly from the record, without scanning for a class name.</summary>
     /// <param name="model">The built project model holding the scanned code, the marked options and the refusal sets.</param>
+    /// <param name="target">The validated module-wiring target resolving read-model reader namespaces and persistence.</param>
     /// <param name="modules">The modules that render a wiring file.</param>
     /// <param name="refusals">The declared refusals by module.</param>
     /// <returns>The generated services by module.</returns>
     private static Dictionary<string, ModuleWiringRenderer.GeneratedServices> GeneratedServicesByModule(
         ProjectModel model,
+        SyncTarget target,
         IReadOnlyList<string> modules,
         Dictionary<string, IReadOnlyList<RefusalEntry>> refusals)
     {
@@ -4428,12 +4428,68 @@ static partial class SyncPlan
             }
         }
 
+        var readersUseEfCore = ReadModelsRenderer.UsesEfCore(model, target);
+
+        try
+        {
+            readersUseEfCore = PersistenceResolution.Resolve(model, target).IsEfCore;
+        }
+        catch (InvalidOperationException)
+        {
+            // The closed binding stays authoritative in the readers target; wiring falls back to the target dialect.
+        }
+
+        foreach (var record in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.ReadModel && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out var home, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var readerModule = record.Module ?? home ?? name;
+
+            if (!services.ContainsKey(readerModule))
+            {
+                continue;
+            }
+
+            var readerModuleNamespace = SyncNaming.ResolveModule(target.Namespace, readerModule);
+            var readerPascal = SyncNaming.ModulePascal(name);
+            var readerPlural = Naming.PluralPascal(name);
+
+            try
+            {
+                var readerFields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), readerPascal);
+                var (keyType, _, keyFields) = ReadModelsRenderer.KeyOf(record, readerModule, readerModuleNamespace, readerFields, model, target);
+
+                if (keyFields.Count == 0 && keyType is null)
+                {
+                    continue;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                continue;
+            }
+
+            var (_, _, readerContractsNamespace, _) = ReadModelHomeOf(model, target, readerModule, name);
+            AddService(
+                readerModule,
+                $"I{readerPascal}Reader",
+                $"{(readersUseEfCore ? "EfCore" : "Marten")}{readerPascal}Reader");
+            usings[readerModule].Add(readerContractsNamespace);
+            usings[readerModule].Add(readerModuleNamespace + ".Infrastructure.Readers." + readerPlural);
+        }
+
         foreach (var element in model.Code.Elements.Where(entry => !entry.InTests))
         {
             var isAdapter = element.Kind == CodeKind.Adapter
                 || (element.Class.EndsWith("Adapter", StringComparison.Ordinal) && element.Class.Length > "Adapter".Length);
-            var isReader = element.Class.EndsWith("ReadModelReader", StringComparison.Ordinal)
-                && element.Class.Length > "ReadModelReader".Length;
+            var isReader = (element.Class.EndsWith("ReadModelReader", StringComparison.Ordinal)
+                && element.Class.Length > "ReadModelReader".Length)
+                || IsGeneratedReaderClass(element.Class);
             var isService = element.Kind == CodeKind.DomainService
                 || (element.Class.EndsWith("DomainService", StringComparison.Ordinal) && element.Class.Length > "DomainService".Length);
 
@@ -4468,6 +4524,11 @@ static partial class SyncPlan
             else if (isReader)
             {
                 var readerInterface = baseTypes.FirstOrDefault(name => name == $"I{element.Class}");
+
+                if (readerInterface is null && GeneratedReaderInterfaceOf(element.Class) is { } generatedInterface)
+                {
+                    readerInterface = baseTypes.FirstOrDefault(name => name == generatedInterface);
+                }
                 if (readerInterface is not null)
                 {
                     var faceCandidates = model.Code.Elements
@@ -4542,6 +4603,42 @@ static partial class SyncPlan
         }
 
         return byModule;
+    }
+
+    /// <summary>Whether a class name is a generated cross-module reader implementation (<c>EfCore{Pascal}Reader</c> or <c>Marten{Pascal}Reader</c>), as opposed to a hand-written <c>{Pascal}ReadModelReader</c>.</summary>
+    /// <param name="className">The simple class name.</param>
+    /// <returns>True when the class names a generated reader implementation.</returns>
+    private static bool IsGeneratedReaderClass(string className)
+    {
+        foreach (var prefix in new[] { "EfCore", "Marten" })
+        {
+            if (className.StartsWith(prefix, StringComparison.Ordinal)
+                && className.EndsWith("Reader", StringComparison.Ordinal)
+                && className.Length > prefix.Length + "Reader".Length)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The reader interface a generated reader implementation implements: <c>EfCore{Pascal}Reader</c> and <c>Marten{Pascal}Reader</c> both implement <c>I{Pascal}Reader</c>.</summary>
+    /// <param name="className">The simple generated reader class name.</param>
+    /// <returns>The interface simple name, or null when the class is not a generated reader.</returns>
+    private static string? GeneratedReaderInterfaceOf(string className)
+    {
+        foreach (var prefix in new[] { "EfCore", "Marten" })
+        {
+            if (className.StartsWith(prefix, StringComparison.Ordinal)
+                && className.EndsWith("Reader", StringComparison.Ordinal)
+                && className.Length > prefix.Length + "Reader".Length)
+            {
+                return "I" + className[prefix.Length..];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Returns true when the named type in <paramref name="file"/> can be constructed by <c>Microsoft.Extensions.Options.OptionsFactory&lt;T&gt;</c> (non-static, non-abstract, with a public parameterless constructor).</summary>

@@ -10,7 +10,7 @@ options:
     pros: Existing pre-7.0.0 configs continue parsing during a transition window.
     cons: Keeps dialect branches, silent-skip guards, and hundreds of obsolete records in agent context, defeating closed-world enforcement.
 choice: Closed-world 7.0.0 baseline reset
-consequences: "LiteSpec 7.0.0 ships schemaVersion 2 project files with convention-derived sync targets, sealed *.generated.cs/*.generated.ts/*.generated.svelte outputs outside 4 explicit partial hook slots, closed whitelists across solution projects, module roots, Domain, Application, Ports, frontend lib, and explicit-plane test projects, aligned Error-level Roslyn and ESLint rules, 8 CLI commands, 4 MCP tools, and one universal AGENTS.md under 120 lines. Pre-7.0.0 decision history remains in git history."
+consequences: "LiteSpec 7.0.0 ships schemaVersion 2 project files with convention-derived sync targets, three closed persistence bindings (postgresql+marten, sqlite+efcore, postgresql+efcore) with any other pair failing schema validation and failing loudly at sync time, sealed *.generated.cs/*.generated.ts/*.generated.svelte outputs outside 4 explicit partial hook slots, closed whitelists across solution projects, module roots, Domain, Application, Ports, frontend lib, and explicit-plane test projects, aligned Error-level Roslyn and ESLint rules, 8 CLI commands, 4 MCP tools, and one universal AGENTS.md under 120 lines. Pre-7.0.0 decision history remains in git history."
 reopenedWhen: LiteSpec adopts a second official backend or frontend stack or changes the eight-slot hand-written code taxonomy.
 basedOn:
   - research/agent-delivery-empirical-evidence

@@ -12,6 +12,7 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
+using Microsoft.AspNetCore.Http;
 using System;
 using System.Collections.Generic;
 using __NAMESPACE__.Health.Infrastructure.CheckInSender;
@@ -54,7 +55,7 @@ public static class HealthRefusalWiring
     public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        refusals.Map(HealthRefusalCodes.CheckInUnknown
+        refusals.Map(HealthRefusalCodes.CheckInUnknown,
             RefusalKind.NotFound,
             "The check-in the caller named is unknown.",
             retryable: false,
@@ -66,6 +67,6 @@ public static class HealthRefusalWiring
     public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        catalog.Replace(HealthRefusalCodes.CheckInUnknown404, "The check-in the caller named is unknown.", "health");
+        catalog.Replace(HealthRefusalCodes.CheckInUnknown404, StatusCodes.Status404NotFound, "The check-in the caller named is unknown.", "health");
     }
 }

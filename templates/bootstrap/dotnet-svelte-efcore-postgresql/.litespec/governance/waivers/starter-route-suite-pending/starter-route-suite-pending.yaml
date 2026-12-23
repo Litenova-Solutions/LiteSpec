@@ -1,0 +1,18 @@
+type: waiver
+id: waiver/starter-route-suite-pending
+title: Starter Route Suite Pending
+summary: A freshly initialized starter holds no route suite result yet.
+kind: gap
+waives:
+- ui-route-suite-missing
+appliesTo:
+- screen/__SCOPE__-app.home
+- screen/__SCOPE__-app.check-in-list
+- screen/__SCOPE__-app.check-in-record
+reason: A freshly initialized starter has executed no route suite, so its screens have no route-suite.json.
+exitWhen: The gap closes when the project runs its route suite and records the route-suite.json the checks read.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- screen/__SCOPE__-app.home
+- screen/__SCOPE__-app.check-in-list
+- screen/__SCOPE__-app.check-in-record

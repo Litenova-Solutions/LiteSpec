@@ -19,7 +19,7 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>sum</c> or <c>count</c>), clearing fields the event erases through
 ///     <c>erasedBy</c>, and deleting the row when the event is named in
 ///     <c>removedBy</c>. Marten targets project through the document session; EF
-///     Core targets project through the module <c>DbContext</c>.
+///     Core targets project through the single product <c>DbContext</c>.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReadModelProjectorsRenderer
@@ -108,6 +108,7 @@ static class ReadModelProjectorsRenderer
     /// <param name="ReadModelNamespace">Optional namespace holding the read-model document when it differs from the projector's namespace (for separate Contracts projects).</param>
     /// <param name="KeyNamespace">Optional namespace holding the read-model's keyed aggregate typed identifier.</param>
     /// <param name="TypedFields">Optional typed fields preserving <c>Identifies</c> metadata for resolving typed identifier usings.</param>
+    /// <param name="Persistence">The resolved closed persistence binding, when known. A PostgreSQL EF Core binding renders the idempotent unique-insert race handling.</param>
     public sealed record ReadModelProjector(
         string RecordId,
         string Name,
@@ -126,7 +127,8 @@ static class ReadModelProjectorsRenderer
         IReadOnlyDictionary<string, string>? KeyCreationExpressions = null,
         string? ReadModelNamespace = null,
         string? KeyNamespace = null,
-        IReadOnlyList<DomainEventsRenderer.DomainEventField>? TypedFields = null);
+        IReadOnlyList<DomainEventsRenderer.DomainEventField>? TypedFields = null,
+        PersistenceResolution? Persistence = null);
 
     /// <summary>One resolved source event: its type, its namespace and its typed fields.</summary>
     /// <param name="TypeName">The contract event type name.</param>
@@ -192,8 +194,23 @@ static class ReadModelProjectorsRenderer
             usings.Add(handler.EventNamespace);
         }
 
+        var dbContextType = projector.DbContextType;
+        var dbContextNamespace = projector.DbContextNamespace;
+
+        if (projector.UseEfCore && string.IsNullOrEmpty(dbContextType) && projectModel is not null)
+        {
+            (dbContextType, dbContextNamespace) = PlatformTypeLocator.ResolveProductDbContext(projectModel, @namespace.Split('.')[0]);
+        }
+
+        var handlePostgreSqlUniqueInsertRace = HandlesPostgreSqlUniqueInsertRace(projector, projectModel, target);
+
+        if (handlePostgreSqlUniqueInsertRace)
+        {
+            usings.Add("Npgsql");
+        }
+
         if (projector.UseEfCore
-            && projector.DbContextNamespace is { Length: > 0 } contextNamespace
+            && dbContextNamespace is { Length: > 0 } contextNamespace
             && !string.Equals(contextNamespace, @namespace, StringComparison.Ordinal))
         {
             usings.Add(contextNamespace);
@@ -204,7 +221,7 @@ static class ReadModelProjectorsRenderer
         if (projectModel is not null)
         {
             const string missingSentinel = "__missing__";
-            var enrichedNamespace = ResolveEnrichedProjectionNamespace(projectModel, @namespace, projector.DbContextNamespace, missingSentinel);
+            var enrichedNamespace = ResolveEnrichedProjectionNamespace(projectModel, @namespace, dbContextNamespace, missingSentinel);
 
             if (!string.Equals(enrichedNamespace, missingSentinel, StringComparison.Ordinal))
             {
@@ -221,7 +238,7 @@ static class ReadModelProjectorsRenderer
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        AddHandler(lines, projector, handler, includeEnrichedProjection);
+        AddHandler(lines, projector, handler, includeEnrichedProjection, dbContextType, handlePostgreSqlUniqueInsertRace);
 
         var trimmedUsings = SyncNaming.TrimUsings(usings, string.Join('\n', lines), @namespace);
 
@@ -241,12 +258,36 @@ static class ReadModelProjectorsRenderer
         return string.Join('\n', fileLines) + "\n";
     }
 
+    /// <summary>Whether the projector writes through EF Core on PostgreSQL, so a concurrent unique-insert race on the read-model key must be handled idempotently. The projector's resolved persistence binding wins when stated; otherwise the binding resolves from the project model and sync target.</summary>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="projectModel">Optional project model resolving the persistence binding.</param>
+    /// <param name="target">Optional sync target whose declared dialect must agree with the project ORM.</param>
+    /// <returns>True when PostgreSQL EF Core persistence is selected; otherwise false.</returns>
+    private static bool HandlesPostgreSqlUniqueInsertRace(ReadModelProjector projector, ProjectModel? projectModel, SyncTarget? target)
+    {
+        if (projector.Persistence is not null)
+        {
+            return projector.Persistence is { IsPostgreSql: true, IsEfCore: true };
+        }
+
+        if (projectModel is null)
+        {
+            return false;
+        }
+
+        var persistence = PersistenceResolution.Resolve(projectModel, target);
+
+        return persistence.IsPostgreSql && persistence.IsEfCore;
+    }
+
     /// <summary>Adds one sealed event handler class of the projector.</summary>
     /// <param name="lines">The output lines to append the handler to.</param>
     /// <param name="projector">The projector specification.</param>
     /// <param name="handler">The resolved source event and its handler class name.</param>
     /// <param name="includeEnrichedProjection">Whether to include the <c>IEnrichedProjection</c> marker interface on the generated handler.</param>
-    private static void AddHandler(List<string> lines, ReadModelProjector projector, EventHandlerSpec handler, bool includeEnrichedProjection)
+    /// <param name="dbContextType">The resolved EF Core DbContext type name, or null to fall back to the module DbContext name.</param>
+    /// <param name="handlePostgreSqlUniqueInsertRace">Whether a PostgreSQL unique-insert race on creation is handled idempotently.</param>
+    private static void AddHandler(List<string> lines, ReadModelProjector projector, EventHandlerSpec handler, bool includeEnrichedProjection, string? dbContextType, bool handlePostgreSqlUniqueInsertRace)
     {
         var pascal = SyncNaming.ModulePascal(projector.Name);
         var variable = CamelOf(pascal);
@@ -268,7 +309,7 @@ static class ReadModelProjectorsRenderer
             : $"IEventHandler<{handler.EventType}>";
         lines.Add($"internal sealed class {handler.HandlerName} : {interfaces}");
         lines.Add("{");
-        AddConstructorOf(lines, projector, handler);
+        AddConstructorOf(lines, projector, handler, dbContextType);
 
         lines.Add("");
         lines.Add($"    /// <summary>Handles the {SyncNaming.EscapeXml(handler.EventType)}: projects the {SyncNaming.EscapeXml(kebab)} read model from the event.</summary>");
@@ -321,7 +362,7 @@ static class ReadModelProjectorsRenderer
         }
         else
         {
-            AddCreationOf(lines, projector, handler, pascal, variable);
+            AddCreationOf(lines, projector, handler, pascal, variable, handlePostgreSqlUniqueInsertRace);
         }
 
         AddUpdateOf(lines, projector, handler, pascal, variable, hasLatestUpdate);
@@ -334,18 +375,19 @@ static class ReadModelProjectorsRenderer
     /// <param name="lines">The output lines to append the members to.</param>
     /// <param name="projector">The projector specification.</param>
     /// <param name="handler">The resolved source event and its handler class name.</param>
-    private static void AddConstructorOf(List<string> lines, ReadModelProjector projector, EventHandlerSpec handler)
+    /// <param name="dbContextType">The resolved EF Core DbContext type name, or null to fall back to the module DbContext name.</param>
+    private static void AddConstructorOf(List<string> lines, ReadModelProjector projector, EventHandlerSpec handler, string? dbContextType)
     {
         if (projector.UseEfCore)
         {
-            var dbContextType = projector.DbContextType
+            var contextType = dbContextType
                 ?? SyncNaming.ModulePascal(projector.Module) + "DbContext";
             lines.Add("    /// <summary>The EF Core database context the projector reads and writes through.</summary>");
-            lines.Add($"    private readonly {dbContextType} _dbContext;");
+            lines.Add($"    private readonly {contextType} _dbContext;");
             lines.Add("");
             lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{handler.HandlerName}\"/> class.</summary>");
             lines.Add("    /// <param name=\"dbContext\">The EF Core database context.</param>");
-            lines.Add($"    public {handler.HandlerName}({dbContextType} dbContext)");
+            lines.Add($"    public {handler.HandlerName}({contextType} dbContext)");
             lines.Add("    {");
             lines.Add("        _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));");
             lines.Add("    }");
@@ -381,17 +423,19 @@ static class ReadModelProjectorsRenderer
     /// <param name="handler">The resolved source event.</param>
     /// <param name="pascal">The PascalCase document type name.</param>
     /// <param name="variable">The document variable name.</param>
+    /// <param name="handlePostgreSqlUniqueInsertRace">Whether a PostgreSQL unique-insert race on creation is handled idempotently.</param>
     private static void AddCreationOf(
         List<string> lines,
         ReadModelProjector projector,
         EventHandlerSpec handler,
         string pascal,
-        string variable)
+        string variable,
+        bool handlePostgreSqlUniqueInsertRace)
     {
         lines.Add($"        if ({variable} is null)");
         lines.Add("        {");
         lines.Add($"            {variable} = new {pascal}({string.Join(", ", CreationArgumentsOf(projector, handler))});");
-        AddPersistNewOf(lines, projector, pascal, variable, "            ");
+        AddPersistNewOf(lines, projector, handler, pascal, variable, "            ", handlePostgreSqlUniqueInsertRace);
         lines.Add("            return;");
         lines.Add("        }");
         lines.Add("");
@@ -425,6 +469,24 @@ static class ReadModelProjectorsRenderer
             lines.Add($"        var applyLatest = ShouldApplyLatest(@event, {variable}, sourceVersion);");
         }
 
+        AddApplyUpdateOf(lines, projector, handler, pascal, variable, "        ");
+    }
+
+    /// <summary>Applies the update of one handler once to the loaded document and stores it: <c>ApplyUpdate</c> on the tracked instance for a class-style document, or a replacement attached as modified for an EF Core record replacement.</summary>
+    /// <param name="lines">The output lines to append the update to.</param>
+    /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event.</param>
+    /// <param name="pascal">The PascalCase document type name.</param>
+    /// <param name="variable">The loaded document variable name.</param>
+    /// <param name="indent">The indentation of the update call.</param>
+    private static void AddApplyUpdateOf(
+        List<string> lines,
+        ReadModelProjector projector,
+        EventHandlerSpec handler,
+        string pascal,
+        string variable,
+        string indent)
+    {
         if (projector.UseClassStyle)
         {
             var updateArguments = ConstructionArgumentsOf(projector, handler, variable);
@@ -434,36 +496,71 @@ static class ReadModelProjectorsRenderer
                 updateArguments.RemoveAt(0);
             }
 
-            lines.Add($"        {variable}.ApplyUpdate({string.Join(", ", updateArguments)});");
-            AddPersistUpdatedOf(lines, projector, pascal, variable, "        ");
+            lines.Add($"{indent}{variable}.ApplyUpdate({string.Join(", ", updateArguments)});");
+            AddPersistUpdatedOf(lines, projector, pascal, variable, indent);
             return;
         }
 
         var target = projector.UseEfCore ? "updated" : variable;
         var replacementArguments = ConstructionArgumentsOf(projector, handler, variable);
         lines.Add(projector.UseEfCore
-            ? $"        var updated = new {pascal}({string.Join(", ", replacementArguments)});"
-            : $"        {variable} = new {pascal}({string.Join(", ", replacementArguments)});");
-        AddPersistUpdatedOf(lines, projector, pascal, target, "        ");
+            ? $"{indent}var updated = new {pascal}({string.Join(", ", replacementArguments)});"
+            : $"{indent}{variable} = new {pascal}({string.Join(", ", replacementArguments)});");
+        AddPersistUpdatedOf(lines, projector, pascal, target, indent);
     }
 
-    /// <summary>Stores a newly created document: through the Marten session and saved, or added to the EF Core context and saved.</summary>
+    /// <summary>Stores a newly created document: through the Marten session and saved, or added to the EF Core context and saved. On PostgreSQL EF Core the insert is guarded: a concurrent writer that inserted the same key first surfaces as unique-violation <c>23505</c>, so the conflicting entry is detached, the existing row is reloaded, and the update path is applied once idempotently instead of failing the handler.</summary>
     /// <param name="lines">The output lines to append the store call to.</param>
     /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event creating the document.</param>
     /// <param name="pascal">The PascalCase document type name.</param>
     /// <param name="variable">The document variable name.</param>
     /// <param name="indent">The indentation of the store call.</param>
+    /// <param name="handlePostgreSqlUniqueInsertRace">Whether a PostgreSQL unique-insert race on creation is handled idempotently.</param>
     private static void AddPersistNewOf(
         List<string> lines,
         ReadModelProjector projector,
+        EventHandlerSpec handler,
         string pascal,
         string variable,
-        string indent)
+        string indent,
+        bool handlePostgreSqlUniqueInsertRace)
     {
         if (projector.UseEfCore)
         {
             lines.Add($"{indent}_dbContext.Set<{pascal}>().Add({variable});");
-            lines.Add($"{indent}await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+
+            if (!handlePostgreSqlUniqueInsertRace)
+            {
+                lines.Add($"{indent}await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+                return;
+            }
+
+            lines.Add($"{indent}try");
+            lines.Add($"{indent}{{");
+            lines.Add($"{indent}    await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);");
+            lines.Add($"{indent}}}");
+            lines.Add($"{indent}catch (DbUpdateException ex) when (ex.InnerException is PostgresException {{ SqlState: \"23505\" }})");
+            lines.Add($"{indent}{{");
+            lines.Add($"{indent}    _dbContext.Entry({variable}).State = EntityState.Detached;");
+            lines.Add($"{indent}    {variable} = await _dbContext.Set<{pascal}>().FindAsync(new object[] {{ id }}, cancellationToken).ConfigureAwait(false);");
+
+            if (AssignmentsOf(projector, handler, variable).Count > 0)
+            {
+                lines.Add($"{indent}    if ({variable} is not null)");
+                lines.Add($"{indent}    {{");
+
+                if (HasLatestUpdate(projector, handler))
+                {
+                    lines.Add($"{indent}        var applyLatest = ShouldApplyLatest(@event, {variable}, sourceVersion);");
+                }
+
+                AddApplyUpdateOf(lines, projector, handler, pascal, variable, $"{indent}        ");
+                lines.Add($"{indent}    }}");
+            }
+
+            lines.Add($"{indent}}}");
+            return;
         }
         else
         {
@@ -781,7 +878,19 @@ static class ReadModelProjectorsRenderer
             return;
         }
 
-        var useEfCore = ReadModelsRenderer.UsesEfCore(model, target);
+        PersistenceResolution persistence;
+
+        try
+        {
+            persistence = PersistenceResolution.Resolve(model, target);
+        }
+        catch (InvalidOperationException exception)
+        {
+            errors.Add(exception.Message);
+            return;
+        }
+
+        var useEfCore = persistence.IsEfCore;
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.ReadModel && !candidate.Derived)
@@ -941,7 +1050,7 @@ static class ReadModelProjectorsRenderer
 
             var keyCreationExpressions = KeyCreationExpressionsOf(keyType, keyFields, hasSyntheticId, projections);
             var (dbContextType, dbContextNamespace) = useEfCore
-                ? DbContextOf(target, module, moduleNamespace)
+                ? PlatformTypeLocator.ResolveProductDbContext(model, rootNamespace)
                 : (null, null);
             var (_, readModelNamespace, _, _) = SyncPlan.ReadModelHomeOf(model, target, module, name);
             var projector = new ReadModelProjector(
@@ -962,7 +1071,8 @@ static class ReadModelProjectorsRenderer
                 keyCreationExpressions,
                 readModelNamespace,
                 keyNamespace,
-                fields);
+                fields,
+                Persistence: persistence);
             var folder = Path.Combine(
                 SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
                 "ReadModels",
@@ -1671,14 +1781,6 @@ static class ReadModelProjectorsRenderer
 
         return $"Project{pascal}On{core}EventHandler";
     }
-
-    /// <summary>The canonical EF Core <c>DbContext</c> type name and namespace of one module.</summary>
-    /// <param name="target">The validated sync target.</param>
-    /// <param name="module">The kebab-case module name.</param>
-    /// <param name="moduleNamespace">The resolved module namespace.</param>
-    /// <returns>The DbContext type name and namespace.</returns>
-    private static (string TypeName, string? NamespaceName) DbContextOf(SyncTarget target, string module, string moduleNamespace) =>
-        (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
 
     /// <summary>
     ///     Resolves the namespace declaring <c>IEnrichedProjection</c> without leaking an internal

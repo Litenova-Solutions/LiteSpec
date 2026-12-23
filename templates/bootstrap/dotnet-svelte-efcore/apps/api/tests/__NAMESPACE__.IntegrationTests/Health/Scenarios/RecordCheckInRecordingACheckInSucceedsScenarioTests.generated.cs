@@ -52,7 +52,7 @@ public sealed partial class RecordCheckInRecordingACheckInSucceedsScenarioTests
     [Fact]
     public async Task ProbeHoldsAsync()
     {
-        var outcome = await ExecuteProbeAsync(DeclaredRequest).ConfigureAwait(false);
+        var outcome = await ExecuteProbeAsync(DeclaredRequest);
         using var scope = new AssertionScope();
 
         outcome.Status.Should().Be(ExpectedStatus);

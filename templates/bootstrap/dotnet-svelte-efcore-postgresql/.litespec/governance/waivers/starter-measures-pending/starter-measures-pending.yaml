@@ -1,0 +1,18 @@
+type: waiver
+id: waiver/starter-measures-pending
+title: Starter Measures Pending
+summary: A freshly initialized starter has recorded no passing measure run yet.
+kind: gap
+waives:
+- requirement-measure-missing
+appliesTo:
+- requirement/check-in-trail
+- requirement/ui-reflow
+- requirement/ui-target-size
+reason: A freshly initialized starter has executed no measure run, so its measured requirements have no passing run.
+exitWhen: The gap closes when the project runs its route suite and records the passing measures the checks read.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- requirement/check-in-trail
+- requirement/ui-reflow
+- requirement/ui-target-size

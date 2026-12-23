@@ -344,6 +344,7 @@ public sealed class PersistenceRegistrySyncTests
     public void CollectUnderEfCoreSkipsStoreJsonConfigurationWhenPlatformProjectDoesNotDeclareIt()
     {
         using var temp = ModelFixture.Prepare("small");
+        UsePostgreSqlEfCoreBinding(temp.Path);
         var platformFolder = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Persistence");
         Directory.CreateDirectory(platformFolder);
         File.WriteAllText(
@@ -392,6 +393,7 @@ public sealed class PersistenceRegistrySyncTests
     public void CollectUnderEfCoreEmitsStoreJsonConfigurationWhenNoPlatformProjectExists()
     {
         using var temp = ModelFixture.Prepare("small");
+        UsePostgreSqlEfCoreBinding(temp.Path);
         var aggregate = TestModel.Record(
             "aggregate",
             "aggregate/lending.loan",
@@ -444,6 +446,7 @@ public sealed class PersistenceRegistrySyncTests
     public void CollectSuppressesStoreJsonConfigurationWhenHandWrittenFileExists()
     {
         using var temp = ModelFixture.Prepare("small");
+        UsePostgreSqlEfCoreBinding(temp.Path);
         var persistenceFolder = Path.Combine(
             temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence");
         Directory.CreateDirectory(persistenceFolder);
@@ -787,6 +790,226 @@ public sealed class PersistenceRegistrySyncTests
             file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
         Assert.Contains("using Library.Lending.Infrastructure.Persistence.ReadModelMappings.LoanSummaries;", dbContext.Content);
         Assert.Contains("modelBuilder.ApplyConfiguration(new LoanSummaryConfiguration());", dbContext.Content);
+    }
+
+    /// <summary>Under the PostgreSQL EF Core binding, Collect emits the generated fault refusal classifier beside the product DbContext: an EF Core concurrency fault answers the concurrency conflict refusal and a unique violation answers the refusal its declared unique constraint states.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectUnderPostgreSqlEfCoreEmitsFaultRefusalClassifierBesideDbContext()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        UsePostgreSqlEfCoreBinding(temp.Path);
+        var parsed = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.copy",
+            Path.Combine(temp.Path, "copy.yaml"),
+            """
+            {"title": "Copy",
+             "parts": [{"name": "shelf-label"}],
+             "indexes": [{"name": "shelf-label", "fields": ["shelf-label"], "unique": true, "refusal": "lending.copy-already-registered"}]}
+            """);
+        var aggregate = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = parsed.Type,
+            Id = parsed.Id,
+            Title = parsed.Title,
+            Module = "lending",
+            File = parsed.File,
+            Line = parsed.Line,
+            Raw = parsed.Raw,
+        };
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "persistence-registry",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "efcore");
+        var files = new List<SyncPlan.SyncedFile>();
+
+        PersistenceRegistryRenderer.Collect(model, target, files);
+
+        var classifier = Assert.Single(
+            files,
+            file => file.AbsolutePath.EndsWith("LibraryPostgreSqlEfCoreFaultRefusalClassifier.generated.cs", StringComparison.Ordinal));
+        var dbContext = Assert.Single(
+            files,
+            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+        Assert.Equal(Path.GetDirectoryName(dbContext.AbsolutePath), Path.GetDirectoryName(classifier.AbsolutePath));
+        Assert.Contains("using LiteBus.Messaging.Abstractions;", classifier.Content);
+        Assert.Contains("using Microsoft.EntityFrameworkCore;", classifier.Content);
+        Assert.Contains("using Npgsql;", classifier.Content);
+        Assert.Contains("namespace Library.Platform.Persistence;", classifier.Content);
+        Assert.Contains("[GeneratedCode(\"LiteSpec\", ", classifier.Content);
+        Assert.Contains("public sealed class LibraryPostgreSqlEfCoreFaultRefusalClassifier : IFaultRefusalClassifier", classifier.Content);
+        Assert.Contains("public bool TryClassify(Exception exception, out Refusal refusal)", classifier.Content);
+        Assert.Contains("DbUpdateConcurrencyException", classifier.Content);
+        Assert.Contains("\"concurrency.conflict\"", classifier.Content);
+        Assert.Contains("DbUpdateException", classifier.Content);
+        Assert.Contains("PostgresException", classifier.Content);
+        Assert.Contains("\"23505\"", classifier.Content);
+        Assert.Contains("postgres.ConstraintName", classifier.Content);
+        Assert.Contains("StringComparer.OrdinalIgnoreCase", classifier.Content);
+        Assert.Contains("[\"uq_shelf_label\"] = \"lending.copy-already-registered\"", classifier.Content);
+        Assert.Contains("refusal = default;", classifier.Content);
+        Assert.Contains("return false;", classifier.Content);
+        Assert.DoesNotContain('\r', classifier.Content);
+    }
+
+    /// <summary>Under the sqlite EF Core binding, Collect emits the product DbContext without the PostgreSQL fault refusal classifier.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectUnderSqliteEfCoreDoesNotEmitFaultRefusalClassifier()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        UseEfCoreBinding(temp.Path);
+        var parsed = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.copy",
+            Path.Combine(temp.Path, "copy.yaml"),
+            """
+            {"title": "Copy",
+             "parts": [{"name": "shelf-label"}],
+             "indexes": [{"name": "shelf-label", "fields": ["shelf-label"], "unique": true, "refusal": "lending.copy-already-registered"}]}
+            """);
+        var aggregate = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = parsed.Type,
+            Id = parsed.Id,
+            Title = parsed.Title,
+            Module = "lending",
+            File = parsed.File,
+            Line = parsed.Line,
+            Raw = parsed.Raw,
+        };
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "persistence-registry",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "efcore");
+        var files = new List<SyncPlan.SyncedFile>();
+
+        PersistenceRegistryRenderer.Collect(model, target, files);
+
+        Assert.Single(
+            files,
+            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            files,
+            file => file.AbsolutePath.EndsWith("PostgreSqlEfCoreFaultRefusalClassifier.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>Under the PostgreSQL Marten binding, Collect emits no product DbContext and no PostgreSQL EF Core fault refusal classifier.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectUnderPostgreSqlMartenDoesNotEmitFaultRefusalClassifier()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var parsed = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.copy",
+            Path.Combine(temp.Path, "copy.yaml"),
+            """
+            {"title": "Copy",
+             "parts": [{"name": "shelf-label"}],
+             "indexes": [{"name": "shelf-label", "fields": ["shelf-label"], "unique": true, "refusal": "lending.copy-already-registered"}]}
+            """);
+        var aggregate = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = parsed.Type,
+            Id = parsed.Id,
+            Title = parsed.Title,
+            Module = "lending",
+            File = parsed.File,
+            Line = parsed.Line,
+            Raw = parsed.Raw,
+        };
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "persistence-registry",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "marten");
+        var files = new List<SyncPlan.SyncedFile>();
+
+        PersistenceRegistryRenderer.Collect(model, target, files);
+
+        Assert.DoesNotContain(
+            files,
+            file => file.AbsolutePath.EndsWith("PostgreSqlEfCoreFaultRefusalClassifier.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            files,
+            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written fault refusal classifier file in the Platform persistence folder suppresses only the generated classifier file under the PostgreSQL EF Core binding; the generated product DbContext still stands beside it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectSuppressesFaultRefusalClassifierWhenHandWrittenFileExists()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        UsePostgreSqlEfCoreBinding(temp.Path);
+        var platformPersistenceFolder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Library.Platform", "Persistence");
+        Directory.CreateDirectory(platformPersistenceFolder);
+        File.WriteAllText(
+            Path.Combine(platformPersistenceFolder, "LibraryPostgreSqlEfCoreFaultRefusalClassifier.cs"),
+            "#nullable enable\n\nnamespace Library.Platform.Persistence;\n\npublic sealed class LibraryPostgreSqlEfCoreFaultRefusalClassifier\n{\n}\n");
+        var parsed = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.copy",
+            Path.Combine(temp.Path, "copy.yaml"),
+            """
+            {"title": "Copy",
+             "parts": [{"name": "shelf-label"}],
+             "indexes": [{"name": "shelf-label", "fields": ["shelf-label"], "unique": true, "refusal": "lending.copy-already-registered"}]}
+            """);
+        var aggregate = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = parsed.Type,
+            Id = parsed.Id,
+            Title = parsed.Title,
+            Module = "lending",
+            File = parsed.File,
+            Line = parsed.Line,
+            Raw = parsed.Raw,
+        };
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "persistence-registry",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "efcore");
+        var files = new List<SyncPlan.SyncedFile>();
+
+        PersistenceRegistryRenderer.Collect(model, target, files);
+
+        Assert.DoesNotContain(
+            files,
+            file => file.AbsolutePath.EndsWith("LibraryPostgreSqlEfCoreFaultRefusalClassifier.generated.cs", StringComparison.Ordinal));
+        var dbContext = Assert.Single(
+            files,
+            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+        Assert.Equal(platformPersistenceFolder, Path.GetDirectoryName(dbContext.AbsolutePath));
+    }
+
+    /// <summary>Selects the PostgreSQL EF Core binding in the fixture project file so the resolved persistence pairing carries the efcore dialect over PostgreSQL.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    static void UsePostgreSqlEfCoreBinding(string root)
+    {
+        var projectPath = Path.Combine(root, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectPath,
+            File.ReadAllText(projectPath)
+                .Replace("name: Fixture Library", "name: Library", StringComparison.Ordinal)
+                .Replace(
+                    "    modules: apps/api/src/Modules/Library.Lending",
+                    "    modules: apps/api/src/Modules/Library.Lending\n    persistence:\n      provider: postgresql\n      orm: efcore",
+                    StringComparison.Ordinal));
     }
 
     /// <summary>Selects the sqlite EF Core binding in the fixture project file so convention-derived targets carry the efcore dialect.</summary>

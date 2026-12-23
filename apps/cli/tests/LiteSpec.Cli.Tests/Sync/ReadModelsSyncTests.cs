@@ -279,6 +279,21 @@ public sealed class ReadModelsSyncTests
             StringComparison.Ordinal));
     }
 
+    /// <summary>Declares PostgreSQL with EF Core as the fixture .NET persistence choice.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    static void DeclarePostgreSqlEfCore(string root)
+    {
+        var file = Path.Combine(root, ".litespec", "project.yaml");
+        var text = File.ReadAllText(file);
+        const string modules = "    modules: apps/api/src/Modules/Library.Lending\n";
+
+        Assert.Contains(modules, text);
+        File.WriteAllText(file, text.Replace(
+            modules,
+            modules + "    persistence:\n      provider: postgresql\n      orm: efcore\n",
+            StringComparison.Ordinal));
+    }
+
     /// <summary>Prepares the small fixture and returns its read-model folder.</summary>
     /// <param name="folder">The folder the generated read-model document lands in.</param>
     /// <returns>The prepared fixture.</returns>
@@ -565,6 +580,131 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("EntityState.Modified", text);
     }
 
+    /// <summary>A PostgreSQL EF Core projector guards the creation insert: a unique-violation <c>23505</c> detaches the conflicting entry, reloads the existing row, and applies the update once.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PostgreSqlEfCoreProjectorHandlesUniqueInsertRaceIdempotently()
+    {
+        var projector = EfCoreProjector("postgresql");
+        var text = ReadModelProjectorsRenderer.RenderHandlerDotnet(
+            projector,
+            projector.Events[0],
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Contains("using Npgsql;", text);
+        Assert.Contains("private readonly LibraryDbContext _dbContext;", text);
+        Assert.Contains("using Library.Platform.Persistence;", text);
+        Assert.Contains(
+            "catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: \"23505\" })",
+            text);
+        Assert.Contains("_dbContext.Entry(reimbursedLoan).State = EntityState.Detached;", text);
+        Assert.Contains(
+            "reimbursedLoan = await _dbContext.Set<ReimbursedLoan>().FindAsync(new object[] { id }, cancellationToken).ConfigureAwait(false);",
+            text);
+        Assert.Equal(2, text.Split("ApplyUpdate(", StringSplitOptions.None).Length - 1);
+
+        var detachIndex = text.IndexOf("EntityState.Detached", StringComparison.Ordinal);
+        var reloadIndex = text.IndexOf(
+            "reimbursedLoan = await _dbContext.Set<ReimbursedLoan>().FindAsync",
+            detachIndex,
+            StringComparison.Ordinal);
+
+        Assert.True(detachIndex >= 0 && reloadIndex > detachIndex);
+    }
+
+    /// <summary>A SQLite EF Core projector keeps the clean creation insert and never references Npgsql.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SqliteEfCoreProjectorKeepsCleanInsertPathWithoutNpgsql()
+    {
+        var projector = EfCoreProjector("sqlite");
+        var text = ReadModelProjectorsRenderer.RenderHandlerDotnet(
+            projector,
+            projector.Events[0],
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Contains("private readonly LibraryDbContext _dbContext;", text);
+        Assert.Contains(
+            "_dbContext.Set<ReimbursedLoan>().Add(reimbursedLoan);\n            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);",
+            text);
+        Assert.DoesNotContain("Npgsql", text);
+        Assert.DoesNotContain("PostgresException", text);
+        Assert.DoesNotContain("23505", text);
+        Assert.DoesNotContain("EntityState.Detached", text);
+        Assert.DoesNotContain("catch (DbUpdateException", text);
+    }
+
+    /// <summary>Builds the EF Core class-style projector of the reimbursed-loan read model under one persistence provider, injecting the single product DbContext.</summary>
+    /// <param name="provider">The persistence provider, <c>postgresql</c> or <c>sqlite</c>.</param>
+    /// <returns>The projector specification.</returns>
+    static ReadModelProjectorsRenderer.ReadModelProjector EfCoreProjector(string provider) => new(
+        "read-model/lending.reimbursed-loan",
+        "reimbursed-loan",
+        "lending",
+        "Loans reimbursed to their readers.",
+        Parameters:
+        [
+            new ReadModelProjectorsRenderer.ProjectorParameter("LoanId", "Id"),
+            new ReadModelProjectorsRenderer.ProjectorParameter("Money", "Amount"),
+            new ReadModelProjectorsRenderer.ProjectorParameter("int", "Version"),
+        ],
+        HasSyntheticId: true,
+        HasSyntheticVersion: true,
+        Fields:
+        [
+            new ReadModelProjectorsRenderer.FieldProjection(
+                "amount", "Amount", "Money",
+                "domain-event/lending.loan-reimbursed", "amount", "latest", null),
+        ],
+        RemovedByEventIds: [],
+        Events:
+        [
+            new ReadModelProjectorsRenderer.EventHandlerSpec(
+                "domain-event/lending.loan-reimbursed",
+                "LoanReimbursedDomainEvent",
+                "Library.Lending.Domain.Loans.Events",
+                "ProjectReimbursedLoanOnLoanReimbursedEventHandler",
+                "@event.LoanId"),
+        ],
+        UseEfCore: true,
+        UseClassStyle: true,
+        DbContextType: "LibraryDbContext",
+        DbContextNamespace: "Library.Platform.Persistence",
+        Persistence: new PersistenceResolution(Provider: provider, Orm: "efcore"));
+
+    /// <summary>The sync plan under PostgreSQL EF Core injects the single product DbContext into the projector and renders the unique-insert race handling.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanUnderPostgreSqlEfCoreInjectsTheSingleProductDbContextAndHandlesTheUniqueRace()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclarePostgreSqlEfCore(temp.Path);
+        var domainEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.reimbursed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-reimbursed.yaml"),
+            """{"title": "Loan reimbursed", "summary": "A loan was reimbursed.", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true}]}""");
+        var record = TestModel.Record(
+            "read-model",
+            "read-model/lending.reimbursed-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.reimbursed#loanId", "classification": "public"}, {"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "domain-event/loan.reimbursed#amount", "classification": "public"}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("private readonly LibraryDbContext _dbContext;", file.Content);
+        Assert.Contains("using Library.Platform.Persistence;", file.Content);
+        Assert.Contains("using Npgsql;", file.Content);
+        Assert.Contains(
+            "catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: \"23505\" })",
+            file.Content);
+        Assert.Contains("EntityState.Detached", file.Content);
+        Assert.DoesNotContain("LendingDbContext", file.Content);
+    }
+
     /// <summary>The sync plan collects one projector file per handler under Projections, resolving the key from the source domain event and summing Money amounts.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -745,8 +885,10 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("using Microsoft.EntityFrameworkCore;", impl);
         Assert.Contains("internal sealed class EfCoreReimbursedLoanReader : IReimbursedLoanReader", impl);
         Assert.Contains("private readonly LendingDbContext _dbContext;", impl);
-        Assert.Contains("return await _dbContext.Set<ReimbursedLoan>().FindAsync(new object[] { id }, cancellationToken).ConfigureAwait(false);", impl);
+        Assert.Contains("return await _dbContext.Set<ReimbursedLoan>()", impl);
         Assert.Contains(".AsNoTracking()", impl);
+        Assert.Contains(".FirstOrDefaultAsync(document => document.Id == id, cancellationToken)", impl);
+        Assert.DoesNotContain(".FindAsync(", impl);
         Assert.Contains(".Where(document => document.ShelfLabel == shelfLabel)", impl);
         Assert.DoesNotContain("_session", impl);
     }
@@ -1685,7 +1827,7 @@ public sealed class ReadModelsSyncTests
         var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
         var projector = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ProjectReimbursedLoanOnLoanReimbursedEventHandler.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("using Library.Lending.Infrastructure.Persistence;", projector.Content);
+        Assert.Contains("using Library.Platform.Persistence;", projector.Content);
         Assert.DoesNotContain("using Library.Billing.Infrastructure.Persistence;", projector.Content);
     }
 

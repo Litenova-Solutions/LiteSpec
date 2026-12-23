@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
@@ -8,35 +9,52 @@ namespace LiteSpec.Cli.Sync;
 /// <summary>
 ///     Renders the typed cross-module reader of every read model the records
 ///     declare: an <c>I{Pascal}Reader</c> interface under
-///     <c>{Module}.Contracts.{Plural}</c> with a <c>FindByIdAsync</c> over the
-///     read-model key and one <c>FindBy{Field}Async</c> per single-field index,
+///     <c>{Module}.Contracts.{Plural}</c> with a <c>FindByIdAsync</c> and a
+///     batched <c>FindByIdsAsync</c> over the read-model key, plus one
+///     <c>FindBy{Fields}Async</c> lookup per declared index (single-field and
+///     multi-field composite indexes alike, in declared index field order),
 ///     and its implementation under <c>{Module}.Infrastructure.Readers.{Plural}</c>
-///     querying the module's own Marten session or EF Core context. The reader is
-///     the generated replacement for raw <c>mt_doc_*</c> SQL and JSONB lookups
-///     across module boundaries: consumers name the typed reader, never another
-///     module's storage tables. The interface is internal because the read-model
-///     document it returns is internal to its module.
+///     querying the Marten session or the single product <c>{Product}DbContext</c>
+///     with tracking disabled. The reader is the generated replacement for raw
+///     <c>mt_doc_*</c> SQL and JSONB lookups across module boundaries: consumers
+///     name the typed reader, never another module's storage tables. The
+///     interface is internal because the read-model document it returns is
+///     internal to its module.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class CrossModuleReadersRenderer
 {
-    /// <summary>The closed persistence dialects for cross-module-reader targets.</summary>
-    private static readonly HashSet<string> SupportedDialects = new(StringComparer.Ordinal)
-    {
-        "efcore",
-        "marten",
-    };
-
-    /// <summary>One single-field index lookup the reader offers.</summary>
-    /// <param name="MethodName">The lookup method name, such as FindByShelfLabelAsync.</param>
+    /// <summary>One parameter of an index lookup: an indexed field, its C# type and its camelCase parameter name, in declared index field order.</summary>
     /// <param name="FieldType">The C# type of the indexed field.</param>
     /// <param name="ParameterName">The camelCase parameter name.</param>
     /// <param name="PropertyName">The document property the lookup filters on.</param>
+    public sealed record ReaderIndexParameter(
+        string FieldType,
+        string ParameterName,
+        string PropertyName);
+
+    /// <summary>One index lookup the reader offers, over one or more indexed fields in declared index field order.</summary>
+    /// <param name="MethodName">The lookup method name, such as FindByShelfLabelAsync or FindByShelfLabelAndBranchIdAsync.</param>
+    /// <param name="FieldType">The C# type of the first indexed field.</param>
+    /// <param name="ParameterName">The camelCase parameter name of the first indexed field.</param>
+    /// <param name="PropertyName">The document property of the first indexed field.</param>
+    /// <param name="Parameters">Every indexed-field parameter in declared order, or null for a single-field lookup built from the three fields above.</param>
     public sealed record ReaderIndexMethod(
         string MethodName,
         string FieldType,
         string ParameterName,
-        string PropertyName);
+        string PropertyName,
+        IReadOnlyList<ReaderIndexParameter>? Parameters = null)
+    {
+        /// <summary>Gets every indexed-field parameter of the lookup in declared index field order.</summary>
+        public IReadOnlyList<ReaderIndexParameter> AllParameters =>
+            Parameters ?? [new ReaderIndexParameter(FieldType, ParameterName, PropertyName)];
+    }
+
+    /// <summary>The optional list paging a read-model record declares for its reader: the default limit and the maximum limit clamped onto list lookups.</summary>
+    /// <param name="DefaultLimit">The limit applied when the caller states none.</param>
+    /// <param name="MaxLimit">The largest limit a caller may state.</param>
+    public sealed record ReaderPaging(int DefaultLimit, int MaxLimit);
 
     /// <summary>The resolved cross-module reader specification for one read-model record.</summary>
     /// <param name="RecordId">The read-model identifier the reader implements.</param>
@@ -46,12 +64,13 @@ static class CrossModuleReadersRenderer
     /// <param name="KeyType">The identity parameter type: the keyed aggregate's typed identifier, or the composite key struct of a tuple-keyed model.</param>
     /// <param name="KeyNamespace">The namespace the key type lives in, or null when it needs no using directive.</param>
     /// <param name="Fields">The typed fields the read-model record declares, in record order.</param>
-    /// <param name="IndexMethods">The single-field index lookups, in index declaration order.</param>
+    /// <param name="IndexMethods">The index lookups (single-field and multi-field), in index declaration order.</param>
     /// <param name="UseEfCore">Whether the implementation queries EF Core instead of the Marten session.</param>
     /// <param name="DbContextType">The EF Core DbContext type name when <paramref name="UseEfCore" /> is true.</param>
     /// <param name="DbContextNamespace">The namespace holding <paramref name="DbContextType" />, or null when none is needed.</param>
     /// <param name="ReadModelNamespace">The namespace of the read-model document type.</param>
     /// <param name="ContractsNamespace">Optional explicit Contracts namespace holding the reader interface, overriding namespace-segment inference.</param>
+    /// <param name="Paging">Optional declared list paging clamped onto the index list lookups, or null when the record declares none.</param>
     public sealed record CrossModuleReader(
         string RecordId,
         string Name,
@@ -65,12 +84,13 @@ static class CrossModuleReadersRenderer
         string? DbContextType,
         string? DbContextNamespace,
         string ReadModelNamespace,
-        string? ContractsNamespace = null);
+        string? ContractsNamespace = null,
+        ReaderPaging? Paging = null);
 
     /// <summary>
     ///     Renders the reader interface as C#: an internal interface in the module
-    ///     Contracts namespace, with <c>FindByIdAsync</c> over the read-model key and
-    ///     one <c>FindBy{Field}Async</c> per single-field index.
+    ///     Contracts namespace, with <c>FindByIdAsync</c> and <c>FindByIdsAsync</c>
+    ///     over the read-model key and one <c>FindBy{Fields}Async</c> per declared index.
     /// </summary>
     /// <param name="reader">The resolved reader specification.</param>
     /// <param name="namespace">The Contracts namespace of the synced interface.</param>
@@ -120,15 +140,31 @@ static class CrossModuleReadersRenderer
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add($"    /// <returns>The {SyncNaming.EscapeXml(kebab)} read model, or null when missing.</returns>");
         lines.Add($"    Task<{pascal}?> FindByIdAsync({reader.KeyType} id, CancellationToken cancellationToken = default);");
+        lines.Add("");
+        lines.Add($"    /// <summary>Finds every {SyncNaming.EscapeXml(kebab)} read model whose key is among the stated keys, keyed by identity; an empty key list loads nothing.</summary>");
+        lines.Add("    /// <param name=\"ids\">The read-model keys to load.</param>");
+        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+        lines.Add($"    /// <returns>The matching {SyncNaming.EscapeXml(kebab)} read models keyed by identity, with no stated order.</returns>");
+        lines.Add($"    Task<IReadOnlyDictionary<{reader.KeyType}, {pascal}>> FindByIdsAsync(IReadOnlyList<{reader.KeyType}> ids, CancellationToken cancellationToken = default);");
 
         foreach (var method in reader.IndexMethods)
         {
             lines.Add("");
-            lines.Add($"    /// <summary>Finds every {SyncNaming.EscapeXml(kebab)} read model whose {SyncNaming.EscapeXml(Naming.Kebab(method.PropertyName))} equals the stated value.</summary>");
-            lines.Add($"    /// <param name=\"{method.ParameterName}\">The {SyncNaming.EscapeXml(Naming.Kebab(method.PropertyName))} value to match.</param>");
+            lines.Add($"    /// <summary>Finds every {SyncNaming.EscapeXml(kebab)} read model whose {SyncNaming.EscapeXml(IndexPhraseOf(method))} equals the stated value{(method.AllParameters.Count > 1 ? "s" : "")}.</summary>");
+
+            foreach (var parameter in method.AllParameters)
+            {
+                lines.Add($"    /// <param name=\"{parameter.ParameterName}\">The {SyncNaming.EscapeXml(Naming.Kebab(parameter.PropertyName))} value to match.</param>");
+            }
+
+            if (reader.Paging is not null)
+            {
+                lines.Add("    /// <param name=\"limit\">The maximum number of read models to return, clamped to the declared paging bounds; the declared default applies when null.</param>");
+            }
+
             lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
             lines.Add($"    /// <returns>The matching {SyncNaming.EscapeXml(kebab)} read models in store order.</returns>");
-            lines.Add($"    Task<IReadOnlyList<{pascal}>> {method.MethodName}({method.FieldType} {method.ParameterName}, CancellationToken cancellationToken = default);");
+            lines.Add($"    Task<IReadOnlyList<{pascal}>> {method.MethodName}({IndexSignatureOf(reader, method)}CancellationToken cancellationToken = default);");
         }
 
         lines.Add("}");
@@ -183,6 +219,11 @@ static class CrossModuleReadersRenderer
             ? SyncPlan.FieldUsingsOf(reader.Fields, @namespace, model, target)
             : SyncPlan.FieldUsingsOf(reader.Fields, @namespace));
 
+        if (reader.Paging is not null)
+        {
+            usings.Add("System");
+        }
+
         if (reader.KeyNamespace is { Length: > 0 }
             && !string.Equals(reader.KeyNamespace, @namespace, StringComparison.Ordinal))
         {
@@ -224,7 +265,10 @@ static class CrossModuleReadersRenderer
 
         if (reader.UseEfCore)
         {
-            lines.Add($"        return await _dbContext.Set<{pascal}>().FindAsync(new object[] {{ id }}, cancellationToken).ConfigureAwait(false);");
+            lines.Add($"        return await _dbContext.Set<{pascal}>()");
+            lines.Add("            .AsNoTracking()");
+            lines.Add("            .FirstOrDefaultAsync(document => document.Id == id, cancellationToken)");
+            lines.Add("            .ConfigureAwait(false);");
         }
         else
         {
@@ -232,29 +276,89 @@ static class CrossModuleReadersRenderer
         }
 
         lines.Add("    }");
+        lines.Add("");
+        lines.Add($"    /// <summary>Finds every {SyncNaming.EscapeXml(kebab)} read model whose key is among the stated keys, keyed by identity; an empty key list loads nothing.</summary>");
+        lines.Add("    /// <param name=\"ids\">The read-model keys to load.</param>");
+        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+        lines.Add($"    /// <returns>The matching {SyncNaming.EscapeXml(kebab)} read models keyed by identity, with no stated order.</returns>");
+        lines.Add($"    public async Task<IReadOnlyDictionary<{reader.KeyType}, {pascal}>> FindByIdsAsync(IReadOnlyList<{reader.KeyType}> ids, CancellationToken cancellationToken = default)");
+        lines.Add("    {");
+        lines.Add($"        if (ids.Count == 0) return new Dictionary<{reader.KeyType}, {pascal}>();");
+        lines.Add("");
+
+        if (reader.UseEfCore)
+        {
+            lines.Add($"        var rows = await _dbContext.Set<{pascal}>()");
+            lines.Add("            .AsNoTracking()");
+            lines.Add("            .Where(document => ids.Contains(document.Id))");
+            lines.Add("            .ToListAsync(cancellationToken)");
+            lines.Add("            .ConfigureAwait(false);");
+        }
+        else if (MartenLoadManyIdsOf(reader) is { } loadManyIds)
+        {
+            lines.Add($"        var rows = await _session.LoadManyAsync<{pascal}>(cancellationToken, {loadManyIds}).ConfigureAwait(false);");
+        }
+        else
+        {
+            lines.Add($"        var rows = await _session.Query<{pascal}>()");
+            lines.Add("            .Where(document => ids.Contains(document.Id))");
+            lines.Add("            .ToListAsync(cancellationToken)");
+            lines.Add("            .ConfigureAwait(false);");
+        }
+
+        lines.Add("        return rows.ToDictionary(document => document.Id);");
+        lines.Add("    }");
 
         foreach (var method in reader.IndexMethods)
         {
             lines.Add("");
-            lines.Add($"    /// <summary>Finds every {SyncNaming.EscapeXml(kebab)} read model whose {SyncNaming.EscapeXml(Naming.Kebab(method.PropertyName))} equals the stated value.</summary>");
-            lines.Add($"    /// <param name=\"{method.ParameterName}\">The {SyncNaming.EscapeXml(Naming.Kebab(method.PropertyName))} value to match.</param>");
+            lines.Add($"    /// <summary>Finds every {SyncNaming.EscapeXml(kebab)} read model whose {SyncNaming.EscapeXml(IndexPhraseOf(method))} equals the stated value{(method.AllParameters.Count > 1 ? "s" : "")}.</summary>");
+
+            foreach (var parameter in method.AllParameters)
+            {
+                lines.Add($"    /// <param name=\"{parameter.ParameterName}\">The {SyncNaming.EscapeXml(Naming.Kebab(parameter.PropertyName))} value to match.</param>");
+            }
+
+            if (reader.Paging is not null)
+            {
+                lines.Add("    /// <param name=\"limit\">The maximum number of read models to return, clamped to the declared paging bounds; the declared default applies when null.</param>");
+            }
+
             lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
             lines.Add($"    /// <returns>The matching {SyncNaming.EscapeXml(kebab)} read models in store order.</returns>");
-            lines.Add($"    public async Task<IReadOnlyList<{pascal}>> {method.MethodName}({method.FieldType} {method.ParameterName}, CancellationToken cancellationToken = default)");
+            lines.Add($"    public async Task<IReadOnlyList<{pascal}>> {method.MethodName}({IndexSignatureOf(reader, method)}CancellationToken cancellationToken = default)");
             lines.Add("    {");
+
+            if (reader.Paging is { } paging)
+            {
+                lines.Add($"        var take = Math.Clamp(limit ?? {paging.DefaultLimit}, 1, {paging.MaxLimit});");
+                lines.Add("");
+            }
 
             if (reader.UseEfCore)
             {
                 lines.Add($"        return await _dbContext.Set<{pascal}>()");
                 lines.Add("            .AsNoTracking()");
-                lines.Add($"            .Where(document => document.{method.PropertyName} == {method.ParameterName})");
+                lines.Add($"            .Where(document => {IndexPredicateOf(method)})");
+
+                if (reader.Paging is not null)
+                {
+                    lines.Add("            .Take(take)");
+                }
+
                 lines.Add("            .ToListAsync(cancellationToken)");
                 lines.Add("            .ConfigureAwait(false);");
             }
             else
             {
                 lines.Add($"        return await _session.Query<{pascal}>()");
-                lines.Add($"            .Where(document => document.{method.PropertyName} == {method.ParameterName})");
+                lines.Add($"            .Where(document => {IndexPredicateOf(method)})");
+
+                if (reader.Paging is not null)
+                {
+                    lines.Add("            .Take(take)");
+                }
+
                 lines.Add("            .ToListAsync(cancellationToken)");
                 lines.Add("            .ConfigureAwait(false);");
             }
@@ -311,7 +415,7 @@ static class CrossModuleReadersRenderer
         if (reader.UseEfCore)
         {
             var dbContextType = reader.DbContextType
-                ?? SyncNaming.ModulePascal(reader.Module) + "DbContext";
+                ?? reader.ReadModelNamespace.Split('.')[0] + "DbContext";
             lines.Add("    /// <summary>The EF Core database context the reader queries with tracking disabled.</summary>");
             lines.Add($"    private readonly {dbContextType} _dbContext;");
             lines.Add("");
@@ -349,13 +453,19 @@ static class CrossModuleReadersRenderer
     /// <param name="errors">The error list to append sync-time contract errors to.</param>
     internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files, List<string> errors)
     {
-        if (target.PersistenceDialect is { Length: > 0 } dialect && !SupportedDialects.Contains(dialect))
+        PersistenceResolution persistence;
+
+        try
         {
-            errors.Add($"Sync target 'cross-module-readers' does not support persistence dialect '{dialect}'; use efcore or marten.");
+            persistence = PersistenceResolution.Resolve(model, target);
+        }
+        catch (InvalidOperationException exception)
+        {
+            errors.Add(exception.Message);
             return;
         }
 
-        var useEfCore = ReadModelsRenderer.UsesEfCore(model, target);
+        var useEfCore = persistence.IsEfCore;
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.ReadModel && !candidate.Derived)
@@ -401,10 +511,15 @@ static class CrossModuleReadersRenderer
                 continue;
             }
 
+            if (!TryBuildReaderPaging(record, errors, out var paging))
+            {
+                continue;
+            }
+
             var (_, readModelNamespace, contractsNamespace, _) = SyncPlan.ReadModelHomeOf(model, target, module, name);
             var infrastructureNamespace = moduleNamespace + ".Infrastructure.Readers." + plural;
             var (dbContextType, dbContextNamespace) = useEfCore
-                ? DbContextOf(target, module, moduleNamespace)
+                ? PlatformTypeLocator.ResolveProductDbContext(model, moduleNamespace.Split('.')[0])
                 : (null, null);
             var reader = new CrossModuleReader(
                 record.Id,
@@ -419,7 +534,8 @@ static class CrossModuleReadersRenderer
                 dbContextType,
                 dbContextNamespace,
                 readModelNamespace,
-                contractsNamespace);
+                contractsNamespace,
+                paging);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var className = (useEfCore ? "EfCore" : "Marten") + pascal + "Reader";
 
@@ -432,12 +548,12 @@ static class CrossModuleReadersRenderer
         }
     }
 
-    /// <summary>Builds the single-field index lookups of one read model, in index declaration order; multi-field indexes offer no single-value lookup, and a single-field index naming no declared field records a sync error.</summary>
+    /// <summary>Builds the index lookups of one read model, in index declaration order: a single-field index offers a one-parameter lookup and a multi-field index offers one parameter per declared index field, in declared order. An index naming an undeclared field records a sync error and offers no lookup.</summary>
     /// <param name="record">The read-model record.</param>
     /// <param name="fields">The typed fields the record declares.</param>
     /// <param name="errors">The error list receiving undeclared index field errors.</param>
     /// <param name="methods">The index lookup methods with unique names.</param>
-    /// <returns>True when every single-field index resolves to a declared field; otherwise false.</returns>
+    /// <returns>True when every index resolves to declared fields; otherwise false.</returns>
     private static bool TryBuildIndexMethods(
         Record record,
         IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
@@ -448,39 +564,129 @@ static class CrossModuleReadersRenderer
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var valid = true;
 
-        foreach (var index in SyncPlan.IndexesOf(record).Where(entry => entry.Fields.Count == 1))
+        foreach (var index in SyncPlan.IndexesOf(record))
         {
-            var fieldName = index.Fields[0];
-            var field = fields.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, fieldName, StringComparison.Ordinal)
-                || string.Equals(
-                    SyncNaming.SanitizeConstName(candidate.Name),
-                    SyncNaming.SanitizeConstName(fieldName),
-                    StringComparison.Ordinal));
+            var parameters = new List<ReaderIndexParameter>();
+            var resolved = true;
 
-            if (field is null)
+            foreach (var fieldName in index.Fields)
             {
-                var label = index.Name.Length > 0 ? $"index '{index.Name}'" : "an index";
-                errors.Add($"Read model '{record.Id}' {label} names field '{fieldName}', which the read model does not declare.");
-                valid = false;
+                var field = fields.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, fieldName, StringComparison.Ordinal)
+                    || string.Equals(
+                        SyncNaming.SanitizeConstName(candidate.Name),
+                        SyncNaming.SanitizeConstName(fieldName),
+                        StringComparison.Ordinal));
+
+                if (field is null)
+                {
+                    var label = index.Name.Length > 0 ? $"index '{index.Name}'" : "an index";
+                    errors.Add($"Read model '{record.Id}' {label} names field '{fieldName}', which the read model does not declare.");
+                    valid = false;
+                    resolved = false;
+                    continue;
+                }
+
+                var property = SyncNaming.SanitizeConstName(field.Name);
+                parameters.Add(new ReaderIndexParameter(field.CSharpType, CamelOf(property), property));
+            }
+
+            if (!resolved || parameters.Count == 0)
+            {
                 continue;
             }
 
-            var property = SyncNaming.SanitizeConstName(field.Name);
-            var methodName = SyncNaming.UniqueName("FindBy" + property + "Async", taken);
-            methods.Add(new ReaderIndexMethod(methodName, field.CSharpType, CamelOf(property), property));
+            var methodName = SyncNaming.UniqueName(
+                "FindBy" + string.Join("And", parameters.Select(parameter => parameter.PropertyName)) + "Async",
+                taken);
+            var first = parameters[0];
+            methods.Add(new ReaderIndexMethod(methodName, first.FieldType, first.ParameterName, first.PropertyName, parameters));
         }
 
         return valid;
     }
 
-    /// <summary>The canonical EF Core <c>DbContext</c> type name and namespace of one module.</summary>
-    /// <param name="target">The validated sync target.</param>
-    /// <param name="module">The kebab-case module name.</param>
-    /// <param name="moduleNamespace">The resolved module namespace.</param>
-    /// <returns>The DbContext type name and namespace.</returns>
-    private static (string TypeName, string? NamespaceName) DbContextOf(SyncTarget target, string module, string moduleNamespace) =>
-        (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
+    /// <summary>Reads the optional <c>readerPaging</c> block of one read-model record: positive <c>defaultLimit</c> and <c>maxLimit</c> integers with the maximum at least the default. A present but malformed block records a sync error.</summary>
+    /// <param name="record">The read-model record.</param>
+    /// <param name="errors">The error list receiving the malformed paging error.</param>
+    /// <param name="paging">The declared paging, or null when the record declares none.</param>
+    /// <returns>True when the block is absent or well-formed; otherwise false.</returns>
+    private static bool TryBuildReaderPaging(Record record, List<string> errors, out ReaderPaging? paging)
+    {
+        paging = null;
+
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty("readerPaging", out var block))
+        {
+            return true;
+        }
+
+        var valid = block.ValueKind == JsonValueKind.Object
+            && block.TryGetProperty("defaultLimit", out var defaultLimitElement)
+            && defaultLimitElement.ValueKind == JsonValueKind.Number
+            && defaultLimitElement.TryGetInt32(out var defaultLimit)
+            && defaultLimit > 0
+            && block.TryGetProperty("maxLimit", out var maxLimitElement)
+            && maxLimitElement.ValueKind == JsonValueKind.Number
+            && maxLimitElement.TryGetInt32(out var maxLimit)
+            && maxLimit >= defaultLimit;
+
+        if (!valid)
+        {
+            errors.Add($"Read model '{record.Id}' declares readerPaging without positive defaultLimit and maxLimit integers with maxLimit at least defaultLimit.");
+            return false;
+        }
+
+        paging = new ReaderPaging(
+            block.GetProperty("defaultLimit").GetInt32(),
+            block.GetProperty("maxLimit").GetInt32());
+        return true;
+    }
+
+    /// <summary>The kebab-case phrase naming the indexed fields of one lookup, joined with "and" for a multi-field index.</summary>
+    /// <param name="method">The index lookup.</param>
+    /// <returns>The phrase, such as "shelf-label" or "shelf-label and branch-id".</returns>
+    private static string IndexPhraseOf(ReaderIndexMethod method) =>
+        string.Join(" and ", method.AllParameters.Select(parameter => Naming.Kebab(parameter.PropertyName)));
+
+    /// <summary>The leading index-lookup parameters (without the cancellation token): one per indexed field in declared order, plus the optional limit when the read model declares paging.</summary>
+    /// <param name="reader">The resolved reader specification.</param>
+    /// <param name="method">The index lookup.</param>
+    /// <returns>The parameter text with a trailing comma and space, or the empty string for a parameterless lookup.</returns>
+    private static string IndexSignatureOf(CrossModuleReader reader, ReaderIndexMethod method)
+    {
+        var parts = method.AllParameters
+            .Select(parameter => $"{parameter.FieldType} {parameter.ParameterName}")
+            .ToList();
+
+        if (reader.Paging is not null)
+        {
+            parts.Add("int? limit = null");
+        }
+
+        return parts.Count == 0 ? "" : string.Join(", ", parts) + ", ";
+    }
+
+    /// <summary>The filter predicate of one index lookup: an equality test per indexed field in declared order, joined with <c>&amp;&amp;</c>.</summary>
+    /// <param name="method">The index lookup.</param>
+    /// <returns>The predicate text.</returns>
+    private static string IndexPredicateOf(ReaderIndexMethod method) =>
+        string.Join(" && ", method.AllParameters.Select(parameter => $"document.{parameter.PropertyName} == {parameter.ParameterName}"));
+
+    /// <summary>The ids expression of a Marten batched load, or null when the key shape cannot batch-load by value (a composite key) and the caller must query instead. Primitive keys pass through; a typed identifier passes its <c>Value</c>.</summary>
+    /// <param name="reader">The resolved reader specification.</param>
+    /// <returns>The ids expression, or null for a query fallback.</returns>
+    private static string? MartenLoadManyIdsOf(CrossModuleReader reader)
+    {
+        if (reader.KeyType is "Guid" or "string" or "int" or "long")
+        {
+            return "ids.ToArray()";
+        }
+
+        return reader.KeyType.EndsWith("Id", StringComparison.Ordinal)
+            ? "ids.Select(id => id.Value).ToArray()"
+            : null;
+    }
 
     /// <summary>The camelCase parameter name of one PascalCase property name.</summary>
     /// <param name="name">The PascalCase property name.</param>

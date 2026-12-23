@@ -8,12 +8,12 @@ namespace LiteSpec.Cli.Sync;
 /// <summary>
 ///     Renders the EF Core entity configuration of every aggregate and read model the
 ///     records declare: one internal sealed non-partial configuration per stored type
-///     under the closed sqlite and EF Core binding. Each aggregate maps through the
-///     platform hybrid aggregate mapping: a shadow payload beside indexed scalar
-///     columns, unmapped properties ignored, no CLR Version property mapping (because
-///     the hybrid mapping owns the shadow version concurrency token), and no inline
-///     identifier converters, because the platform typed identifier convention and
-///     its SQLite UTC ticks mapping own those conversions. Each read model instead
+///     under the closed EF Core bindings (sqlite and postgresql). Each aggregate maps
+///     through the platform hybrid aggregate mapping: a shadow payload beside indexed
+///     scalar columns, unmapped properties ignored, an explicit shadow Version
+///     concurrency token on SQLite or the explicit PostgreSQL xmin token, and no
+///     inline identifier converters, because the platform typed identifier
+///     convention owns those conversions. Each read model instead
 ///     carries a table mapping with its typed identifier or composite key converter,
 ///     the Money converter of every Money property, its declared indexes, the tenant
 ///     filter metadata of a tenant-scoped index, and one conflict refusal constant
@@ -63,6 +63,8 @@ static class EfCoreConfigurationsRenderer
     /// <param name="KeyType">The composite key struct type of a tuple-keyed read model, such as LoanSummaryKey, or null when the entity carries no tuple key.</param>
     /// <param name="KeyFields">The key struct components of a tuple-keyed read model, in declaration order, or null when the entity carries no tuple key.</param>
     /// <param name="HybridColumns">Optional typed column metadata for indexed aggregate parts and data fields.</param>
+    /// <param name="SchemaName">The snake_case module schema a PostgreSQL mapping qualifies the table with, or null to derive it from the configuration namespace.</param>
+    /// <param name="TenantProperty">The tenant column property of the entity, or null when the entity carries no tenant column.</param>
     public sealed record EfCoreConfiguration(
         string RecordId,
         string EntityType,
@@ -76,7 +78,9 @@ static class EfCoreConfigurationsRenderer
         IReadOnlyList<SyncPlan.IndexEntry> Indexes,
         string? KeyType = null,
         IReadOnlyList<DomainEventsRenderer.DomainEventField>? KeyFields = null,
-        IReadOnlyList<HybridIndexedColumn>? HybridColumns = null);
+        IReadOnlyList<HybridIndexedColumn>? HybridColumns = null,
+        string? SchemaName = null,
+        string? TenantProperty = null);
 
     /// <summary>
     ///     Renders one entity configuration as C#: an internal sealed non-partial class
@@ -93,9 +97,13 @@ static class EfCoreConfigurationsRenderer
     /// <param name="namespace">The C# namespace of the module the configuration belongs to.</param>
     /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
     /// <param name="target">Optional sync target resolving typed identifier placement.</param>
+    /// <param name="persistence">Optional validated persistence binding; null resolves the project model against the target, or reads as the sqlite binding outside a project.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(EfCoreConfiguration configuration, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null)
+    public static string RenderDotnet(EfCoreConfiguration configuration, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null, PersistenceResolution? persistence = null)
     {
+        var resolved = persistence
+            ?? (projectModel is not null ? PersistenceResolution.Resolve(projectModel, target) : null)
+            ?? new PersistenceResolution("sqlite", "efcore");
         var kebab = Naming.Kebab(configuration.EntityType);
         var pluralNamespace = Naming.PluralPascal(kebab);
         var table = Naming.Snake(Naming.Plural(kebab));
@@ -178,13 +186,30 @@ static class EfCoreConfigurationsRenderer
 
         if (hybrid)
         {
-            lines.Add($"        builder.MapHybridAggregate<{entityTypeReference}>(\"{SyncNaming.EscapeLiteral(table)}\");");
+            if (resolved.IsPostgreSql)
+            {
+                lines.Add($"        builder.MapHybridAggregate<{entityTypeReference}>(\"{SyncNaming.EscapeLiteral(table)}\", \"{SyncNaming.EscapeLiteral(SchemaOf(configuration, @namespace))}\", \"jsonb\");");
+            }
+            else
+            {
+                lines.Add($"        builder.MapHybridAggregate<{entityTypeReference}>(\"{SyncNaming.EscapeLiteral(table)}\");");
+            }
+
             lines.Add("        builder.IgnoreUnmappedProperties();");
             AddHybridScalarColumnsOf(lines, configuration, closedSetComparers);
+            AddConcurrencyTokenOf(lines, resolved);
         }
         else
         {
-            lines.Add($"        builder.ToTable(\"{SyncNaming.EscapeLiteral(table)}\");");
+            if (resolved.IsPostgreSql)
+            {
+                lines.Add($"        builder.ToTable(\"{SyncNaming.EscapeLiteral(table)}\", \"{SyncNaming.EscapeLiteral(SchemaOf(configuration, @namespace))}\");");
+            }
+            else
+            {
+                lines.Add($"        builder.ToTable(\"{SyncNaming.EscapeLiteral(table)}\");");
+            }
+
             AddKeyOf(lines, configuration);
             AddPropertiesOf(lines, configuration);
         }
@@ -235,7 +260,76 @@ static class EfCoreConfigurationsRenderer
         return configuration.EntityType;
     }
 
-    /// <summary>Whether the entity maps as a hybrid aggregate: under the closed sqlite and EF Core binding every stored aggregate root does.</summary>
+    /// <summary>The snake_case module schema a PostgreSQL mapping qualifies the table with: the declared schema name, or the module segment of the configuration namespace in snake_case.</summary>
+    /// <param name="configuration">The entity configuration being rendered.</param>
+    /// <param name="namespace">The C# namespace of the module the configuration belongs to.</param>
+    /// <returns>The snake_case schema name.</returns>
+    private static string SchemaOf(EfCoreConfiguration configuration, string @namespace)
+    {
+        if (!string.IsNullOrWhiteSpace(configuration.SchemaName))
+        {
+            return configuration.SchemaName;
+        }
+
+        var segments = @namespace.Split('.');
+        return Naming.Snake(segments.Length > 1 ? segments[1] : segments[0]);
+    }
+
+    /// <summary>The tenant column property of one entity: the declared tenant property, or, for a tenant-scoped index, TenantId on a stored aggregate and the declared TenantId field of a read model.</summary>
+    /// <param name="configuration">The entity configuration being rendered.</param>
+    /// <returns>The tenant property name, or null when the entity carries no tenant column.</returns>
+    private static string? TenantPropertyOf(EfCoreConfiguration configuration)
+    {
+        if (!string.IsNullOrWhiteSpace(configuration.TenantProperty))
+        {
+            return configuration.TenantProperty;
+        }
+
+        if (!configuration.Indexes.Any(index => index.TenantScoped))
+        {
+            return null;
+        }
+
+        if (configuration.IsStoredAggregate)
+        {
+            return "TenantId";
+        }
+
+        return configuration.Properties
+            .Select(field => SyncNaming.SanitizeConstName(field.Name))
+            .FirstOrDefault(property => string.Equals(property, "TenantId", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Adds the optimistic concurrency token of a hybrid aggregate: the explicit PostgreSQL xmin token, or the shadow Version token on SQLite.</summary>
+    /// <param name="lines">The output lines to append the concurrency token mapping to.</param>
+    /// <param name="persistence">The validated persistence binding.</param>
+    private static void AddConcurrencyTokenOf(List<string> lines, PersistenceResolution persistence)
+    {
+        if (persistence.IsPostgreSql)
+        {
+            lines.Add("        builder.Property<uint>(\"xmin\")");
+            lines.Add("            .HasColumnName(\"xmin\")");
+            lines.Add("            .HasColumnType(\"xid\")");
+            lines.Add("            .IsConcurrencyToken()");
+            lines.Add("            .ValueGeneratedNever();");
+            return;
+        }
+
+        lines.Add("        builder.Property<uint>(\"Version\").IsConcurrencyToken();");
+    }
+
+    /// <summary>Whether an index order states descending rows: the order text names a descending order, or reads newest or latest first.</summary>
+    /// <param name="order">The index order text the record declares.</param>
+    /// <returns>True when the order is descending.</returns>
+    private static bool IsDescendingOrder(string order)
+    {
+        var normalized = order.Trim().ToLowerInvariant();
+        return normalized.Contains("desc", StringComparison.Ordinal)
+            || normalized.Contains("newest first", StringComparison.Ordinal)
+            || normalized.Contains("latest first", StringComparison.Ordinal);
+    }
+
+    /// <summary>Whether the entity maps as a hybrid aggregate: under the closed EF Core bindings every stored aggregate root does.</summary>
     /// <param name="configuration">The entity configuration being rendered.</param>
     /// <returns>True when the hybrid aggregate mapping applies.</returns>
     private static bool IsHybridAggregate(EfCoreConfiguration configuration) =>
@@ -391,7 +485,16 @@ static class EfCoreConfigurationsRenderer
         lines.Add($"        builder.Property(entity => entity.{configuration.IdentityProperty})");
         lines.Add($"            .HasColumnName(\"{SyncNaming.EscapeLiteral(Naming.Snake(configuration.IdentityProperty))}\");");
 
-        foreach (var field in configuration.Indexes.SelectMany(index => index.Fields))
+        var scalarFields = new List<string>();
+
+        if (TenantPropertyOf(configuration) is { } tenantProperty)
+        {
+            scalarFields.Add(tenantProperty);
+        }
+
+        scalarFields.AddRange(configuration.Indexes.SelectMany(index => index.Fields));
+
+        foreach (var field in scalarFields)
         {
             var property = SyncNaming.SanitizeConstName(field);
 
@@ -567,7 +670,7 @@ static class EfCoreConfigurationsRenderer
         }
     }
 
-    /// <summary>Adds the state discriminator of an aggregate: the closed-set code converter with its value comparer. The version concurrency token needs no mapping, because the hybrid aggregate mapping owns the shadow version column.</summary>
+    /// <summary>Adds the state discriminator of an aggregate: the closed-set code converter with its value comparer. The concurrency token is mapped by the hybrid branch, beside the scalar columns.</summary>
     /// <param name="lines">The output lines to append the mappings to.</param>
     /// <param name="configuration">The entity configuration being rendered.</param>
     private static void AddStateAndVersionOf(List<string> lines, EfCoreConfiguration configuration)
@@ -582,14 +685,23 @@ static class EfCoreConfigurationsRenderer
         }
     }
 
-    /// <summary>Adds one index mapping per declared index, in declaration order: the indexed properties, uniqueness when declared, the database name, the declared row order as index metadata when stated, and the tenant filter metadata when the index is tenant-scoped.</summary>
+    /// <summary>Adds one index mapping per declared index, in declaration order: the indexed properties composite over the tenant column first when the index is tenant-scoped and the tenant column is known, uniqueness when declared, descending sort order when declared, the database name, the declared row order as index metadata when stated, and the tenant filter metadata when the index is tenant-scoped.</summary>
     /// <param name="lines">The output lines to append the index mappings to.</param>
     /// <param name="configuration">The entity configuration being rendered.</param>
     private static void AddIndexesOf(List<string> lines, EfCoreConfiguration configuration)
     {
+        var tenantProperty = TenantPropertyOf(configuration);
+
         foreach (var index in configuration.Indexes)
         {
             var fields = index.Fields.Select(field => "entity." + SyncNaming.SanitizeConstName(field)).ToList();
+
+            if (index.TenantScoped && tenantProperty is not null
+                && !index.Fields.Any(field => string.Equals(SyncNaming.SanitizeConstName(field), tenantProperty, StringComparison.OrdinalIgnoreCase)))
+            {
+                fields.Insert(0, "entity." + tenantProperty);
+            }
+
             var selector = fields.Count == 1 ? fields[0] : "new { " + string.Join(", ", fields) + " }";
             var databaseName = (index.Unique ? "uq_" : "ix_") + Naming.Snake(index.Name.Length > 0 ? index.Name : string.Join("_", index.Fields));
 
@@ -598,6 +710,11 @@ static class EfCoreConfigurationsRenderer
             if (index.Unique)
             {
                 lines.Add("            .IsUnique()");
+            }
+
+            if (IsDescendingOrder(index.Order))
+            {
+                lines.Add("            .IsDescending()");
             }
 
             lines.Add($"            .HasDatabaseName(\"{SyncNaming.EscapeLiteral(databaseName)}\");");
@@ -764,9 +881,11 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectEfCoreConfigurations(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
-        if (string.Equals(target.PersistenceDialect, "marten", StringComparison.Ordinal))
+        var persistence = PersistenceResolution.Resolve(model, target);
+
+        if (!persistence.IsEfCore)
         {
-            throw new InvalidOperationException("Sync target 'efcore-configurations' does not support persistence dialect 'marten'; use 'efcore'.");
+            return;
         }
 
         foreach (var record in model.Records
@@ -790,6 +909,7 @@ static partial class SyncPlan
             var entityNamespace = moduleNamespace + ".Domain." + plural;
             var hasState = record.Objects(RecordFields.States).Any(entry => EntryText(entry, RecordFields.Name).Length > 0);
             var hybridColumns = HybridColumnsOf(record, entityNamespace, moduleNamespace.Split('.')[0]);
+            var aggregateIndexes = IndexesOf(record);
             var configuration = new EfCoreConfigurationsRenderer.EfCoreConfiguration(
                 record.Id,
                 pascal,
@@ -800,8 +920,10 @@ static partial class SyncPlan
                 hasState ? pascal + "State" : null,
                 true,
                 [],
-                IndexesOf(record),
-                HybridColumns: hybridColumns);
+                aggregateIndexes,
+                HybridColumns: hybridColumns,
+                SchemaName: Naming.Snake(module),
+                TenantProperty: TenantPropertyOf(record, aggregateIndexes));
             var folder = Path.Combine(
                 ResolveDotnetFolder(model.Config.Root, target, module),
                 "Infrastructure",
@@ -810,7 +932,7 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}Configuration.generated.cs"),
-                EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace, model, target)));
+                EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace, model, target, persistence)));
         }
 
         foreach (var record in model.Records
@@ -882,6 +1004,12 @@ static partial class SyncPlan
             }
 
             var (_, readModelNamespace, _, _) = ReadModelHomeOf(model, target, module, name);
+            var tenantProperty = readModelFields
+                .Select(field => SyncNaming.SanitizeConstName(field.Name))
+                .FirstOrDefault(property => string.Equals(property, "TenantId", StringComparison.OrdinalIgnoreCase));
+            var readModelIndexes = IndexesOf(record)
+                .Select(index => index.TenantScoped && tenantProperty is null ? index with { TenantScoped = false } : index)
+                .ToList();
             var configuration = new EfCoreConfigurationsRenderer.EfCoreConfiguration(
                 record.Id,
                 pascal,
@@ -892,9 +1020,11 @@ static partial class SyncPlan
                 null,
                 false,
                 readModelFields,
-                IndexesOf(record),
+                readModelIndexes,
                 keyType,
-                keyFields);
+                keyFields,
+                SchemaName: Naming.Snake(module),
+                TenantProperty: tenantProperty);
             var folder = Path.Combine(
                 ResolveDotnetFolder(model.Config.Root, target, module),
                 "Infrastructure",
@@ -904,8 +1034,33 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}Configuration.generated.cs"),
-                EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace, model, target)));
+                EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace, model, target, persistence)));
         }
+    }
+
+    /// <summary>The tenant column property an aggregate record declares: its tenant part or data field, TenantId for a tenant-scoped index or an explicitly tenant data scope, or null when the aggregate carries no tenant column.</summary>
+    /// <param name="record">The aggregate record.</param>
+    /// <param name="indexes">The declared index entries of the aggregate.</param>
+    /// <returns>The tenant property name, or null.</returns>
+    private static string? TenantPropertyOf(Record record, IReadOnlyList<IndexEntry> indexes)
+    {
+        foreach (var entry in record.Objects(RecordFields.Parts).Concat(record.Objects("data")))
+        {
+            var property = SyncNaming.SanitizeConstName(EntryText(entry, RecordFields.Name));
+
+            if (string.Equals(property, "TenantId", StringComparison.OrdinalIgnoreCase))
+            {
+                return property;
+            }
+        }
+
+        if (indexes.Any(index => index.TenantScoped)
+            || string.Equals(record.Field(RecordFields.DataScope), "tenant", StringComparison.OrdinalIgnoreCase))
+        {
+            return "TenantId";
+        }
+
+        return null;
     }
 
     /// <summary>Collects the closed-set, Money, and value-wrapper column metadata declared on an aggregate's <c>parts</c> and <c>data</c> entries.</summary>

@@ -36,5 +36,7 @@ internal sealed class HealthCheckConfiguration : IEntityTypeConfiguration<Health
                 state => state.Code,
                 code => HealthCheckState.FromCode(code),
                 StateComparer);
+        builder.Property<uint>("Version")
+            .IsConcurrencyToken();
     }
 }

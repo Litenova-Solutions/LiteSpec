@@ -17,6 +17,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Infrastructure.CheckInSender;
 using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 using __NAMESPACE__.Health.Ports.CheckInSender;
@@ -179,7 +180,7 @@ public static class HealthModuleWiring
             {
                 throw new InvalidOperationException(
                     $"Reaction handler '{handler.HandlerType.FullName}' subscribes to event '{subscribedFullName}', " +
-                    "which has no registered producer or outbox contract in the composed host."
+                    "which has no registered producer or outbox contract in the composed host.");
             }
         }
     }

@@ -111,7 +111,7 @@ public sealed class RecordCheckInDomainTests
         const string from = "-";
 
         // Act
-        var allowed = HealthAggregateTransitions.HealthCheck.AllowedTransitions();
+        var allowed = HealthCheckTransitions.AllowedTransitions();
 
         // Assert
         allowed.Should().ContainSingle();
@@ -119,9 +119,9 @@ public sealed class RecordCheckInDomainTests
         row.From.Should().Be(from);
         row.To.Should().Be("recorded");
         row.MovedBy.Should().Be("use-case/health.record-check-in");
-        HealthAggregateTransitions.HealthCheck.IsAllowed("-", "recorded", "use-case/health.record-check-in").Should().BeTrue();
-        HealthAggregateTransitions.HealthCheck.DisallowedTransitions().Should().BeEmpty();
-        HealthAggregateTransitions.HealthCheck.DisallowedTransitionRefusals().Should().BeEmpty();
+        HealthCheckTransitions.IsAllowed("-", "recorded", "use-case/health.record-check-in").Should().BeTrue();
+        HealthCheckTransitions.DisallowedTransitions().Should().BeEmpty();
+        HealthCheckTransitions.DisallowedTransitionRefusals().Should().BeEmpty();
     }
 
     /// <summary>A payload-bearing closed set used only by the serialization test.</summary>

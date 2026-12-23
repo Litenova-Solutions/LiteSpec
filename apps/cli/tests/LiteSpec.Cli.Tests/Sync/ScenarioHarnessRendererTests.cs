@@ -580,7 +580,7 @@ public sealed class ScenarioHarnessRendererTests
         Assert.DoesNotContain("public sealed record", probeRequestText);
         Assert.Contains("public static readonly BorrowCopyCopyUnavailableProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);", probeText);
         Assert.Contains("    /// <proves>scenario/borrow-copy.copy-unavailable#http</proves>\n    [Fact]\n    public async Task ProbeHoldsAsync()", probeText);
-        Assert.Contains("var outcome = await ExecuteProbeAsync(DeclaredRequest).ConfigureAwait(false);", probeText);
+        Assert.Contains("var outcome = await ExecuteProbeAsync(DeclaredRequest);", probeText);
         Assert.Contains("outcome.Status.Should().Be(ExpectedStatus);", probeText);
         Assert.Contains("outcome.Refusal.Should().Be(ExpectedRefusal);", probeText);
         Assert.Contains("hasField.Should().BeFalse($\"The probe result omits field '{field.Path}'.\");", probeText);
@@ -601,7 +601,7 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("[MemberData(nameof(ExampleRowsData))]", examplesText);
         Assert.Contains("    /// <proves>scenario/borrow-copy.late-fee-examples-hold#domain</proves>\n    [Theory]\n    [MemberData(nameof(ExampleRowsData))]\n    public async Task ExampleRowHoldsAsync(BorrowCopyLateFeeExamplesHoldExampleRow row)", examplesText);
         Assert.Contains("public async Task ExecuteExampleAsync(BorrowCopyLateFeeExamplesHoldExampleRow row)", examplesText);
-        Assert.Contains("await ExecuteExampleAsync(row).ConfigureAwait(false);", examplesText);
+        Assert.Contains("await ExecuteExampleAsync(row);", examplesText);
         Assert.Contains("partial void ArrangeExample(BorrowCopyLateFeeExamplesHoldExampleRow row, ref Task? invocation);", examplesText);
 
         var examplesOnlyFiles = ScenarioTestsRenderer.RenderDotnetFiles("Library.IntegrationTests.Lending.Scenarios", [examplesSpec]);

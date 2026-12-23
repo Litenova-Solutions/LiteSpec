@@ -368,9 +368,11 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectMartenConfigurations(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
-        if (string.Equals(target.PersistenceDialect, "efcore", StringComparison.Ordinal))
+        var persistence = PersistenceResolution.Resolve(model, target);
+
+        if (!persistence.IsMarten)
         {
-            throw new InvalidOperationException("Sync target 'marten-configurations' does not support persistence dialect 'efcore'; use 'marten'.");
+            throw new InvalidOperationException($"Sync target 'marten-configurations' does not support persistence dialect '{persistence.Dialect}'; use 'marten'.");
         }
         var entries = new List<(string Module, string Plural, string Pascal, MartenConfigurationsRenderer.MartenConfiguration Configuration)>();
 

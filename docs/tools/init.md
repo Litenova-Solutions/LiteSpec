@@ -7,7 +7,7 @@
 ## Synopsis
 
 ```bash
-litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--persistence <marten|efcore>] [--bootstrap] [--help]
+litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--persistence <marten|efcore|efcore-postgresql>] [--bootstrap] [--help]
 ```
 
 ## Description
@@ -25,7 +25,7 @@ Two presets ship with the release:
 | `dotnet-svelte` | `server` | `dotnet`, `svelte` | `web` at `apps/web` on `svelte` | `intent`, `behavior`, `implementation`, `proof` |
 | `records` | `records-only` | none | none | `intent`, `behavior` |
 
-The `records` preset claims `intent` and `behavior` in `layers` and lists no stacks and no frontends. Every other preset keeps the layers of the template, which claims all four. Every written project file validates against `schemas/litespec-project.schema.yaml`.
+The `records` preset claims `intent` and `behavior` in `layers` and lists no stacks and no frontends. Every other preset keeps the layers of the template, which claims all four. Every written project file validates against `schemas/litespec-project.schema.yaml`. With `--bootstrap`, the starter follows the persistence pair: `marten` copies the `dotnet-svelte` starter, `efcore` copies `dotnet-svelte-efcore`, and `efcore-postgresql` copies `dotnet-svelte-efcore-postgresql` from `templates/bootstrap/<starter>/` of the carried release.
 
 Beyond the project file, the command copies the starting agent context, the glossary at `.litespec/glossary.yaml`, and the cast at `.litespec/cast.yaml`, and writes `.litespec/.gitignore` listing the generated `model/`, `book/`, `verify/`, `audit/`, and `explore/` folders. Files that already exist are left alone.
 
@@ -35,7 +35,7 @@ A fresh `AGENTS.md` carries the single `<!-- generated:litespec -->` region for 
 
 `--install` states how the project installs the CLI, as the [Install the CLI](../guide/install-the-cli.md) guide describes. With `tool`, the default, the command writes `.config/dotnet-tools.json` pinning the `LiteSpec.Cli` tool at the release, unless a tool manifest already exists, and the agent context runs the CLI as `dotnet litespec <command>`. With `standalone`, the project runs the native binary from the GitHub release as `litespec <command>`: no tool manifest is written, and `reviewedLiteSpecVersion` alone pins the release for the install scripts in the project root to read.
 
-`--persistence` selects the closed .NET persistence pair for a preset with a .NET backend: `marten`, the default, pairs PostgreSQL with Marten, and `efcore` pairs SQLite with EF Core. The pair is written under `stackConfig.dotnet.persistence` as `provider` and `orm`. The option is refused for the `records` preset.
+`--persistence` selects the closed .NET persistence pair for a preset with a .NET backend: `marten`, the default, pairs PostgreSQL with Marten, `efcore` pairs SQLite with EF Core, and `efcore-postgresql` pairs PostgreSQL with EF Core. The pair is written under `stackConfig.dotnet.persistence` as `provider` and `orm` (`postgresql` with `marten`, `sqlite` with `efcore`, or `postgresql` with `efcore`). Any other provider and ORM pair fails schema validation and fails loudly at sync time. The option is refused for the `records` preset.
 
 With `--bootstrap`, valid only with a preset that carries a runnable starter, the command also copies the starter from `templates/bootstrap/<starter>/` in the carried release into the root after writing the project file, and runs `litespec sync` to generate the derived code files. It fills four tokens in file contents and in path segments: `__PROJECT__` with the project name, `__NAMESPACE__` with the PascalCase name with letters and digits only (`Team Expenses` becomes `TeamExpenses`), `__SCOPE__` with the lowercase package scope (`team-expenses`), and `__GAP_EXPIRES_ON__` with the date 90 days after the run. The starter gap waiver for the runs a fresh project has not made yet expires on that date, so a new project has 90 days to run its gates and record the first passing proofs.
 
@@ -56,7 +56,7 @@ None.
 | `--install <install>` | `tool` | States how the project installs the CLI: `tool`, a local .NET tool pinned in `.config/dotnet-tools.json`, or `standalone`, the native binary from the GitHub release. |
 | `--root <path>` | the working directory | Selects the folder to write into. The command uses this folder as written, with no walk-up. |
 | `--name <project>` | the root folder's name | Sets the project name. |
-| `--persistence <pair>` | `marten` | Selects the persistence pair: `marten` (PostgreSQL) or `efcore` (SQLite). Valid only with a preset that has a .NET backend. |
+| `--persistence <pair>` | `marten` | Selects the persistence pair: `marten` (PostgreSQL with Marten), `efcore` (SQLite with EF Core), or `efcore-postgresql` (PostgreSQL with EF Core). Valid only with a preset that has a .NET backend. |
 | `--bootstrap` | off | Copies the runnable starter of the preset from the carried release into the root, then runs `litespec sync`. |
 | `--help` | off | Prints the synopsis, the options, and the exit codes, then exits zero. |
 
@@ -92,6 +92,12 @@ Start a small consumer on the EF Core persistence pair:
 
 ```bash
 litespec init --preset dotnet-svelte --size small --persistence efcore --root ./shop
+```
+
+Start a small consumer on the PostgreSQL EF Core persistence pair:
+
+```bash
+litespec init --preset dotnet-svelte --size small --persistence efcore-postgresql --root ./shop
 ```
 
 Start a small consumer with the runnable starter:

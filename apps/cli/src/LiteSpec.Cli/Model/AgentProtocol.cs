@@ -259,28 +259,39 @@ static partial class AgentProtocol
     /// <param name="layers">The claimed layers with their practices.</param>
     /// <param name="docs">The docs of the carried release the protocol points at.</param>
     /// <param name="command">The command that runs the CLI in the project: dotnet litespec or litespec.</param>
+    /// <param name="persistenceProvider">Optional .NET persistence provider (<c>postgresql</c> or <c>sqlite</c>).</param>
+    /// <param name="persistenceOrm">Optional .NET persistence ORM (<c>marten</c> or <c>efcore</c>).</param>
     /// <returns>The text with each placeholder replaced by its value.</returns>
-    internal static string Fill(string text, string version, string packageVersion, string size, string shape, string stacks, string extensions, string layers, string docs, string command) =>
+    internal static string Fill(string text, string version, string packageVersion, string size, string shape, string stacks, string extensions, string layers, string docs, string command, string? persistenceProvider = null, string? persistenceOrm = null) =>
         text.Replace("__LITESPEC_PACKAGE_VERSION__", packageVersion, StringComparison.Ordinal)
             .Replace("__LITESPEC_VERSION__", version, StringComparison.Ordinal)
             .Replace("__SIZE__", size, StringComparison.Ordinal)
             .Replace("__SHAPE__", shape, StringComparison.Ordinal)
             .Replace("__STACKS__", stacks, StringComparison.Ordinal)
-            .Replace("__PERSISTENCE_EXTENSIONS__", PersistenceExtensions(stacks, extensions), StringComparison.Ordinal)
+            .Replace("__PERSISTENCE_EXTENSIONS__", PersistenceExtensions(stacks, extensions, persistenceProvider, persistenceOrm), StringComparison.Ordinal)
             .Replace("__EXTENSIONS__", extensions, StringComparison.Ordinal)
             .Replace("__LAYERS__", layers, StringComparison.Ordinal)
             .Replace("__LITESPEC_DOCS__", docs, StringComparison.Ordinal)
             .Replace("__LITESPEC_COMMAND__", command, StringComparison.Ordinal)
             .Replace("__HANDOVER_READY_GENERATED_CODE__", HandoverReadyGeneratedCode, StringComparison.Ordinal);
 
-    /// <summary>The persistence and extensions segment as the region names it at template fill time. The fill carries no persistence pairing, so a dotnet selection takes the default pairing and <c>litespec sync</c> writes the pairing the project file declares.</summary>
+    /// <summary>The persistence and extensions segment as the region names it at template fill time.</summary>
     /// <param name="stacks">The selected stack keys, comma and space separated, or none.</param>
     /// <param name="extensions">The selected extension keys, comma and space separated, or none.</param>
+    /// <param name="persistenceProvider">Optional .NET persistence provider.</param>
+    /// <param name="persistenceOrm">Optional .NET persistence ORM.</param>
     /// <returns>The segment without the line prefix.</returns>
-    static string PersistenceExtensions(string stacks, string extensions) =>
-        stacks.Split(',').Any(stack => string.Equals(stack.Trim(), "dotnet", StringComparison.OrdinalIgnoreCase))
-            ? $"postgresql with marten; extensions {extensions}"
-            : $"extensions {extensions}";
+    static string PersistenceExtensions(string stacks, string extensions, string? persistenceProvider = null, string? persistenceOrm = null)
+    {
+        if (!stacks.Split(',').Any(stack => string.Equals(stack.Trim(), "dotnet", StringComparison.OrdinalIgnoreCase)))
+        {
+            return $"extensions {extensions}";
+        }
+
+        var provider = string.IsNullOrWhiteSpace(persistenceProvider) ? "postgresql" : persistenceProvider.Trim();
+        var orm = string.IsNullOrWhiteSpace(persistenceOrm) ? "marten" : persistenceOrm.Trim();
+        return $"{provider} with {orm}; extensions {extensions}";
+    }
 
     /// <summary>The stacks as the region names them: none, or the keys comma and space separated.</summary>
     /// <param name="stacks">The stack keys in list order.</param>

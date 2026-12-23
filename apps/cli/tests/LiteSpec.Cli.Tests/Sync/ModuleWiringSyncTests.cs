@@ -5,6 +5,8 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Sync;
+using LiteSpec.Cli.Tests.Model;
+using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -2221,6 +2223,94 @@ public sealed class ModuleWiringSyncTests
 
         var context = new ProbeLoadContext();
         return context.LoadFromStream(new MemoryStream(stream.ToArray()));
+    }
+
+    /// <summary>A keyed read model registers its generated Marten cross-module reader in the module generated services directly from the record, with the Contracts and Infrastructure reader namespaces imported.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void GeneratedMartenReaderRegistersItselfInModuleWiringFromTheReadModelRecord()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var useCase = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = "use-case",
+            Id = "use-case/lending.extend-loan",
+            Module = "lending",
+            Title = "Extend Loan",
+            File = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            Raw = JsonElement.Parse("""{"title": "Extend Loan", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "meaning": "Loan."}]}"""),
+        };
+        var readModel = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = "read-model",
+            Id = "read-model/lending.reimbursed-loan",
+            Module = "lending",
+            Title = "Reimbursed loan",
+            File = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            Raw = JsonElement.Parse("""{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/lending.loan-reimbursed#loanId", "classification": "public"}]}"""),
+        };
+        var model = TestModel.Model(ConsumerConfig.Load(temp.Path), useCase, readModel);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
+
+        Assert.Empty(plan.Errors);
+        var wiring = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LendingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("public static IServiceCollection AddLendingGeneratedServices(this IServiceCollection services)", wiring);
+        Assert.Contains("IReimbursedLoanReader", wiring);
+        Assert.Contains("MartenReimbursedLoanReader", wiring);
+        Assert.Contains("using Library.Lending.Contracts.ReimbursedLoans;", wiring);
+        Assert.Contains("using Library.Lending.Infrastructure.Readers.ReimbursedLoans;", wiring);
+    }
+
+    /// <summary>Under the EF Core binding, a keyed read model registers its generated EF Core cross-module reader (never a Marten one) in the module generated services.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void GeneratedEfCoreReaderRegistersItselfInModuleWiringFromTheReadModelRecord()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+        var useCase = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = "use-case",
+            Id = "use-case/lending.extend-loan",
+            Module = "lending",
+            Title = "Extend Loan",
+            File = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            Raw = JsonElement.Parse("""{"title": "Extend Loan", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "meaning": "Loan."}]}"""),
+        };
+        var readModel = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = "read-model",
+            Id = "read-model/lending.reimbursed-loan",
+            Module = "lending",
+            Title = "Reimbursed loan",
+            File = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            Raw = JsonElement.Parse("""{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/lending.loan-reimbursed#loanId", "classification": "public"}]}"""),
+        };
+        var model = TestModel.Model(ConsumerConfig.Load(temp.Path), useCase, readModel);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
+
+        Assert.Empty(plan.Errors);
+        var wiring = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LendingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("public static IServiceCollection AddLendingGeneratedServices(this IServiceCollection services)", wiring);
+        Assert.Contains("IReimbursedLoanReader", wiring);
+        Assert.Contains("EfCoreReimbursedLoanReader", wiring);
+        Assert.DoesNotContain("MartenReimbursedLoanReader", wiring);
+    }
+
+    /// <summary>Declares the closed sqlite and EF Core persistence binding in the prepared fixture project file.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    private static void DeclareEfCore(string root)
+    {
+        var file = Path.Combine(root, ".litespec", "project.yaml");
+        var text = File.ReadAllText(file);
+        const string modules = "    modules: apps/api/src/Modules/Library.Lending\n";
+        Assert.Contains(modules, text);
+        File.WriteAllText(file, text.Replace(
+            modules,
+            modules + "    persistence:\n      provider: sqlite\n      orm: efcore\n",
+            StringComparison.Ordinal));
     }
 
     private sealed class ProbeLoadContext : AssemblyLoadContext

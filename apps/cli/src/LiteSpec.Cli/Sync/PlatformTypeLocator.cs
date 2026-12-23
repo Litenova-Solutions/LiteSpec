@@ -1553,6 +1553,71 @@ internal static class PlatformTypeLocator
                 || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    ///     Resolves the single product <c>DbContext</c> type name and namespace (such as <c>{Product}DbContext</c>
+    ///     under <c>{Product}.Platform.Persistence</c>) from Platform source trees or disk files, falling back to
+    ///     <c>{rootNamespace}DbContext</c> under <c>{rootNamespace}.Platform.Persistence</c> when none exists yet.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="fallbackRootNamespace">The product root namespace used for the default type and namespace.</param>
+    /// <returns>The resolved product DbContext type name and namespace.</returns>
+    internal static (string TypeName, string Namespace) ResolveProductDbContext(ProjectModel model, string fallbackRootNamespace)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var rootNs = string.IsNullOrWhiteSpace(fallbackRootNamespace)
+            ? SyncPlan.DeriveProductNamespace(model.Config)
+            : fallbackRootNamespace.Trim();
+        var defaultType = $"{rootNs}DbContext";
+        var defaultNs = $"{rootNs}.Platform.Persistence";
+
+        static (string TypeName, string Namespace)? MatchFromIndex(TypeScanIndex index, string preferredType)
+        {
+            if (index.Namespaces.TryGetValue(preferredType, out var preferredNs))
+            {
+                return (preferredType, preferredNs);
+            }
+
+            foreach (var entry in index.Namespaces.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (entry.Key.EndsWith("DbContext", StringComparison.Ordinal)
+                    && !entry.Key.StartsWith('I')
+                    && !entry.Key.EndsWith("Factory", StringComparison.Ordinal))
+                {
+                    return (entry.Key, entry.Value);
+                }
+            }
+
+            return null;
+        }
+
+        if (GetCache(model) is { } cache)
+        {
+            if (MatchFromIndex(cache.SharedTrees, defaultType) is { } fromShared)
+            {
+                return fromShared;
+            }
+
+            foreach (var root in cache.SharedRoots)
+            {
+                var diskIndex = DiskIndexOf(cache, model, root);
+                if (MatchFromIndex(diskIndex, defaultType) is { } fromDisk)
+                {
+                    return fromDisk;
+                }
+            }
+
+            if (MatchFromIndex(cache.AllTrees, defaultType) is { } fromAll)
+            {
+                return fromAll;
+            }
+
+            return (defaultType, defaultNs);
+        }
+
+        var uncachedNs = ResolveNamespace(model, defaultType, defaultNs);
+        return (defaultType, uncachedNs);
+    }
+
     /// <summary>Normalizes a source tree key for deduplication across path separators.</summary>
     /// <param name="file">The source file path or synthetic key.</param>
     /// <returns>The full path when rooted, otherwise the input with native directory separators.</returns>

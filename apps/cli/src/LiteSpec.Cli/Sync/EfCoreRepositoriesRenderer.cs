@@ -12,9 +12,10 @@ namespace LiteSpec.Cli.Sync;
 /// <summary>
 ///     Renders the standard EF Core repository of every aggregate the records declare: one
 ///     sealed non-partial class per aggregate implementing its repository interface through
-///     the module DbContext under the closed sqlite and EF Core binding. Loading refuses an
-///     unknown identity with the aggregate's not-found domain exception, and staging and
-///     removal only stage into the pipeline commit.
+///     the single product DbContext under either closed EF Core binding
+///     (<c>sqlite</c> with <c>efcore</c>, or <c>postgresql</c> with <c>efcore</c>). Loading
+///     refuses an unknown identity with the aggregate's not-found domain exception, and
+///     staging and removal only stage into the pipeline commit.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class EfCoreRepositoriesRenderer
@@ -24,21 +25,24 @@ static class EfCoreRepositoriesRenderer
     /// <param name="Aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as copy.</param>
     /// <param name="DeclaresDeletion">Whether a command of the aggregate declares its removal, so the repository stages removals beside loads and stores.</param>
     /// <param name="NotFoundException">The aggregate's declared not-found refusal exception class name, such as CopyNotFoundDomainException.</param>
-    /// <param name="DbContextType">The DbContext type name injected through the constructor, such as LendingDbContext.</param>
-    /// <param name="DbContextNamespace">The namespace the DbContext type lives in, or null when the type needs no using directive.</param>
+    /// <param name="DbContextType">The product DbContext type name injected through the constructor, such as LibraryDbContext.</param>
+    /// <param name="DbContextNamespace">The namespace the product DbContext type lives in, or null when the type needs no using directive.</param>
     /// <param name="TenantParamTypes">Optional tenant identifier type names, simple or qualified, resolved from the repository interface's tenant-scoped overloads; null uses a <c>Guid</c> tenant parameter.</param>
     /// <param name="TenantUsings">Optional extra using namespaces the tenant identifier types need.</param>
     /// <param name="EraseParamType">Optional erase workspace parameter type, simple or qualified; defaults to the first tenant type when tenant types resolve and <c>Guid</c> otherwise.</param>
     /// <param name="TypedIdNamespace">Optional namespace holding the aggregate typed identifier; defaults to <c>{ModuleNamespace}.Domain.{Aggregates}.Identifiers</c>.</param>
     /// <param name="NotFoundNamespace">Optional namespace holding the not-found refusal exception; defaults to <c>{ModuleNamespace}.Domain.{Aggregates}.Exceptions</c>.</param>
     /// <param name="RepositoryInterfaceNamespace">Optional namespace holding <c>I{Aggregate}Repository</c> when it lives outside <c>Domain.{Aggregates}</c>.</param>
-    public sealed record EfCoreRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException, string DbContextType, string? DbContextNamespace, IReadOnlyList<string>? TenantParamTypes = null, IReadOnlyList<string>? TenantUsings = null, string? EraseParamType = null, string? TypedIdNamespace = null, string? NotFoundNamespace = null, string? RepositoryInterfaceNamespace = null);
+    /// <param name="DeclaresGuardLoad">Whether the repository interface declares a guard load (<c>GetForGuardAsync</c>), so the repository renders it through <c>LoadForGuardAsync</c>; false renders no guard method, keeping the standard signatures unchanged.</param>
+    /// <param name="GuardTenantParamType">Optional tenant identifier type, simple or qualified, of a tenant-scoped guard load the repository interface declares; null renders the identity-only guard load.</param>
+    public sealed record EfCoreRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException, string DbContextType, string? DbContextNamespace, IReadOnlyList<string>? TenantParamTypes = null, IReadOnlyList<string>? TenantUsings = null, string? EraseParamType = null, string? TypedIdNamespace = null, string? NotFoundNamespace = null, string? RepositoryInterfaceNamespace = null, bool DeclaresGuardLoad = false, string? GuardTenantParamType = null);
 
     /// <summary>
     ///     Renders one aggregate's standard EF Core repository as C#: an internal sealed
-    ///     non-partial class over the injected DbContext under the closed sqlite
-    ///     and EF Core binding. Detached reads load through the platform hybrid helpers,
-    ///     staging and removal stage through them, and the repository adds the nullable and
+    ///     non-partial class over the injected product DbContext under either closed
+    ///     EF Core binding. Detached reads load through the platform hybrid helpers,
+    ///     staging and removal stage through them, a declared guard load reads through
+    ///     <c>LoadForGuardAsync</c>, and the repository adds the nullable and
     ///     tenant-scoped finds and erases one workspace by count.
     /// </summary>
     /// <param name="repository">The aggregate, its declared deletion, and the DbContext it injects.</param>
@@ -57,6 +61,9 @@ static class EfCoreRepositoriesRenderer
         var typedTenant = repository.TenantParamTypes is { Count: > 0 };
         var tenantTypes = ResolveTenantTypes(repository, typedTenant);
         var eraseParam = ResolveEraseParam(repository, typedTenant, tenantTypes);
+        var guardTenant = repository.GuardTenantParamType is { Length: > 0 } guardText
+            ? TenantParamOf(guardText)
+            : null;
         var emitted = 1;
         var usings = new List<string>
         {
@@ -95,6 +102,11 @@ static class EfCoreRepositoriesRenderer
             AddUsing(tenantType.Namespace);
         }
 
+        if (guardTenant is not null)
+        {
+            AddUsing(guardTenant.Namespace);
+        }
+
         AddUsing(eraseParam.Namespace);
 
         if (repository.TenantUsings is not null)
@@ -116,7 +128,7 @@ static class EfCoreRepositoriesRenderer
             $"    private readonly {repository.DbContextType} _dbContext;",
             "",
             $"    /// <summary>Creates a new <see cref=\"{className}\"/>.</summary>",
-            "    /// <param name=\"dbContext\">The module DbContext the repository loads and stages through.</param>",
+            "    /// <param name=\"dbContext\">The product DbContext the repository loads and stages through.</param>",
             $"    public {className}({repository.DbContextType} dbContext)",
             "    {",
             "        _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));",
@@ -188,6 +200,36 @@ static class EfCoreRepositoriesRenderer
             lines.Add($"    public async Task<{pascal}?> FindByIdAsync({tenantType.SimpleName} {tenantType.ParameterName}, {pascal}Id id, CancellationToken cancellationToken = default)");
             lines.Add("    {");
             lines.Add($"        return await _dbContext.LoadForWriteAsync<{pascal}>({tenantType.Argument}, id, cancellationToken).ConfigureAwait(false);");
+            lines.Add("    }");
+        }
+
+        if (repository.DeclaresGuardLoad)
+        {
+            emitted = BeginMember(lines, emitted);
+            lines.Add($"    /// <summary>Guards one {SyncNaming.EscapeXml(kebab)} by its identity inside the guarded transaction, refusing an unknown one.</summary>");
+
+            if (guardTenant is not null)
+            {
+                lines.Add($"    /// <param name=\"{guardTenant.ParameterName}\">The identity of the tenant the aggregate belongs to.</param>");
+            }
+
+            lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+            lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}.</returns>");
+            lines.Add($"    /// <exception cref=\"{SyncNaming.EscapeXml(repository.NotFoundException)}\">No {SyncNaming.EscapeXml(kebab)} carries the identity.</exception>");
+
+            var guardParameters = guardTenant is not null
+                ? $"{guardTenant.SimpleName} {guardTenant.ParameterName}, {pascal}Id id, CancellationToken cancellationToken = default"
+                : $"{pascal}Id id, CancellationToken cancellationToken = default";
+            var guardArguments = guardTenant is not null
+                ? $"{guardTenant.Argument}, id, cancellationToken"
+                : "id, cancellationToken";
+
+            lines.Add($"    public async Task<{pascal}> GetForGuardAsync({guardParameters})");
+            lines.Add("    {");
+            lines.Add($"        var {variable} = await _dbContext.LoadForGuardAsync<{pascal}, {pascal}Id>({guardArguments}).ConfigureAwait(false);");
+            lines.Add("");
+            lines.Add($"        return {variable} ?? throw new {repository.NotFoundException}();");
             lines.Add("    }");
         }
 
@@ -327,13 +369,17 @@ static class EfCoreRepositoriesRenderer
     /// <param name="files">The output list to append generated files to.</param>
     internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
     {
-        if (!string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase))
+        var persistence = PersistenceResolution.Resolve(model, target);
+
+        if (!persistence.IsEfCore)
         {
             return;
         }
 
         var bypass = SyncPlan.CurrentOptions.BypassSuppression;
         const string classPrefix = "EfCore";
+        var productNamespace = SyncPlan.DeriveProductNamespace(model.Config);
+        var (productDbContextType, productDbContextNamespace) = PlatformTypeLocator.ResolveProductDbContext(model, productNamespace);
 
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
@@ -386,16 +432,17 @@ static class EfCoreRepositoriesRenderer
             }
 
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var (dbContextType, dbContextNamespace) = DbContextOf(module, moduleNamespace);
             var typedIdNamespace = SyncPlan.TypedIdNamespaceOf(model, target, module, name);
             var (notFoundException, notFoundNamespace) = ResolveNotFoundException(model, record, name, moduleFolder, moduleNamespace);
             var repositoryInterfaceNamespace = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, SyncPlan.ResolveContractsFolder(moduleFolder), "I" + pascal + "Repository");
-            var (tenantTypes, eraseType, tenantUsings) = TenantFactsOf(model, target, moduleFolder, module, pascal);
+            var (tenantTypes, eraseType, tenantUsings, declaresGuardLoad, guardTenantType, hasInterfaceTenantTypes) = TenantFactsOf(model, target, moduleFolder, module, pascal);
+
+            EnsureEraseTenantColumnMapped(model, record, tenantTypes, eraseType, guardTenantType, hasInterfaceTenantTypes);
 
             files.Add(new SyncPlan.SyncedFile(
                 targetFile,
                 RenderDotnet(
-                    new EfCoreRepository(record.Id, name, DeclaresDeletion(model, record), notFoundException, dbContextType, dbContextNamespace, TenantParamTypes: tenantTypes, TenantUsings: tenantUsings, EraseParamType: eraseType, TypedIdNamespace: typedIdNamespace, NotFoundNamespace: notFoundNamespace, RepositoryInterfaceNamespace: repositoryInterfaceNamespace),
+                    new EfCoreRepository(record.Id, name, DeclaresDeletion(model, record), notFoundException, productDbContextType, productDbContextNamespace, TenantParamTypes: tenantTypes, TenantUsings: tenantUsings, EraseParamType: eraseType, TypedIdNamespace: typedIdNamespace, NotFoundNamespace: notFoundNamespace, RepositoryInterfaceNamespace: repositoryInterfaceNamespace, DeclaresGuardLoad: declaresGuardLoad, GuardTenantParamType: guardTenantType),
                     moduleNamespace)));
         }
     }
@@ -429,15 +476,17 @@ static class EfCoreRepositoriesRenderer
     /// <summary>
     ///     The tenant identifier types the repository interface declares for typed-id style,
     ///     qualified with their declared namespace or resolved from the project's tenancy term and
-    ///     <c>typed-ids</c> target when the interface declares none yet.
+    ///     <c>typed-ids</c> target when the interface declares none yet, plus the erase
+    ///     parameter type, the guard load declaration, and the using namespaces the interface
+    ///     file carries.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The active sync target.</param>
     /// <param name="moduleFolder">The resolved folder of the aggregate's module.</param>
     /// <param name="module">The owning module name in kebab-case.</param>
     /// <param name="pascal">The aggregate name in PascalCase.</param>
-    /// <returns>The qualified tenant type names, the erase parameter type, and the using namespaces.</returns>
-    private static (List<string>? Types, string? EraseType, List<string>? Usings) TenantFactsOf(
+    /// <returns>The qualified tenant type names, the erase parameter type, the using namespaces, whether a guard load is declared, its tenant parameter type, and whether the tenant types came from the interface.</returns>
+    private static (List<string>? Types, string? EraseType, List<string>? Usings, bool DeclaresGuardLoad, string? GuardTenantType, bool HasInterfaceTenantTypes) TenantFactsOf(
         ProjectModel model,
         SyncTarget target,
         string moduleFolder,
@@ -448,6 +497,8 @@ static class EfCoreRepositoriesRenderer
         var seenTypes = new HashSet<string>(StringComparer.Ordinal);
         var usings = new SortedSet<string>(StringComparer.Ordinal);
         string? eraseType = null;
+        var declaresGuardLoad = false;
+        string? guardTenantType = null;
         var expectedInterface = "I" + pascal + "Repository";
         var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
         var roots = new[]
@@ -542,9 +593,20 @@ static class EfCoreRepositoriesRenderer
                     {
                         eraseType ??= Qualify(TypeTextOf(parameters[0].Type));
                     }
+                    else if (method.Identifier.ValueText == "GetForGuardAsync")
+                    {
+                        declaresGuardLoad = true;
+
+                        if (count >= 2)
+                        {
+                            guardTenantType ??= Qualify(TypeTextOf(parameters[0].Type));
+                        }
+                    }
                 }
             }
         }
+
+        var hasInterfaceTenantTypes = types.Count > 0;
 
         if (types.Count == 0 && model.Config.TenancyTenantTerm is { Length: > 0 } tenantTerm)
         {
@@ -567,7 +629,10 @@ static class EfCoreRepositoriesRenderer
         return (
             types.Count > 0 ? types : null,
             eraseType,
-            usings.Count > 0 ? [.. usings] : null);
+            usings.Count > 0 ? [.. usings] : null,
+            declaresGuardLoad,
+            guardTenantType,
+            hasInterfaceTenantTypes);
     }
 
     /// <summary>Resolves the typed-ID namespace for <paramref name="typeName"/> from aggregate or actor records in the model.</summary>
@@ -743,12 +808,122 @@ static class EfCoreRepositoriesRenderer
     /// <summary>The use-case verbs that declare the removal of the aggregate they write.</summary>
     private static readonly HashSet<string> DeletionVerbs = new(StringComparer.Ordinal) { "remove", "delete", "erase" };
 
-    /// <summary>The DbContext type and namespace of one module: the canonical module DbContext in the module Infrastructure Persistence namespace.</summary>
-    /// <param name="module">The kebab-case module name.</param>
-    /// <param name="moduleNamespace">The resolved C# namespace of the module.</param>
-    /// <returns>The DbContext type name and its namespace.</returns>
-    private static (string TypeName, string? NamespaceName) DbContextOf(string module, string moduleNamespace) =>
-        (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
+    /// <summary>
+    ///     Fails loudly when an aggregate that requires <c>EraseWorkspaceAsync</c> carries its
+    ///     tenant property outside the mapped scalar columns: the EF Core configuration maps
+    ///     only the identity and indexed fields as columns, so a workspace erase over an
+    ///     unmapped tenant property would have no tenant column to delete by. An aggregate
+    ///     requires the erase when its repository interface declares it, when its interface
+    ///     declares tenant-scoped overloads over a tenant property the record declares, when
+    ///     the configured tenancy term names a tenant property the record declares, or when a
+    ///     tenant-scoped index rides on a declared <c>TenantId</c> property.
+    /// </summary>
+    /// <param name="model">The built project model holding the tenancy configuration.</param>
+    /// <param name="record">The aggregate record.</param>
+    /// <param name="tenantTypes">The resolved tenant identifier type names, or null for Guid style.</param>
+    /// <param name="eraseType">The erase workspace parameter type the repository interface declares, or null when it declares none.</param>
+    /// <param name="guardTenantType">The tenant identifier type of a tenant-scoped guard load the interface declares, or null.</param>
+    /// <param name="hasInterfaceTenantTypes">Whether the tenant types came from the repository interface rather than the tenancy fallback.</param>
+    /// <exception cref="InvalidOperationException">The aggregate requires a workspace erase but its tenant property is not an indexed scalar column.</exception>
+    private static void EnsureEraseTenantColumnMapped(
+        ProjectModel model,
+        Record record,
+        List<string>? tenantTypes,
+        string? eraseType,
+        string? guardTenantType,
+        bool hasInterfaceTenantTypes)
+    {
+        var declared = DeclaredPropertyNamesOf(record);
+        var tenancyProperty = model.Config.TenancyTenantTerm is { Length: > 0 } term
+            ? SyncNaming.ModulePascal(term) + "Id"
+            : null;
+        var candidates = new List<string>();
+
+        void AddCandidate(string? typeText)
+        {
+            if (typeText is not { Length: > 0 } text)
+            {
+                return;
+            }
+
+            var simple = TenantParamOf(text).SimpleName;
+
+            if (simple.Length > 0
+                && !string.Equals(simple, "Guid", StringComparison.Ordinal)
+                && !candidates.Contains(simple, StringComparer.Ordinal))
+            {
+                candidates.Add(simple);
+            }
+        }
+
+        AddCandidate(eraseType);
+
+        if (tenantTypes is { Count: > 0 })
+        {
+            AddCandidate(tenantTypes[0]);
+        }
+
+        AddCandidate(guardTenantType);
+
+        if (tenancyProperty is not null && !candidates.Contains(tenancyProperty, StringComparer.Ordinal))
+        {
+            candidates.Add(tenancyProperty);
+        }
+
+        var tenantProperty = candidates.FirstOrDefault(candidate => declared.Contains(candidate))
+            ?? candidates.FirstOrDefault()
+            ?? (declared.Contains("TenantId") ? "TenantId" : null);
+
+        if (tenantProperty is null)
+        {
+            return;
+        }
+
+        var requiresErase = eraseType is not null
+            || (tenancyProperty is not null && declared.Contains(tenancyProperty))
+            || (hasInterfaceTenantTypes && declared.Contains(tenantProperty))
+            || (string.Equals(tenantProperty, "TenantId", StringComparison.Ordinal)
+                && SyncPlan.IndexesOf(record).Any(index => index.TenantScoped));
+
+        if (!requiresErase)
+        {
+            return;
+        }
+
+        var mapped = new HashSet<string>(
+            SyncPlan.IndexesOf(record).SelectMany(index => index.Fields).Select(SyncNaming.SanitizeConstName),
+            StringComparer.Ordinal);
+        mapped.Add("Id");
+
+        if (!mapped.Contains(tenantProperty))
+        {
+            throw new InvalidOperationException(
+                $"Aggregate '{record.Id}' requires EraseWorkspaceAsync over tenant property '{tenantProperty}', but that property is not mapped as an indexed scalar column. Declare an index over the tenant property so the EF Core configuration maps its column before sync emits the workspace erase.");
+        }
+    }
+
+    /// <summary>The PascalCase property names the aggregate record declares in its parts, fields, and data entries.</summary>
+    /// <param name="record">The aggregate record.</param>
+    /// <returns>The declared property names.</returns>
+    private static HashSet<string> DeclaredPropertyNamesOf(Record record)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var field in new[] { RecordFields.Parts, RecordFields.Fields, "data" })
+        {
+            foreach (var entry in record.Objects(field))
+            {
+                var name = SyncPlan.EntryText(entry, RecordFields.Name);
+
+                if (name.Length > 0)
+                {
+                    names.Add(SyncNaming.SanitizeConstName(name));
+                }
+            }
+        }
+
+        return names;
+    }
 
     /// <summary>Whether a hand-written repository under another class name already implements the aggregate's repository interface in the current module. A hand-written class carrying the generated class name is a namesake handled separately and never counts here.</summary>
     /// <param name="model">The built project model holding the code read.</param>
@@ -888,6 +1063,7 @@ static class EfCoreRepositoriesRenderer
     {
         var kebab = Naming.Kebab(name);
         string? generic = null;
+        string? categoryNotFound = null;
 
         foreach (RefusalEntry entry in model.RefusalSets)
         {
@@ -912,9 +1088,15 @@ static class EfCoreRepositoriesRenderer
             {
                 generic ??= refusalName;
             }
+            else if (entry.Status == 404
+                && (refusalName.EndsWith("-not-found", StringComparison.Ordinal)
+                    || refusalName.EndsWith("-unknown", StringComparison.Ordinal)))
+            {
+                categoryNotFound ??= refusalName;
+            }
         }
 
-        return DomainExceptionsRenderer.NameOf(name, generic ?? "not-found");
+        return DomainExceptionsRenderer.NameOf(name, generic ?? categoryNotFound ?? "not-found");
     }
 
     /// <summary>

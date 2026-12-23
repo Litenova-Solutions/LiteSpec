@@ -12,6 +12,7 @@ namespace __NAMESPACE__.Platform.Http;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class CastPeople
 {
+    /// <summary>The generated cast person Ava for development and test seeding.</summary>
     public static readonly CastPerson Ava = new(
         "person/ava",
         "ava",
@@ -20,6 +21,7 @@ public static class CastPeople
         null,
         "ava@example.com",
         "Opens the Health workspace to look over her recorded check-ins.");
+    /// <summary>Every generated cast person for development and test seeding.</summary>
     public static readonly IReadOnlyList<CastPerson> All = [Ava];
 }
 #endif

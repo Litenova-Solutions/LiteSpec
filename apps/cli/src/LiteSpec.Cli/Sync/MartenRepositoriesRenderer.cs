@@ -504,7 +504,9 @@ static class MartenRepositoriesRenderer
     /// <param name="files">The output list to append generated files to.</param>
     internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
     {
-        if (!string.Equals(model.Config.DotnetPersistenceOrm, "marten", StringComparison.OrdinalIgnoreCase))
+        var persistence = PersistenceResolution.Resolve(model, target);
+
+        if (!persistence.IsMarten)
         {
             return;
         }

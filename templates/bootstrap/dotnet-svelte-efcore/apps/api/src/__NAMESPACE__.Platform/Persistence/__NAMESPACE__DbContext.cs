@@ -1,6 +1,8 @@
 using LiteBus.Outbox.Storage.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using __NAMESPACE__.Kernel.Values;
 using __NAMESPACE__.Platform.Modules;
 
 namespace __NAMESPACE__.Platform.Persistence;
@@ -10,8 +12,8 @@ namespace __NAMESPACE__.Platform.Persistence;
 /// and per query, holding every aggregate root this host runs and the
 /// transactional outbox rows staged in the same commit. Each module registers
 /// its entity configurations as model configuration actions, and the context
-/// applies every registered action, the outbox mapping, and <c>snake_case</c>
-/// naming to tables, columns, and indexes. The single LiteBus EF Core unit of
+/// applies every registered action, the outbox mapping, the typed identifier
+/// converters, and <c>snake_case</c> naming to tables, columns, and indexes. The single LiteBus EF Core unit of
 /// work registered by <see cref="PlatformComposition" /> commits this context
 /// once per command, so no handler or repository saves changes itself.
 /// </summary>
@@ -52,6 +54,7 @@ public class __NAMESPACE__DbContext : DbContext, IReadDbContext, IOutboxDbContex
         modelBuilder.GetModelBuilderConfiguration(
             new EntityFrameworkCoreOutboxStoreOptions(),
             LiteBus.Storage.EntityFrameworkCore.EfCoreStorageProvider.Sqlite);
+        ApplyTypedIdConverters(modelBuilder);
         ApplySnakeCaseNames(modelBuilder);
     }
 
@@ -74,6 +77,55 @@ public class __NAMESPACE__DbContext : DbContext, IReadDbContext, IOutboxDbContex
                 index.SetDatabaseName(ToSnakeCase(index.GetDatabaseName() ?? string.Empty));
             }
         }
+    }
+
+    /// <summary>
+    /// Stores every typed identifier property as its bare GUID column value through
+    /// <see cref="TypedIdValueConverter{TId}" /> or its nullable form, so entity configurations map
+    /// typed identifiers by column name alone and queries compare the GUID value.
+    /// </summary>
+    /// <param name="modelBuilder">The model being built.</param>
+    private static void ApplyTypedIdConverters(ModelBuilder modelBuilder)
+    {
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetProperties())
+            {
+                if (property.GetValueConverter() is not null)
+                {
+                    continue;
+                }
+
+                var converter = TypedIdConverterOf(property.ClrType);
+
+                if (converter is not null)
+                {
+                    property.SetValueConverter(converter);
+                }
+            }
+        }
+    }
+
+    /// <summary>Builds the typed identifier converter of one property type, or null when the type is no typed identifier.</summary>
+    /// <param name="propertyType">The CLR type of the mapped property.</param>
+    /// <returns>The value converter, or null for a non-identifier property.</returns>
+    private static ValueConverter? TypedIdConverterOf(Type propertyType)
+    {
+        if (propertyType.IsValueType
+            && typeof(ITypedId).IsAssignableFrom(propertyType))
+        {
+            var converterType = typeof(TypedIdValueConverter<>).MakeGenericType(propertyType);
+            return (ValueConverter)Activator.CreateInstance(converterType)!;
+        }
+
+        if (Nullable.GetUnderlyingType(propertyType) is { } underlying
+            && typeof(ITypedId).IsAssignableFrom(underlying))
+        {
+            var converterType = typeof(TypedIdNullableValueConverter<>).MakeGenericType(underlying);
+            return (ValueConverter)Activator.CreateInstance(converterType)!;
+        }
+
+        return null;
     }
 
     /// <summary>Converts one PascalCase or camelCase name to <c>snake_case</c>.</summary>

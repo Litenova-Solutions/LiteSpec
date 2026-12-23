@@ -1,0 +1,11 @@
+type: waiver
+id: waiver/starter-notification-effect
+title: Starter Notification Effect
+summary: The starter records the notification effect without a sending code path in the handler.
+kind: lasting
+waives:
+- effect-unimplemented
+appliesTo:
+- use-case/health.record-check-in
+reason: The record-check-in use case declares the check-in-recorded mail notification, and the starter generates its dispatcher and sender adapter; the generated command handler does not send it.
+consequences: Recording a check-in does not send the mail in the starter; a consumer wires the dispatch when it adopts the starter.

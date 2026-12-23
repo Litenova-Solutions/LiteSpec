@@ -529,6 +529,7 @@ static class StandardsFixture
         {
             ("dotnet-svelte", "postgresql", "marten"),
             ("dotnet-svelte-efcore", "sqlite", "efcore"),
+            ("dotnet-svelte-efcore-postgresql", "postgresql", "efcore"),
         })
         {
             var prefix = $"templates/bootstrap/{template}";

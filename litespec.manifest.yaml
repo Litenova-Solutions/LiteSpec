@@ -70,6 +70,7 @@ packages:
     LiteBus.Analyzers: 8.3+
     LiteBus.Auditing: 8.3+
     LiteBus.Auditing.Abstractions: 8.3+
+    LiteBus.Auditing.Storage.EntityFrameworkCore: 8.3+
     LiteBus.Auditing.Storage.Marten: 8.3+
     LiteBus.Auditing.Storage.Sqlite: 8.3+
     LiteBus.Commands: 8.3+

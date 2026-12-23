@@ -12,6 +12,7 @@ namespace __NAMESPACE__.Platform.Http;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class CastFigures
 {
+    /// <summary>Every generated cast figure for development and test seeding.</summary>
     public static readonly IReadOnlyList<CastFigure> All = [];
 }
 #endif

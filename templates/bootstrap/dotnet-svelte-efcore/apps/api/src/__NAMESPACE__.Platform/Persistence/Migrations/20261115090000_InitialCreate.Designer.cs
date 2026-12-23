@@ -151,17 +151,10 @@ partial class InitialCreate
                     .HasColumnType("TEXT")
                     .HasColumnName("id");
 
-                b.Property<string>("Amount")
+                b.Property<string>("Payload")
+                    .IsRequired()
                     .HasColumnType("TEXT")
-                    .HasColumnName("amount");
-
-                b.Property<string>("Note")
-                    .HasColumnType("TEXT")
-                    .HasColumnName("note");
-
-                b.Property<DateTimeOffset>("RecordedAt")
-                    .HasColumnType("TEXT")
-                    .HasColumnName("recorded_at");
+                    .HasColumnName("payload");
 
                 b.Property<string>("State")
                     .IsRequired()

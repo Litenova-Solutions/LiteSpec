@@ -78,6 +78,11 @@ static class PersistenceRegistryRenderer
         string DbContextNamespace,
         IReadOnlyList<DbContextEntity> Entities);
 
+    /// <summary>One unique constraint the PostgreSQL EF Core fault refusal classifier maps: its database constraint name and the refusal code a violation answers.</summary>
+    /// <param name="ConstraintName">The database constraint name, such as uq_shelf_label.</param>
+    /// <param name="Refusal">The refusal code a repeated write on the constraint answers, such as lending.copy-already-registered.</param>
+    public sealed record UniqueConstraintRefusal(string ConstraintName, string Refusal);
+
     /// <summary>
     ///     Renders one module persistence registry as C#: the header and one generated
     ///     static class holding the typed identifiers, the value wrappers, the closed-set
@@ -414,13 +419,122 @@ static class PersistenceRegistryRenderer
         return SyncNaming.JoinLines(lines);
     }
 
+    /// <summary>
+    ///     Renders the generated PostgreSQL EF Core fault refusal classifier as C#: a
+    ///     sealed class implementing the LiteBus fault refusal classifier contract. An
+    ///     EF Core concurrency fault anywhere in the exception chain answers the shared
+    ///     concurrency conflict refusal, and a PostgreSQL unique violation (23505)
+    ///     found in the inner chain of a database update fault answers, by constraint
+    ///     name, the refusal the matching declared unique index states. Every other
+    ///     fault passes through untouched, so unexpected database faults propagate.
+    /// </summary>
+    /// <param name="typeName">The classifier type name, such as LibraryPostgreSqlEfCoreFaultRefusalClassifier.</param>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="uniqueConstraintRefusals">The unique constraint names and their refusal codes, in constraint name order.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderPostgreSqlEfCoreFaultRefusalClassifier(
+        string typeName,
+        string @namespace,
+        List<UniqueConstraintRefusal> uniqueConstraintRefusals,
+        string version)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "LiteBus.Messaging.Abstractions",
+            "Microsoft.EntityFrameworkCore",
+            "Npgsql",
+            "System",
+            "System.CodeDom.Compiler",
+            "System.Collections.Generic",
+        };
+
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(
+            $"The generated fault refusal classifier for PostgreSQL with EF Core: a concurrency fault answers the\nconcurrency conflict refusal, a unique violation answers the refusal its constraint declares, and every other fault propagates.",
+            ""));
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
+        lines.Add($"public sealed class {typeName} : IFaultRefusalClassifier");
+        lines.Add("{");
+
+        if (uniqueConstraintRefusals.Count == 0)
+        {
+            lines.Add("    private static readonly Dictionary<string, string> UniqueConstraintRefusals = new(StringComparer.OrdinalIgnoreCase);");
+        }
+        else
+        {
+            lines.Add("    private static readonly Dictionary<string, string> UniqueConstraintRefusals = new(StringComparer.OrdinalIgnoreCase)");
+            lines.Add("    {");
+
+            foreach (var uniqueConstraintRefusal in uniqueConstraintRefusals)
+            {
+                lines.Add($"        [\"{SyncNaming.EscapeLiteral(uniqueConstraintRefusal.ConstraintName)}\"] = \"{SyncNaming.EscapeLiteral(uniqueConstraintRefusal.Refusal)}\",");
+            }
+
+            lines.Add("    };");
+        }
+
+        lines.Add("");
+        lines.Add("    /// <inheritdoc />");
+        lines.Add("    public bool TryClassify(Exception exception, out Refusal refusal)");
+        lines.Add("    {");
+        lines.Add("        for (var current = exception; current is not null; current = current.InnerException)");
+        lines.Add("        {");
+        lines.Add("            if (current is DbUpdateConcurrencyException)");
+        lines.Add("            {");
+        lines.Add("                refusal = Refusal.Denied(");
+        lines.Add("                    \"The stored record was changed by a concurrent update; reload it and retry.\",");
+        lines.Add("                    \"concurrency.conflict\");");
+        lines.Add("                return true;");
+        lines.Add("            }");
+        lines.Add("");
+        lines.Add("            if (current is DbUpdateException)");
+        lines.Add("            {");
+        lines.Add("                for (var inner = current.InnerException; inner is not null; inner = inner.InnerException)");
+        lines.Add("                {");
+        lines.Add("                    if (inner is PostgresException postgres");
+        lines.Add("                        && string.Equals(postgres.SqlState, \"23505\", StringComparison.Ordinal)");
+        lines.Add("                        && postgres.ConstraintName is { Length: > 0 } constraint");
+        lines.Add("                        && UniqueConstraintRefusals.TryGetValue(constraint, out var code))");
+        lines.Add("                    {");
+        lines.Add("                        refusal = Refusal.Denied(");
+        lines.Add("                            $\"A conflicting record already exists for the '{constraint}' unique constraint.\",");
+        lines.Add("                            code);");
+        lines.Add("                        return true;");
+        lines.Add("                    }");
+        lines.Add("                }");
+        lines.Add("            }");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        refusal = default;");
+        lines.Add("        return false;");
+        lines.Add("    }");
+        lines.Add("}");
+
+        TrimRenderedUsings(lines, @namespace);
+
+        return SyncNaming.JoinLines(lines);
+    }
+
     /// <summary>Collects the generated product DbContext wiring file under the EF Core binding: one set and one configuration registration per stored aggregate and read model, written once in the product Platform persistence folder when one exists and otherwise beside the first module Persistence folder.</summary>
     /// <param name="model">The built project model holding the aggregate and read-model records.</param>
     /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
     /// <param name="files">The output list to append the generated file to.</param>
     public static void CollectDbContext(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
     {
-        if (DbContextSpecOf(model, target) is not var (path, wiring))
+        var persistence = PersistenceResolution.Resolve(model, target);
+
+        if (DbContextSpecOf(model, target, persistence) is not var (path, wiring))
         {
             return;
         }
@@ -434,13 +548,126 @@ static class PersistenceRegistryRenderer
         files.Add(new SyncPlan.SyncedFile(path, RenderDbContext(wiring, version)));
     }
 
+    /// <summary>Collects the generated PostgreSQL EF Core fault refusal classifier file under the PostgreSQL EF Core binding: one sealed classifier beside the generated product DbContext, mapping every declared unique constraint across all modules to its refusal code. A hand-written classifier file of the same name in the emission folder suppresses the generated file.</summary>
+    /// <param name="model">The built project model holding the aggregate and read-model records.</param>
+    /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
+    /// <param name="files">The output list to append the generated file to.</param>
+    public static void CollectPostgreSqlEfCoreFaultRefusalClassifier(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
+    {
+        var persistence = PersistenceResolution.Resolve(model, target);
+
+        if (!persistence.IsPostgreSql || !persistence.IsEfCore)
+        {
+            return;
+        }
+
+        string? firstModule = null;
+        string? firstRecordId = null;
+        string? root = null;
+
+        foreach (var record in model.Records
+            .Where(record => (record.Type == RecordTypes.Aggregate || record.Type == RecordTypes.ReadModel) && !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            var module = ModuleOf(record);
+            var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+            firstModule ??= module;
+            firstRecordId ??= record.Id;
+            root ??= moduleNamespace.Split('.')[0];
+        }
+
+        if (root is null || firstModule is null)
+        {
+            return;
+        }
+
+        var typeName = root + "PostgreSqlEfCoreFaultRefusalClassifier";
+        var folder = DbContextFolderOf(model, target, root, firstModule);
+        var path = Path.Combine(folder, $"{typeName}.generated.cs");
+
+        if (files.Any(file => string.Equals(file.AbsolutePath, path, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        if (!SyncPlan.CurrentOptions.BypassSuppression
+            && HandWrittenClassifierOf(folder, typeName) is { } suppressor)
+        {
+            SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                target.Kind,
+                firstModule,
+                firstRecordId ?? "",
+                PathText.Relative(model.Config.Root, path),
+                "suppressed",
+                PathText.Relative(model.Config.Root, suppressor.Path),
+                suppressor.Trigger,
+                $"Hand-written fault refusal classifier '{typeName}' suppresses the generated classifier file."));
+            return;
+        }
+
+        var version = LiteSpecHome.Version is { } release ? ReleaseVersion.PackageOf(release) : "unknown";
+        files.Add(new SyncPlan.SyncedFile(
+            path,
+            RenderPostgreSqlEfCoreFaultRefusalClassifier(
+                typeName,
+                root + ".Platform.Persistence",
+                UniqueConstraintRefusalsOf(model),
+                version)));
+    }
+
+    /// <summary>The unique constraint refusals the records declare across every module: one entry per declared unique index stating a refusal, keyed by the database constraint name the EF Core configuration writes, first declaration winning, in constraint name order.</summary>
+    /// <param name="model">The built project model holding the aggregate and read-model records.</param>
+    /// <returns>The unique constraint names and refusal codes, in constraint name order.</returns>
+    private static List<UniqueConstraintRefusal> UniqueConstraintRefusalsOf(ProjectModel model)
+    {
+        var refusals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var record in model.Records
+            .Where(record => (record.Type == RecordTypes.Aggregate || record.Type == RecordTypes.ReadModel) && !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            foreach (var index in SyncPlan.IndexesOf(record))
+            {
+                if (!index.Unique || index.Refusal.Length == 0)
+                {
+                    continue;
+                }
+
+                var databaseName = "uq_" + Naming.Snake(index.Name.Length > 0 ? index.Name : string.Join("_", index.Fields));
+                refusals.TryAdd(databaseName, index.Refusal);
+            }
+        }
+
+        return refusals
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => new UniqueConstraintRefusal(entry.Key, entry.Value))
+            .ToList();
+    }
+
+    /// <summary>The hand-written fault refusal classifier file standing in the emission folder, if one stands: a non-generated C# file named for the classifier type, unless deleted in the active adoption pass.</summary>
+    /// <param name="folder">The folder holding the generated classifier file.</param>
+    /// <param name="typeName">The classifier type name, such as LibraryPostgreSqlEfCoreFaultRefusalClassifier.</param>
+    /// <returns>The suppressing file path and trigger, or null when no hand-written classifier stands beside the generated wiring.</returns>
+    private static (string Path, string Trigger)? HandWrittenClassifierOf(string folder, string typeName)
+    {
+        var handWrittenPath = Path.Combine(folder, $"{typeName}.cs");
+
+        if (File.Exists(handWrittenPath) && !SyncPlan.IsDeletedPath(handWrittenPath))
+        {
+            return (handWrittenPath, "file-name");
+        }
+
+        return null;
+    }
+
     /// <summary>Resolves the output path and wiring of the canonical sealed product DbContext, or null outside the EF Core binding, without stored entities, or when a hand-written product DbContext already stands under the Platform or Hosts folder.</summary>
     /// <param name="model">The built project model holding the aggregate and read-model records.</param>
     /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
+    /// <param name="persistence">The resolved closed persistence binding.</param>
     /// <returns>The absolute file path and DbContext wiring, or null.</returns>
-    private static (string AbsolutePath, DbContextWiring Wiring)? DbContextSpecOf(ProjectModel model, SyncTarget target)
+    private static (string AbsolutePath, DbContextWiring Wiring)? DbContextSpecOf(ProjectModel model, SyncTarget target, PersistenceResolution persistence)
     {
-        if (!string.Equals(target.PersistenceDialect, "efcore", StringComparison.OrdinalIgnoreCase))
+        if (!persistence.IsEfCore)
         {
             return null;
         }
@@ -827,7 +1054,8 @@ static class PersistenceRegistryRenderer
             .ToList();
 
         var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target));
-        var isMarten = IsMartenDialect(model, target);
+        var persistence = PersistenceResolution.Resolve(model, target);
+        var isMarten = persistence.IsMarten;
 
         foreach (var group in aggregates
             .GroupBy(record => ModuleOf(record), StringComparer.Ordinal)
@@ -899,6 +1127,7 @@ static class PersistenceRegistryRenderer
         }
 
         CollectDbContext(model, target, files);
+        CollectPostgreSqlEfCoreFaultRefusalClassifier(model, target, files);
     }
 
     /// <summary>Whether the executable store JSON configuration class is emitted in its own file beside one module registry: never under the marten persistence dialect, never when a hand-written store configuration file or a hand-written store JSON configuration file for the module already owns the type, and never when a Platform project stands in the consumer without declaring the <c>IStoreJsonConfiguration</c> interface it implements. A hand-written suppressor does not suppress the registry file itself, and suppression is bypassed under a suppression-bypassing build.</summary>
@@ -946,21 +1175,6 @@ static class PersistenceRegistryRenderer
         }
 
         return null;
-    }
-
-    /// <summary>Whether the resolved persistence dialect of a persistence-registry target is marten: the declared target dialect when one is stated, otherwise the dialect the configured .NET persistence pairing implies, with efcore or sqlite resolving to efcore and every other pairing to marten.</summary>
-    /// <param name="model">The built project model holding the consumer configuration.</param>
-    /// <param name="target">The validated persistence-registry sync target.</param>
-    /// <returns>True when the resolved persistence dialect is marten.</returns>
-    private static bool IsMartenDialect(ProjectModel model, SyncTarget target)
-    {
-        if (target.PersistenceDialect is { Length: > 0 } declared)
-        {
-            return declared.StartsWith("marten", StringComparison.OrdinalIgnoreCase);
-        }
-
-        return !string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(model.Config.DotnetPersistenceProvider, "sqlite", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether a Platform project stands in the consumer: the configured Platform root exists on disk, a Platform folder for the product stands under <c>apps/api/src</c>, any <c>*.Platform</c> folder stands under <c>apps/api/src</c>, or a loaded source tree sits under a Platform folder.</summary>

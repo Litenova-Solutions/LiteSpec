@@ -33,8 +33,12 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>notFoundException</c> when the declaration names one, else the exception of the
 ///     source aggregate refusal set. The two closed persistence dialects render: <c>efcore</c>
 ///     through <c>IReadDbContext</c> and <c>marten</c> through <c>IQuerySession</c>. Marten
-///     closed-set state filters emit <c>MatchesSql(DocumentSql.StateIs*)</c> and short-circuit
-///     empty <c>in</c>-lists. A simple declarative handler is sealed and non-partial; only a use
+///     closed-set state filters emit <c>MatchesSql(DocumentSql.StateIs*)</c>. Empty
+///     <c>in</c>-lists short-circuit before any query on either dialect, so no database
+///     round trip runs for a filter that can match no row. On an EF Core aggregate source,
+///     filters and paging order may read only mapped columns (<c>Id</c>, <c>State</c>, the
+///     tenant property and indexed fields); any other member lives in the payload, so
+///     generation refuses. A simple declarative handler is sealed and non-partial; only a use
 ///     case whose record sets <c>customHandler: true</c> generates a partial handler declaring
 ///     <c>private partial Task&lt;{Result}&gt; ExecuteAsync(...)</c>, implemented in the hand-written companion.
 ///     A hand-written handler anywhere under the Application UseCases subtree suppresses generation unless the build bypasses suppression; every
@@ -310,11 +314,18 @@ static class QueryHandlersRenderer
         List<string>? warnings = null)
     {
         var shapeWarnings = warnings ?? errors;
-        var dialect = DialectOf(model, target);
+        string dialect;
 
-        if (dialect is null)
+        try
         {
-            errors.Add($"Sync target 'query-handlers' does not support persistenceDialect '{target.PersistenceDialect}'; use efcore or marten.");
+            dialect = PersistenceResolution.Resolve(model, target).Dialect;
+        }
+        catch (InvalidOperationException exception)
+        {
+            errors.Add(target.PersistenceDialect is { Length: > 0 } declared
+                && !SupportedDialects.Contains(declared)
+                ? $"Sync target 'query-handlers' does not support persistenceDialect '{declared}'; use efcore or marten."
+                : exception.Message);
             return;
         }
 
@@ -527,23 +538,6 @@ static class QueryHandlersRenderer
                 targetRelative,
                 "generated"));
         }
-    }
-
-    /// <summary>The persistence dialect of a query-handlers target: the declared dialect, or the one the configured ORM implies when none is stated.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="target">The validated sync target.</param>
-    /// <returns>The dialect name, or null when the declared dialect is unsupported.</returns>
-    private static string? DialectOf(ProjectModel model, SyncTarget target)
-    {
-        if (target.PersistenceDialect is { Length: > 0 } declared)
-        {
-            return SupportedDialects.Contains(declared) ? declared : null;
-        }
-
-        return string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(model.Config.DotnetPersistenceProvider, "sqlite", StringComparison.OrdinalIgnoreCase)
-            ? "efcore"
-            : "marten";
     }
 
     /// <summary>The consumer-relative path of one absolute path with forward slashes, for audit entries.</summary>
@@ -1044,6 +1038,59 @@ static class QueryHandlersRenderer
             SyncPlan.IndexesOf(source).SelectMany(index => index.Fields).Select(field => SyncNaming.SanitizeConstName(field)),
             StringComparer.Ordinal);
         indexedProperties.Add(identityMember.Property);
+
+        // A hybrid aggregate maps only Id, State, the tenant property and indexed fields
+        // to columns; every other property lives in the payload, so an EF Core filter or
+        // paging order on one would query a column that does not exist. Refuse loudly
+        // instead of emitting that query. Read models map every field, so they never refuse.
+        if (IsEfCore(dialect) && !isReadModel)
+        {
+            var declaredIndexedProperties = new HashSet<string>(
+                SyncPlan.IndexesOf(source).SelectMany(index => index.Fields).Select(field => SyncNaming.SanitizeConstName(field)),
+                StringComparer.Ordinal);
+            var sourceIdentityProperty = members.First(member => member.IsIdentity).Property;
+            var tenantProperty = filters.FirstOrDefault(filter => filter.IsTenant)?.MemberProperty
+                ?? (tenantInput is null ? null : MemberNamed(members, tenantInput.Name)?.Property)
+                ?? members.FirstOrDefault(member =>
+                    string.Equals(member.Property, "TenantId", StringComparison.Ordinal)
+                    || string.Equals(member.Property, "Tenant", StringComparison.Ordinal)
+                    || (tenantTerm.Length > 0
+                        && (string.Equals(member.Property, tenantTerm + "Id", StringComparison.Ordinal)
+                            || string.Equals(member.Property, tenantTerm, StringComparison.Ordinal))))?.Property;
+
+            bool IsMappedColumn(string property) =>
+                string.Equals(property, sourceIdentityProperty, StringComparison.Ordinal)
+                || declaredIndexedProperties.Contains(property)
+                || members.Any(member => member.IsState && string.Equals(member.Property, property, StringComparison.Ordinal))
+                || (tenantProperty is not null && string.Equals(property, tenantProperty, StringComparison.Ordinal));
+
+            string UnindexedRefusal(SourceMember member, string role) =>
+                $"Query '{record.Id}' {role} unindexed field '{member.Name}' ('{member.Property}') of aggregate '{source.Id}'; EF Core maps only Id, State, the tenant property and indexed fields to columns and carries every other property in the payload, so generation is refused. Add an index on '{member.Name}' to aggregate '{source.Id}' or read through a read model.";
+
+            foreach (var filter in filters)
+            {
+                if (!IsMappedColumn(filter.MemberProperty))
+                {
+                    error = UnindexedRefusal(
+                        members.First(member => string.Equals(member.Property, filter.MemberProperty, StringComparison.Ordinal)),
+                        "filters on");
+                    return false;
+                }
+            }
+
+            if (shape == "read-by-id" && !IsMappedColumn(identityMember.Property))
+            {
+                error = UnindexedRefusal(identityMember, "reads by");
+                return false;
+            }
+
+            if (orderMember is not null && !IsMappedColumn(orderMember.Property))
+            {
+                error = UnindexedRefusal(orderMember, "orders by");
+                return false;
+            }
+        }
+
         var usedFields = new List<DomainEventsRenderer.DomainEventField>();
         var usedSeen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -2058,6 +2105,7 @@ static class QueryHandlersRenderer
     {
         var kebab = Naming.Kebab(name);
         string? generic = null;
+        string? categoryNotFound = null;
 
         foreach (RefusalEntry entry in model.RefusalSets)
         {
@@ -2082,9 +2130,15 @@ static class QueryHandlersRenderer
             {
                 generic ??= refusalName;
             }
+            else if (entry.Status == 404
+                && (refusalName.EndsWith("-not-found", StringComparison.Ordinal)
+                    || refusalName.EndsWith("-unknown", StringComparison.Ordinal)))
+            {
+                categoryNotFound ??= refusalName;
+            }
         }
 
-        return DomainExceptionsRenderer.NameOf(name, generic ?? "not-found");
+        return DomainExceptionsRenderer.NameOf(name, generic ?? categoryNotFound ?? "not-found");
     }
 
     /// <summary>The folder segment holding the use case: its aggregate plural, or null for a module-level use case.</summary>
@@ -3614,10 +3668,7 @@ static class QueryHandlersRenderer
             AddLimitLines(lines, spec);
         }
 
-        if (IsMarten(spec.Dialect))
-        {
-            AddMartenShortCircuits(lines, spec);
-        }
+        AddEmptyInShortCircuits(lines, spec);
 
         if (IsEfCore(spec.Dialect))
         {
@@ -3716,10 +3767,10 @@ static class QueryHandlersRenderer
         }
     }
 
-    /// <summary>Adds the Marten empty <c>in</c>-list short-circuits before any PostgreSQL query: an empty list result for ListPaged, the not-found exception for ReadById.</summary>
+    /// <summary>Adds the empty <c>in</c>-list short-circuits before any query on either dialect: an empty list result for a list shape, the not-found exception for ReadById, so an empty filter list never reaches the database.</summary>
     /// <param name="lines">The output lines to append the guards to.</param>
     /// <param name="spec">The resolved handler specification.</param>
-    private static void AddMartenShortCircuits(List<string> lines, QueryHandlerSpec spec)
+    private static void AddEmptyInShortCircuits(List<string> lines, QueryHandlerSpec spec)
     {
         foreach (var filter in spec.Filters.Where(candidate => candidate.IsList))
         {
