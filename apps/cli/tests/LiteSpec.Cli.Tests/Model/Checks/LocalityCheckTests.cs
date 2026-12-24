@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Checks.Implementation;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
@@ -227,6 +230,40 @@ public sealed class LocalityCheckTests
         Assert.Equal("module/lending", finding.Subject);
     }
 
+    /// <summary>Dense Cyclic Module Graph Reports Every Pair Cycle Quickly And Deterministically.</summary>
+    /// <proves>litespec/core/model#keep-module-dependencies-free-of-cycles</proves>
+    [Fact]
+    public void DenseCyclicModuleGraphReportsQuicklyAndDeterministically()
+    {
+        using var temp = TestCli.Temp("checks");
+        const int moduleCount = 18;
+        var names = Enumerable.Range(0, moduleCount).Select(at => $"m{at:D2}").ToList();
+        var records = names.Select(name =>
+        {
+            var dependsOn = string.Join(", ", names.Where(other => other != name).Select(other => $"\"module/{other}\""));
+            return TestModel.Record(
+                "module",
+                $"module/{name}",
+                Path.Combine(temp.Path, ".litespec", "behavior", "modules", name, "module.yaml"),
+                $$"""{"dependsOn": [{{dependsOn}}]}""");
+        }).ToList();
+        var model = TestModel.Model(TestModel.Config(temp.Path), records.ToArray());
+
+        var expected = CycleFindings(model);
+
+        var watch = Stopwatch.StartNew();
+        var findings = CycleFindings(model);
+        watch.Stop();
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"Checking {moduleCount} fully connected modules took {watch.Elapsed}, over the two second limit.");
+        Assert.Equal(moduleCount * (moduleCount - 1) / 2, findings.Count);
+        Assert.All(findings, found => Assert.Equal("G", found.Tier));
+        Assert.Equal(expected.Select(found => found.Message).ToList(), findings.Select(found => found.Message).ToList());
+        Assert.Contains(
+            findings,
+            found => found.Message == "Module 'module/m00' holds a dependency cycle: module/m00 -> module/m01 -> module/m00. The edges are: 'module/m00' declares 'dependsOn' 'module/m01'; 'module/m01' declares 'dependsOn' 'module/m00'.");
+    }
+
     /// <summary>Queries Cycle Reports.</summary>
     /// <proves>litespec/core/model#keep-module-dependencies-free-of-cycles</proves>
     [Fact]
@@ -356,6 +393,16 @@ public sealed class LocalityCheckTests
             TestModel.Record("use-case", "use-case/finance.record-fine", Path.Combine(temp.Path, ".litespec", "behavior", "modules", "finance", "record-fine.yaml"), """{"kind": "command", "effects": [{"runs": "use-case/lending.borrow-copy", "timing": "inline"}]}"""));
 
         Assert.DoesNotContain("module-dependency-invalid", TestModel.Codes(model));
+    }
+
+    /// <summary>Runs the locality checks over the model and returns the module dependency findings they report.</summary>
+    /// <param name="model">The loaded project model holding every module record.</param>
+    /// <returns>The module-dependency-invalid findings the locality checks report.</returns>
+    static List<Finding> CycleFindings(ProjectModel model)
+    {
+        var findings = new List<Finding>();
+        LocalityChecks.Run(model, findings);
+        return findings.Where(found => found.Code == "module-dependency-invalid").ToList();
     }
 
     /// <summary>Writes one Contracts project referencing another Contracts project.</summary>

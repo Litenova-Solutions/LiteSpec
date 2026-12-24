@@ -656,14 +656,164 @@ internal static class LocalityChecks
         }
 
         var reported = new HashSet<string>(StringComparer.Ordinal);
+        var components = StronglyConnectedComponents(graph);
 
-        foreach (var start in graph.Keys.Order(StringComparer.Ordinal))
+        foreach (var component in components)
         {
-            var path = new List<string> { start };
-            var inPath = new HashSet<string>(StringComparer.Ordinal) { start };
+            var members = new HashSet<string>(component, StringComparer.Ordinal);
 
-            WalkCycle(model, graph, edges, start, path, inPath, reported, findings);
+            foreach (var from in component)
+            {
+                if (!graph.TryGetValue(from, out var targets))
+                {
+                    continue;
+                }
+
+                foreach (var to in targets)
+                {
+                    if (!members.Contains(to))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(from, to, StringComparison.Ordinal))
+                    {
+                        ReportCycle(model, [from], edges, reported, findings);
+                        continue;
+                    }
+
+                    if (ShortestPath(graph, members, to, from) is { } tail)
+                    {
+                        var cycle = new List<string>(tail.Count + 1) { from };
+                        cycle.AddRange(tail);
+                        ReportCycle(model, cycle, edges, reported, findings);
+                    }
+                }
+            }
         }
+    }
+
+    /// <summary>Computes the strongly connected components of the module graph in linear time with Tarjan's algorithm.</summary>
+    /// <param name="graph">The module graph by module identifier.</param>
+    /// <returns>The components in deterministic ordinal order, each sorted by module identifier.</returns>
+    private static List<List<string>> StronglyConnectedComponents(Dictionary<string, List<string>> graph)
+    {
+        var nextIndex = 0;
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+        var lowLink = new Dictionary<string, int>(StringComparer.Ordinal);
+        var onStack = new HashSet<string>(StringComparer.Ordinal);
+        var stack = new Stack<string>();
+        var components = new List<List<string>>();
+
+        void StrongConnect(string node)
+        {
+            indices[node] = nextIndex;
+            lowLink[node] = nextIndex;
+            nextIndex++;
+            stack.Push(node);
+            onStack.Add(node);
+
+            if (graph.TryGetValue(node, out var targets))
+            {
+                foreach (var target in targets)
+                {
+                    if (!indices.TryGetValue(target, out var targetIndex))
+                    {
+                        StrongConnect(target);
+                        if (lowLink[target] < lowLink[node])
+                        {
+                            lowLink[node] = lowLink[target];
+                        }
+                    }
+                    else if (onStack.Contains(target) && targetIndex < lowLink[node])
+                    {
+                        lowLink[node] = targetIndex;
+                    }
+                }
+            }
+
+            if (lowLink[node] == indices[node])
+            {
+                var component = new List<string>();
+                while (true)
+                {
+                    var member = stack.Pop();
+                    onStack.Remove(member);
+                    component.Add(member);
+                    if (string.Equals(member, node, StringComparison.Ordinal))
+                    {
+                        break;
+                    }
+                }
+
+                component.Sort(StringComparer.Ordinal);
+                components.Add(component);
+            }
+        }
+
+        foreach (var node in graph.Keys.Order(StringComparer.Ordinal))
+        {
+            if (!indices.ContainsKey(node))
+            {
+                StrongConnect(node);
+            }
+        }
+
+        components.Sort((left, right) => string.Compare(left[0], right[0], StringComparison.Ordinal));
+        return components;
+    }
+
+    /// <summary>Finds a shortest directed path from <paramref name="start"/> to <paramref name="goal"/> inside one strongly connected component.</summary>
+    /// <param name="graph">The module graph by module identifier.</param>
+    /// <param name="members">The module identifiers belonging to the component.</param>
+    /// <param name="start">The starting node.</param>
+    /// <param name="goal">The target node.</param>
+    /// <returns>The path from <paramref name="start"/> to <paramref name="goal"/> excluding <paramref name="goal"/>'s closing edge, or null if unreachable.</returns>
+    private static List<string>? ShortestPath(
+        Dictionary<string, List<string>> graph,
+        HashSet<string> members,
+        string start,
+        string goal)
+    {
+        var previous = new Dictionary<string, string?>(StringComparer.Ordinal) { [start] = null };
+        var queue = new Queue<string>();
+        queue.Enqueue(start);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!graph.TryGetValue(current, out var targets))
+            {
+                continue;
+            }
+
+            foreach (var next in targets)
+            {
+                if (!members.Contains(next))
+                {
+                    continue;
+                }
+
+                if (string.Equals(next, goal, StringComparison.Ordinal))
+                {
+                    var path = new List<string>();
+                    for (var cursor = current; cursor is not null; cursor = previous[cursor])
+                    {
+                        path.Add(cursor);
+                    }
+
+                    path.Reverse();
+                    return path;
+                }
+
+                if (previous.TryAdd(next, current))
+                {
+                    queue.Enqueue(next);
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Adds one edge per declared module dependency.</summary>
@@ -980,46 +1130,6 @@ internal static class LocalityChecks
         }
 
         labels.Add(label);
-    }
-
-    /// <summary>Walks the module graph depth-first from one node, reporting each loop back to the start.</summary>
-    /// <param name="model">The loaded project model that resolves each module in a found cycle.</param>
-    /// <param name="graph">The module graph by module identifier.</param>
-    /// <param name="edges">The edge labels by hop.</param>
-    /// <param name="current">The node the walk stands on.</param>
-    /// <param name="path">The nodes on the current walk, starting with the start node.</param>
-    /// <param name="inPath">The nodes on the current walk, for constant-time membership.</param>
-    /// <param name="reported">The cycle keys already reported, so each cycle reports once.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void WalkCycle(
-        ProjectModel model,
-        Dictionary<string, List<string>> graph,
-        Dictionary<(string From, string To), HashSet<string>> edges,
-        string current,
-        List<string> path,
-        HashSet<string> inPath,
-        HashSet<string> reported,
-        List<Finding> findings)
-    {
-        if (!graph.TryGetValue(current, out var targets))
-        {
-            return;
-        }
-
-        foreach (var next in targets)
-        {
-            if (next == path[0] && path.Count >= 1)
-            {
-                ReportCycle(model, path, edges, reported, findings);
-            }
-            else if (inPath.Add(next))
-            {
-                path.Add(next);
-                WalkCycle(model, graph, edges, next, path, inPath, reported, findings);
-                path.RemoveAt(path.Count - 1);
-                inPath.Remove(next);
-            }
-        }
     }
 
     /// <summary>Reports one found module cycle once, in canonical order starting at the smallest identifier, naming the edges that close it.</summary>

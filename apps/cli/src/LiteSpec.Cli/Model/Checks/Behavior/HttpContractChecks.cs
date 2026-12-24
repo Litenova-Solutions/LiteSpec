@@ -56,7 +56,7 @@ internal static class HttpContractChecks
                 findings.Add(new Finding("http-contract-missing", $"Use case '{useCase.Id}' is reached via an api or browser entry point and declares no http method and route.", useCase.File, useCase.Line, SubjectOf(useCase)));
             }
         }
-        else if (kind == "query" && method != "GET")
+        else if (kind == "query" && method != "GET" && !(method == "POST" && HasStructuredCallerInput(useCase)))
         {
             findings.Add(new Finding("http-contract-missing", $"Use case '{useCase.Id}' is a query reached via an api or browser entry point and declares http method '{method}' instead of GET.", useCase.File, useCase.Line, SubjectOf(useCase)));
         }
@@ -64,6 +64,45 @@ internal static class HttpContractChecks
         {
             findings.Add(new Finding("http-contract-missing", $"Use case '{useCase.Id}' is a command reached via an api or browser entry point and declares http method 'GET'.", useCase.File, useCase.Line, SubjectOf(useCase)));
         }
+    }
+
+    /// <summary>Whether the use case declares a caller-supplied structured object or list-of-objects input that cannot bind from a GET query string.</summary>
+    /// <param name="useCase">The use case record whose inputs are inspected.</param>
+    /// <returns>True when at least one caller input requires a structured JSON request body.</returns>
+    private static bool HasStructuredCallerInput(Record useCase)
+    {
+        foreach (var entry in useCase.Objects(RecordFields.Inputs))
+        {
+            var origin = Str(entry, RecordFields.Origin);
+            if (origin is not null && !string.Equals(origin, "caller", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var type = Str(entry, RecordFields.Type);
+            if (string.Equals(type, "object", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (string.Equals(type, "list", StringComparison.Ordinal))
+            {
+                if (entry.TryGetProperty(RecordFields.Fields, out var fields) && fields.ValueKind == JsonValueKind.Array && fields.GetArrayLength() > 0)
+                {
+                    return true;
+                }
+
+                if (entry.TryGetProperty("items", out var items)
+                    && items.ValueKind == JsonValueKind.Object
+                    && (string.Equals(Str(items, RecordFields.Type), "object", StringComparison.Ordinal)
+                        || (items.TryGetProperty(RecordFields.Fields, out var itemFields) && itemFields.ValueKind == JsonValueKind.Array && itemFields.GetArrayLength() > 0)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Reports route placeholders no declared input holds, and created tokens no declared output holds. Every route placeholder must name a declared input, but a declared input need not appear in the route, because body and query inputs do not sit in it.</summary>
