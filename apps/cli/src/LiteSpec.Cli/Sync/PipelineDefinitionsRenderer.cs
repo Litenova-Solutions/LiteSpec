@@ -2560,8 +2560,18 @@ static class PipelineDefinitionsRenderer
     /// <returns>The member read with its ToString suffix.</returns>
     private static string AuditMemberTextOf(Record useCase, string member, string prefix)
     {
-        var type = prefix == "result" ? OutputTypeOf(useCase, member) : InputTypeOf(useCase, member);
+        var input = prefix == "result"
+            ? null
+            : InputsOf(useCase).FirstOrDefault(candidate => string.Equals(candidate.PascalName, member, StringComparison.Ordinal));
+        var type = prefix == "result" ? OutputTypeOf(useCase, member) : input?.Type;
         var access = $"{prefix}.{member}";
+
+        if (input is { Optional: true })
+        {
+            return IsTypedIdType(type)
+                ? $"{access}?.Value.ToString() ?? string.Empty"
+                : $"{access}?.ToString() ?? string.Empty";
+        }
 
         return IsTypedIdType(type) ? $"{access}.Value.ToString()" : $"{access}.ToString()";
     }

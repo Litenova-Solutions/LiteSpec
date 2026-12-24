@@ -38,7 +38,7 @@ public sealed class ExtendLoanEndpoint : IEndpoint
                 "use-case/lending.extend-loan",
                 "command",
                 ["permission/borrow-copy"],
-                [new LiteSpecRefusal("lending.extension-refused", 422, "precondition")],
+                [new LiteSpecRefusal("authorization.forbidden", 403, "forbidden"), new LiteSpecRefusal("lending.extension-refused", 422, "precondition"), new LiteSpecRefusal("not-found", 404, "not-found")],
                 []));
     }
 

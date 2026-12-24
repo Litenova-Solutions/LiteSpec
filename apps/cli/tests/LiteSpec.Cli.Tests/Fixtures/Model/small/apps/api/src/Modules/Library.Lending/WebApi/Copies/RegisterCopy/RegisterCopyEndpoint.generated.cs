@@ -38,7 +38,7 @@ public sealed class RegisterCopyEndpoint : IEndpoint
                 "use-case/lending.register-copy",
                 "command",
                 ["permission/manage-copies"],
-                [new LiteSpecRefusal("lending.copy-already-registered", 409, "conflict")],
+                [new LiteSpecRefusal("authorization.forbidden", 403, "forbidden"), new LiteSpecRefusal("lending.copy-already-registered", 409, "conflict"), new LiteSpecRefusal("not-found", 404, "not-found")],
                 []));
     }
 

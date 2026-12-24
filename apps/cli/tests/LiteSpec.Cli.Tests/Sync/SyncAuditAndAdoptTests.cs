@@ -843,6 +843,30 @@ public sealed class SyncAuditAndAdoptTests
             && candidate.Message.Contains("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>A nested type in another module sharing a generated aggregate's simple name never pairs as its suppressor.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NestedTypeInAnotherModuleNeverPairsAsSuppressor()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var otherModuleDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Catalog", "Domain", "Kinds");
+        Directory.CreateDirectory(otherModuleDir);
+        var nestedFile = Path.Combine(otherModuleDir, "ItemKind.cs");
+        File.WriteAllText(
+            nestedFile,
+            "namespace Library.Catalog.Domain.Kinds;\n\ninternal abstract record ItemKind { public sealed record Loan : ItemKind; }\n");
+
+        var generatedTarget = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Loan.generated.cs");
+        var candidates = new SyncAudit.CandidateIndex([nestedFile]);
+        var suppressor = SyncAudit.BestSuppressor(
+            new SyncPlan.SyncedFile(generatedTarget, ""),
+            candidates,
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+        Assert.Null(suppressor);
+    }
+
     /// <summary>A hand-written partial type with no generated counterpart outside the four sanctioned partial hook slots reports generated-partial-unauthorized at blocking level S.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

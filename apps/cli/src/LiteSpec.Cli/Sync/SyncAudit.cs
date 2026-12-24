@@ -854,6 +854,7 @@ static class SyncAudit
     {
         var folder = Path.GetDirectoryName(generated.AbsolutePath) ?? "";
         var stem = GeneratedStem(generated.AbsolutePath);
+        var generatedModule = ModuleSegmentOf(generated.AbsolutePath);
 
         string? BestFrom(List<string> bucket, bool ignorePaired = false)
         {
@@ -863,6 +864,16 @@ static class SyncAudit
                 if (string.Equals(candidate, generated.AbsolutePath, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
+                }
+
+                if (generatedModule is not null)
+                {
+                    var candidateModule = ModuleSegmentOf(candidate);
+                    if (candidateModule is not null
+                        && !string.Equals(generatedModule, candidateModule, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
                 }
 
                 if (ignorePaired || !paired.Contains(candidate))
@@ -913,6 +924,24 @@ static class SyncAudit
             ?? BestFrom(candidates.ByStem(stem), ignorePaired: true)
             ?? recorded
             ?? BestFrom(candidates.ByDeclaredType(stem), ignorePaired: true);
+    }
+
+    /// <summary>The module directory segment directly under <c>Modules/</c>, or null when the path does not sit under a module folder.</summary>
+    /// <param name="absolutePath">The absolute file path.</param>
+    /// <returns>The module folder name, or null.</returns>
+    static string? ModuleSegmentOf(string absolutePath)
+    {
+        var normalized = absolutePath.Replace('\\', '/');
+        var marker = "/Modules/";
+        var index = normalized.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var start = index + marker.Length;
+        var slash = normalized.IndexOf('/', start);
+        return slash > start ? normalized[start..slash] : null;
     }
 
     /// <summary>The type stem a generated file renders: its file name without the generated infix and extension.</summary>
@@ -986,12 +1015,18 @@ static class SyncAudit
                 var names = new List<string>();
                 foreach (var declaration in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
                 {
-                    names.Add(declaration.Identifier.ValueText);
+                    if (declaration.Parent is BaseNamespaceDeclarationSyntax or CompilationUnitSyntax)
+                    {
+                        names.Add(declaration.Identifier.ValueText);
+                    }
                 }
 
                 foreach (var declaration in root.DescendantNodes().OfType<DelegateDeclarationSyntax>())
                 {
-                    names.Add(declaration.Identifier.ValueText);
+                    if (declaration.Parent is BaseNamespaceDeclarationSyntax or CompilationUnitSyntax)
+                    {
+                        names.Add(declaration.Identifier.ValueText);
+                    }
                 }
 
                 return names;

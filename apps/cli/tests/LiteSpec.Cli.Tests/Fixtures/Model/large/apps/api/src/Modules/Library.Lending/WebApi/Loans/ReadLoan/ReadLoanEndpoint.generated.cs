@@ -34,7 +34,12 @@ public sealed class ReadLoanEndpoint : IEndpoint
             .WithSummary("Read Loan")
             .WithDescription("Read Loan")
             .RequireAuthorization("permission/read-loans")
-            .WithMetadata(new LiteSpecEndpointMetadata("use-case/lending.read-loan", "query", ["permission/read-loans"], [], []));
+            .WithMetadata(new LiteSpecEndpointMetadata(
+                "use-case/lending.read-loan",
+                "query",
+                ["permission/read-loans"],
+                [new LiteSpecRefusal("authorization.forbidden", 403, "forbidden"), new LiteSpecRefusal("not-found", 404, "not-found")],
+                []));
     }
 
     /// <summary>Handles the HTTP call: converts the request, sends the message, and maps the result back.</summary>

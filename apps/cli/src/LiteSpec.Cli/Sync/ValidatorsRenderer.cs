@@ -593,6 +593,15 @@ static class ValidatorsRenderer
         var minLength = IntOf(node, RecordFields.MinLength);
         var maxLength = IntOf(node, RecordFields.MaxLength);
         var validationStatus = IntOf(node, RecordFields.ValidationStatus);
+        if (validationStatus is null
+            && type == "id"
+            && isInputContext
+            && TextOf(node, "source") is not ("session" or "clock" or "system")
+            && TextOf(node, "origin") is not ("verified-claim" or "derived")
+            && DeclaresIdentityRequiredRefusal(record))
+        {
+            validationStatus = 409;
+        }
 
         if (type == "object")
         {
@@ -1754,13 +1763,31 @@ static class ValidatorsRenderer
         return text.Contains('.') ? text + "m" : text;
     }
 
-    /// <summary>The presence-check expression for a required field, or null when its type carries no empty sentinel or domain rules enforce the identity check with HTTP 422. A list field reports emptiness only when <c>nonEmpty: true</c> is declared on the required collection.</summary>
+    /// <summary>Whether the use case declares an identity-required refusal whose domain rule handles empty identifiers.</summary>
+    /// <param name="record">The owning use case record.</param>
+    /// <returns>True when any refusal code ends with <c>-identity-required</c>.</returns>
+    private static bool DeclaresIdentityRequiredRefusal(Record record)
+    {
+        foreach (var entry in record.Objects(RecordFields.Results))
+        {
+            var code = TextOf(entry, RecordFields.Refusal) ?? TextOf(entry, RecordFields.Code);
+            if (code is { Length: > 0 }
+                && code.EndsWith("-identity-required", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The presence-check expression for a required field, or null when its type carries no empty sentinel or domain rules enforce the identity check with HTTP 409 or 422. A list field reports emptiness only when <c>nonEmpty: true</c> is declared on the required collection.</summary>
     /// <param name="field">The validator field descriptor.</param>
     /// <param name="expr">The C# expression reading the field value.</param>
     /// <returns>The boolean C# expression evaluating emptiness, or null.</returns>
     private static string? PresenceExpression(ValidatorField field, string expr)
     {
-        if (field.Type == "id" && field.ValidationStatus == 422)
+        if (field.Type == "id" && field.ValidationStatus is 409 or 422)
         {
             return null;
         }

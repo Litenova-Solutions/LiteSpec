@@ -39,7 +39,7 @@ public sealed class PlaceHoldEndpoint : IEndpoint
                 "use-case/lending.place-hold",
                 "command",
                 ["permission/place-hold"],
-                [new LiteSpecRefusal("lending.hold-already-waiting", 409, "conflict")],
+                [new LiteSpecRefusal("authorization.forbidden", 403, "forbidden"), new LiteSpecRefusal("lending.hold-already-waiting", 409, "conflict"), new LiteSpecRefusal("not-found", 404, "not-found")],
                 []));
     }
 

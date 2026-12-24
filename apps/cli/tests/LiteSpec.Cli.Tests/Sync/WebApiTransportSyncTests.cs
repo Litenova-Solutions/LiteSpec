@@ -2792,4 +2792,45 @@ public sealed class WebApiTransportSyncTests
             && (finding.Path.EndsWith("ListLoansResponse.cs", StringComparison.Ordinal)
                 || finding.Path.EndsWith("ListLoansQueryString.cs", StringComparison.Ordinal)));
     }
+
+    /// <summary>Generated endpoint metadata includes derived generic refusals alongside written refusals so OpenAPI x-litespec-refusals matches ApiOperationChecks.</summary>
+    /// <proves>litespec/core/backend-api#name-the-use-case-on-every-published-operation</proves>
+    [Fact(DisplayName = "Generated endpoint metadata includes derived generic refusals for OpenAPI parity")]
+    public void GeneratedEndpointMetadataIncludesDerivedGenericRefusals()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "webapi-transport", FilterRecord: "use-case/lending.borrow-copy"));
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
+
+        Assert.Contains("new LiteSpecRefusal(\"authorization.forbidden\", 403, \"forbidden\")", endpoint.Content, StringComparison.Ordinal);
+        Assert.Contains("new LiteSpecRefusal(\"lending.copy-not-available\", 409, \"conflict\")", endpoint.Content, StringComparison.Ordinal);
+        Assert.Contains("new LiteSpecRefusal(\"not-found\", 404, \"not-found\")", endpoint.Content, StringComparison.Ordinal);
+    }
+
+    /// <summary>A use case that declares an identity-required refusal binds route identity parameters as Guid and passes default for Guid.Empty so the domain refusal executes instead of failing route binding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Route identity binds as Guid when use case declares identity-required refusal")]
+    public void RouteIdentityBindsAsGuidWhenUseCaseDeclaresIdentityRequiredRefusal()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "RenewLoan");
+        var useCase = TestModel.Records(
+            "use-case",
+            "use-case/lending.renew-loan",
+            LoanUseCaseFile(temp.Path, "renew-loan"),
+            """{"title": "Renew Loan", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans/{loanId:guid}/renew"}, "access": {"grant": "permission/manage-loans", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}, {"name": "reason", "meaning": "The renewal reason.", "type": "text", "required": true, "origin": "caller"}], "results": [{"outcome": "refusal", "meaning": "The loan identity is required.", "refusal": "refusal/lending.loan-identity-required"}]}""")[0];
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), useCase);
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RenewLoanEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("HandleAsync(Guid loanId,", endpoint.Content, StringComparison.Ordinal);
+        Assert.Contains("loanId == Guid.Empty ? default : LoanId.From(loanId)", endpoint.Content, StringComparison.Ordinal);
+        var validatorPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators", FilterRecord: "use-case/lending.renew-loan"));
+        var validator = Assert.Single(validatorPlan.Files, file => file.AbsolutePath.EndsWith("RenewLoanCommandValidator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("string.IsNullOrWhiteSpace(message.Reason)", validator.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("message.LoanId == default", validator.Content, StringComparison.Ordinal);
+    }
 }

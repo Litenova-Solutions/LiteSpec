@@ -39,7 +39,7 @@ public sealed class BorrowCopyEndpoint : IEndpoint
                 "use-case/lending.borrow-copy",
                 "command",
                 ["permission/borrow-copy"],
-                [new LiteSpecRefusal("lending.copy-not-available", 409, "conflict")],
+                [new LiteSpecRefusal("authorization.forbidden", 403, "forbidden"), new LiteSpecRefusal("lending.copy-not-available", 409, "conflict"), new LiteSpecRefusal("not-found", 404, "not-found")],
                 []));
     }
 

@@ -37,7 +37,7 @@ public sealed class ReturnCopyEndpoint : IEndpoint
                 "use-case/lending.return-copy",
                 "command",
                 ["permission/borrow-copy"],
-                [new LiteSpecRefusal("lending.loan-not-active", 422, "precondition")],
+                [new LiteSpecRefusal("authorization.forbidden", 403, "forbidden"), new LiteSpecRefusal("lending.loan-not-active", 422, "precondition"), new LiteSpecRefusal("not-found", 404, "not-found")],
                 []));
     }
 

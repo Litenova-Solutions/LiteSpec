@@ -207,9 +207,11 @@ static class WebApiTransportRenderer
             var requestFields = ApplyOnDiskIdTypes(FieldsOf(boundInputs, requestTypeName, defaultRequired: false), messageShape);
             var bodyless = MethodOf(record, kind) is "GET" or "DELETE";
 
+            var allowEmptyRouteIds = AllowsEmptyRouteIdentity(model, record);
+
             if (bodyless)
             {
-                var routeFields = RouteTransportFieldsOf(routeBindings);
+                var routeFields = RouteTransportFieldsOf(routeBindings, allowEmptyRouteIds);
                 var routeHandFile = Path.Combine(requestsFolder, stem + "Route.cs");
                 var routeGeneratedPath = Path.Combine(requestsFolder, stem + "Route.generated.cs");
 
@@ -879,7 +881,7 @@ static class WebApiTransportRenderer
             typeName,
             requestNamespace,
             targetNamespace,
-            RouteTransportFieldsOf(RouteBindingsOf(useCase, messageShape)),
+            RouteTransportFieldsOf(RouteBindingsOf(useCase, messageShape), AllowsEmptyRouteIdentity(model, useCase)),
             title + " route values over HTTP.",
             "route",
             "route",
@@ -1247,6 +1249,7 @@ static class WebApiTransportRenderer
         var hasSession = inputs.Any(input =>
             BindsFromSession(input)
             && !routeNames.Contains(TextOf(input, RecordFields.Name) ?? ""));
+        var allowEmptyRouteIds = AllowsEmptyRouteIdentity(model, useCase);
         var extraUsingsFromTypes = new SortedSet<string>(StringComparer.Ordinal);
         var messageValue = BuildMessageValue(
             model,
@@ -1266,6 +1269,7 @@ static class WebApiTransportRenderer
             sessionBinder,
             nullableSession,
             messageInitProperties,
+            allowEmptyRouteIds,
             ref hasSession,
             extraUsingsFromTypes);
         var mediator = isCommand ? "ICommandMediator" : "IQueryMediator";
@@ -1284,15 +1288,16 @@ static class WebApiTransportRenderer
             {
                 var routeParam = binding.ParameterName;
                 var needsExplicitRouteName = !string.Equals(routeParam, binding.PlaceholderName, StringComparison.OrdinalIgnoreCase);
+                var routeParamType = RouteParameterTypeOf(binding, allowEmptyRouteIds);
 
                 if (needsExplicitRouteName)
                 {
                     usings.Add("Microsoft.AspNetCore.Mvc");
-                    parameters.Add($"[FromRoute(Name = \"{SyncNaming.EscapeLiteral(binding.PlaceholderName)}\")] {WithoutDefaultClause(binding.CSharpType)} {routeParam}");
+                    parameters.Add($"[FromRoute(Name = \"{SyncNaming.EscapeLiteral(binding.PlaceholderName)}\")] {routeParamType} {routeParam}");
                 }
                 else
                 {
-                    parameters.Add($"{WithoutDefaultClause(binding.CSharpType)} {routeParam}");
+                    parameters.Add($"{routeParamType} {routeParam}");
                 }
 
                 parameterDocs.Add((routeParam, binding.IsIdType ? "The route identity." : "The route parameter."));
@@ -1440,7 +1445,8 @@ static class WebApiTransportRenderer
         }
 
         var permissions = permission is { Length: > 0 } ? new[] { permission } : [];
-        var refusalEntries = RefusalEntriesOf(model, useCase, refusalCodes, cache);
+        var metadataRefusalCodes = MetadataRefusalCodesOf(model, useCase);
+        var refusalEntries = RefusalEntriesOf(model, useCase, metadataRefusalCodes, cache);
         chain.AddRange(SyncNaming.WrapArguments(
             $".WithMetadata(new {LiteSpecOpenApiExtensions.EndpointMetadataTypeName}(",
             [
@@ -3090,13 +3096,39 @@ static class WebApiTransportRenderer
         return result;
     }
 
+    /// <summary>Whether the use case declares an identity-required refusal so empty route GUIDs should reach the handler instead of failing route binding.</summary>
+    /// <param name="model">Optional built project model.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>True when route identity parameters should bind as <c>Guid</c>.</returns>
+    private static bool AllowsEmptyRouteIdentity(ProjectModel? model, Record useCase) =>
+        MetadataRefusalCodesOf(model, useCase).Any(static code =>
+            code.EndsWith("-identity-required", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The C# parameter type rendered on <c>HandleAsync</c> for one route binding.</summary>
+    /// <param name="binding">The resolved route binding.</param>
+    /// <param name="allowEmptyRouteIds">Whether identity route parameters bind as <c>Guid</c>.</param>
+    /// <returns>The parameter type name.</returns>
+    private static string RouteParameterTypeOf(RouteBinding binding, bool allowEmptyRouteIds) =>
+        allowEmptyRouteIds && binding.IsIdType && SimpleTypeNameText(binding.CSharpType) != "Guid"
+            ? "Guid"
+            : WithoutDefaultClause(binding.CSharpType);
+
     /// <summary>Converts resolved route bindings into typed <c>TransportField</c> entries keyed by each placeholder name.</summary>
     /// <param name="routeBindings">The resolved route bindings.</param>
+    /// <param name="allowEmptyRouteIds">Whether identity route fields bind as <c>Guid</c>.</param>
     /// <returns>The route transport fields.</returns>
-    private static List<TransportField> RouteTransportFieldsOf(IReadOnlyList<RouteBinding> routeBindings) =>
+    private static List<TransportField> RouteTransportFieldsOf(IReadOnlyList<RouteBinding> routeBindings, bool allowEmptyRouteIds = false) =>
         routeBindings
             .Where(binding => binding.InputNode is not { } matched || !IsServerBoundSource(matched))
-            .Select(binding => new TransportField(binding.PlaceholderName, binding.Meaning, binding.CSharpType, binding.Identifies))
+            .Select(binding =>
+            {
+                var bindAsGuid = allowEmptyRouteIds && binding.IsIdType && SimpleTypeNameText(binding.CSharpType) != "Guid";
+                return new TransportField(
+                    binding.PlaceholderName,
+                    binding.Meaning,
+                    bindAsGuid ? "Guid" : binding.CSharpType,
+                    bindAsGuid ? null : binding.Identifies);
+            })
             .ToList();
 
     /// <summary>Resolves every route parameter binding of <paramref name="useCase" />: inputs matched to explicit placeholders bind on the route unless the input states a server-bound source (session, clock or system), which the endpoint binds from the verified session or server context instead; a legacy derived or verified-claim origin without a stated source still binds when an explicit placeholder matches it, or falling back to caller identities when no explicit route is declared.</summary>
@@ -3704,6 +3736,41 @@ static class WebApiTransportRenderer
         return [.. codes];
     }
 
+    /// <summary>The full refusal codes an endpoint's <c>LiteSpecEndpointMetadata</c> declares: written refusals plus derived generic refusals, matching <c>ApiOperationChecks</c>.</summary>
+    /// <param name="model">The built project model holding the result records, or null when the caller renders one record alone.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The declared refusal codes, deduplicated and sorted.</returns>
+    private static List<string> MetadataRefusalCodesOf(ProjectModel? model, Record useCase)
+    {
+        var codes = new SortedSet<string>(RefusalCodesOf(model, useCase), StringComparer.Ordinal);
+        if (model is null)
+        {
+            return [.. codes];
+        }
+
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in useCase.Objects(RecordFields.Results))
+        {
+            if (TextOf(entry, RecordFields.Id) is { Length: > 0 } resultId)
+            {
+                named.Add(resultId);
+            }
+        }
+
+        foreach (var result in model.Records.Where(candidate =>
+            candidate.Type == RecordTypes.Result
+            && candidate.Field(RecordFields.Outcome) == "refusal"
+            && (string.Equals(candidate.PageId, useCase.Id, StringComparison.Ordinal) || named.Contains(candidate.Id))))
+        {
+            if (RefusalCode.Of(result) is { Length: > 0 } code)
+            {
+                codes.Add(code);
+            }
+        }
+
+        return [.. codes];
+    }
+
     /// <summary>
     ///     Whether the session a generated endpoint binds may be absent, derived per endpoint
     ///     from the records: an anonymous grant, a public access tenant, or a serving entry
@@ -4014,6 +4081,16 @@ static class WebApiTransportRenderer
             category ??= setCategory;
             status ??= CategoryStatusOf(setCategory);
         }
+
+        var (fallbackStatus, fallbackCategory) = code switch
+        {
+            "authorization.forbidden" or "sign-in-too-old" => ((int?)403, (string?)"forbidden"),
+            "not-found" => (404, "not-found"),
+            "request.validation-failed" => (400, "invalid-input"),
+            _ => ((int?)null, (string?)null),
+        };
+        status ??= fallbackStatus;
+        category ??= fallbackCategory;
 
         return (status, category);
     }
@@ -4828,6 +4905,7 @@ static class WebApiTransportRenderer
     /// <param name="sessionBinder">The configured session binder type name.</param>
     /// <param name="nullableSession">Whether the endpoint binds a nullable session, read through null-forgiving accesses.</param>
     /// <param name="useInitProperties">Whether the target message constructs with init properties.</param>
+    /// <param name="allowEmptyRouteIds">Whether identity route parameters bind as <c>Guid</c> and convert <c>Guid.Empty</c> to <c>default</c>.</param>
     /// <param name="hasSession">Set to true when an unmapped required on-disk claim property binds via session.</param>
     /// <param name="extraUsings">Receives extra namespaces needed for bound claim types.</param>
     /// <returns>The C# object construction expression.</returns>
@@ -4849,6 +4927,7 @@ static class WebApiTransportRenderer
         string sessionBinder,
         bool nullableSession,
         bool useInitProperties,
+        bool allowEmptyRouteIds,
         ref bool hasSession,
         SortedSet<string> extraUsings)
     {
@@ -4871,7 +4950,29 @@ static class WebApiTransportRenderer
             if (routeNames.Contains(name) && routeBindingByInputName.TryGetValue(name, out var binding))
             {
                 var routeProp = FindDtoPropertyName(routeShape, binding.PlaceholderName, binding.PropertyName);
-                value = hasRoute ? "route." + routeProp : binding.ParameterName;
+                var routeExpr = hasRoute ? "route." + routeProp : binding.ParameterName;
+                var boundAsGuid = allowEmptyRouteIds
+                    && binding.IsIdType
+                    && SimpleTypeNameText(binding.CSharpType) != "Guid"
+                    && (!hasRoute || routeShape is null || SimpleTypeNameText(FindDeclaredMemberForName(routeShape, binding.PlaceholderName)?.TypeName ?? "Guid") == "Guid");
+
+                if (boundAsGuid)
+                {
+                    var targetMemberType = messageShape is not null && FindDeclaredMemberForName(messageShape, name) is { } onDiskRouteMember
+                        ? onDiskRouteMember.TypeName
+                        : field.CSharpType;
+                    var isNullableTarget = targetMemberType.EndsWith('?');
+                    var targetBase = SimpleTypeNameText(targetMemberType);
+                    value = targetBase != "Guid" && targetBase.EndsWith("Id", StringComparison.Ordinal)
+                        ? (isNullableTarget
+                            ? $"{routeExpr} == Guid.Empty ? ({targetBase}?)null : {targetBase}.From({routeExpr})"
+                            : $"{routeExpr} == Guid.Empty ? default : {targetBase}.From({routeExpr})")
+                        : routeExpr;
+                }
+                else
+                {
+                    value = routeExpr;
+                }
             }
             else if (BindsFromSession(input))
             {
@@ -4917,8 +5018,13 @@ static class WebApiTransportRenderer
                 && !exprByProp.ContainsKey(messageMember.Name))
             {
                 var targetBase = SimpleTypeNameText(messageMember.TypeName);
-                var converted = binding.CSharpType == "Guid" && targetBase != "Guid" && targetBase.EndsWith("Id", StringComparison.Ordinal)
-                    ? $"{targetBase}.From({routeExpr})"
+                var boundAsGuid = binding.CSharpType == "Guid"
+                    || (allowEmptyRouteIds && binding.IsIdType && SimpleTypeNameText(binding.CSharpType) != "Guid"
+                        && (!hasRoute || routeShape is null || SimpleTypeNameText(FindDeclaredMemberForName(routeShape, binding.PlaceholderName)?.TypeName ?? "Guid") == "Guid"));
+                var converted = boundAsGuid && targetBase != "Guid" && targetBase.EndsWith("Id", StringComparison.Ordinal)
+                    ? (allowEmptyRouteIds
+                        ? $"{routeExpr} == Guid.Empty ? default : {targetBase}.From({routeExpr})"
+                        : $"{targetBase}.From({routeExpr})")
                     : routeExpr;
                 exprByProp[messageMember.Name] = converted;
 

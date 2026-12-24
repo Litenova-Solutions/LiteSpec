@@ -37,7 +37,7 @@ public sealed class CancelHoldEndpoint : IEndpoint
                 "use-case/lending.cancel-hold",
                 "command",
                 ["permission/place-hold"],
-                [new LiteSpecRefusal("lending.hold-not-waiting", 422, "precondition")],
+                [new LiteSpecRefusal("authorization.forbidden", 403, "forbidden"), new LiteSpecRefusal("lending.hold-not-waiting", 422, "precondition"), new LiteSpecRefusal("not-found", 404, "not-found")],
                 []));
     }
 

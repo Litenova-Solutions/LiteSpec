@@ -37,7 +37,7 @@ public sealed class RetireCopyEndpoint : IEndpoint
                 "use-case/lending.retire-copy",
                 "command",
                 ["permission/manage-copies"],
-                [new LiteSpecRefusal("lending.copy-on-loan", 409, "conflict")],
+                [new LiteSpecRefusal("authorization.forbidden", 403, "forbidden"), new LiteSpecRefusal("lending.copy-on-loan", 409, "conflict"), new LiteSpecRefusal("not-found", 404, "not-found")],
                 []));
     }
 
