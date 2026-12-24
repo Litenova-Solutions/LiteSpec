@@ -53,6 +53,7 @@ static class ParsersRenderer
     /// <param name="Source">The declared <c>source</c> binding (<c>body</c>, <c>route</c>, <c>query</c>, <c>session</c>, <c>header</c>, <c>clock</c>, or <c>system</c>), or null when omitted.</param>
     /// <param name="PreservedIdNamespaces">The import namespaces of the hand-written message property types carried into <c>{UseCase}Parsed</c> (a preserved strongly typed identifier or every custom type token of a generic, array, nullable, or object property type), or null when no hand-written property type is preserved.</param>
     /// <param name="Meaning">The authored YAML <c>meaning:</c> of the input, propagated to the <c>{UseCase}Parsed</c> constructor parameter and property documentation, or null when the record states none.</param>
+    /// <param name="AllowEmptyIdentity">Whether an empty identity value should pass through to the handler so its domain identity-required refusal runs instead of structural validation.</param>
     internal sealed record ParserField(
         string Name,
         string PropertyName,
@@ -71,7 +72,8 @@ static class ParsersRenderer
         bool Optional = false,
         string? Source = null,
         IReadOnlyList<string>? PreservedIdNamespaces = null,
-        string? Meaning = null)
+        string? Meaning = null,
+        bool AllowEmptyIdentity = false)
     {
         /// <summary>Gets a value indicating whether server binding already supplies this field typed (<c>source: session</c>, <c>source: clock</c>, or <c>source: system</c>).</summary>
         public bool IsServerBound => Source is "session" or "clock" or "system";
@@ -696,7 +698,26 @@ static class ParsersRenderer
 
                 if (field.Required)
                 {
-                    var accessExpr = IsNullableSource(field.SourceType) ? $"{rawVar}" : expr;
+                    if (field.AllowEmptyIdentity)
+                    {
+                        var accessExpr = IsNullableSource(field.SourceType) ? $"{rawVar}" : expr;
+                        bodyLines.Add($"        {targetBase} {parsedVar} = default;");
+                        if (IsNullableSource(field.SourceType))
+                        {
+                            bodyLines.Add($"        if ({expr} is {{ }} {rawVar} && {rawVar} != Guid.Empty)");
+                        }
+                        else
+                        {
+                            bodyLines.Add($"        if ({expr} != Guid.Empty)");
+                        }
+
+                        bodyLines.Add("        {");
+                        bodyLines.Add($"            {parsedVar} = {targetBase}.From({accessExpr});");
+                        bodyLines.Add("        }");
+                        return parsedVar;
+                    }
+
+                    var accessExprReq = IsNullableSource(field.SourceType) ? $"{rawVar}" : expr;
                     bodyLines.Add($"        {targetBase} {parsedVar} = default;");
                     if (IsNullableSource(field.SourceType))
                     {
@@ -712,7 +733,7 @@ static class ParsersRenderer
                     bodyLines.Add("        }");
                     bodyLines.Add("        else");
                     bodyLines.Add("        {");
-                    bodyLines.Add($"            {parsedVar} = {targetBase}.From({accessExpr});");
+                    bodyLines.Add($"            {parsedVar} = {targetBase}.From({accessExprReq});");
                     bodyLines.Add("        }");
                     return parsedVar;
                 }
@@ -746,6 +767,16 @@ static class ParsersRenderer
             // Source is already the typed ID struct
             if (field.Required)
             {
+                if (field.AllowEmptyIdentity)
+                {
+                    if (IsNullableSource(field.SourceType))
+                    {
+                        return $"{expr} ?? default";
+                    }
+
+                    return expr;
+                }
+
                 AppendLineGap(bodyLines);
                 if (IsNullableSource(field.SourceType))
                 {
@@ -1155,6 +1186,7 @@ static class ParsersRenderer
         var takenNested = new HashSet<string>(StringComparer.Ordinal);
         var closedSetsTarget = model.Config.Sync.FirstOrDefault(item =>
             item.Kind == "closed-sets" && item.Stack == "dotnet");
+        var declaresIdentityRequired = DeclaresIdentityRequiredRefusal(record);
 
         foreach (var node in record.Objects(RecordFields.Inputs))
         {
@@ -1292,6 +1324,11 @@ static class ParsersRenderer
                 || isMonth
                 || closedSetType is not null;
 
+            var allowEmptyIdentity = declaresIdentityRequired
+                && isTypedId
+                && source is not ("session" or "clock" or "system")
+                && TextOf(node, RecordFields.Origin) is not ("verified-claim" or "derived");
+
             fields.Add(new ParserField(
                 name,
                 propName,
@@ -1310,10 +1347,29 @@ static class ParsersRenderer
                 optional,
                 source,
                 preservedIdNamespaces,
-                meaning));
+                meaning,
+                allowEmptyIdentity));
         }
 
         return fields;
+    }
+
+    /// <summary>Whether the use case declares an identity-required refusal whose domain rule handles empty identifiers.</summary>
+    /// <param name="record">The owning use case record.</param>
+    /// <returns>True when any refusal code ends with <c>-identity-required</c>.</returns>
+    private static bool DeclaresIdentityRequiredRefusal(Record record)
+    {
+        foreach (var entry in record.Objects(RecordFields.Results))
+        {
+            var code = TextOf(entry, RecordFields.Refusal) ?? TextOf(entry, RecordFields.Code);
+            if (code is { Length: > 0 }
+                && code.EndsWith("-identity-required", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Resolves a matching closed-set type when a <c>closed-sets</c> target is configured and the type exists in source.</summary>
