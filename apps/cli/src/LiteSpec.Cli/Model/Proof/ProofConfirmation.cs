@@ -2261,6 +2261,31 @@ static class ProofConfirmation
         string.IsNullOrEmpty(step.ReceiverType)
         || step.Method is "Given" or "When" or "Then";
 
+    /// <summary>The closed scenario step driver suffixes recognized by proof confirmation.</summary>
+    private static readonly string[] StepClassSuffixes = ["Steps", "HttpDriver", "FlowSteps"];
+
+    /// <summary>Whether a type name ends with a recognized scenario step driver suffix.</summary>
+    /// <param name="typeName">The type name to check.</param>
+    /// <returns>True when the type ends with Steps, HttpDriver, or FlowSteps.</returns>
+    private static bool IsStepDriverType(string typeName) =>
+        StepClassSuffixes.Any(suffix => typeName.EndsWith(suffix, StringComparison.Ordinal));
+
+    /// <summary>Strips a recognized step driver suffix from a configured step class name.</summary>
+    /// <param name="name">The configured step class name.</param>
+    /// <returns>The stem without its Steps, HttpDriver, or FlowSteps suffix.</returns>
+    private static string StripStepSuffix(string name)
+    {
+        foreach (var suffix in StepClassSuffixes)
+        {
+            if (name.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return name[..^suffix.Length];
+            }
+        }
+
+        return name;
+    }
+
     /// <summary>
     ///     Whether a step runs without a steps class to reach through: an inline
     ///     harness step, or a step invoked on a typed field receiver such as a
@@ -2274,10 +2299,10 @@ static class ProofConfirmation
     private static bool IsInlineLikeStep(ScenarioStep step) =>
         IsInlineStep(step)
         || (step.ReceiverType is { Length: > 0 } type
-            && !type.EndsWith("Steps", StringComparison.Ordinal));
+            && !IsStepDriverType(type));
 
     /// <summary>
-    ///     Whether one step reaches the use case: it belongs to the use case's steps class, it calls the use
+    ///     Whether one step reaches the use case: it belongs to the use case's steps or driver class, it calls the use
     ///     case's generated-client operation, it requests the use case's endpoint route itself, or it looks its
     ///     argument up in its class's probe table and requests the route found there.
     /// </summary>
@@ -2290,28 +2315,29 @@ static class ProofConfirmation
     private static bool Reaches(ProjectModel model, ProofIndex index, ScenarioStep step, string home, Record useCase)
     {
         var pascal = Naming.Pascal(home);
-        var stepsClass = StepsClassOf(step);
-
-        if (stepsClass == pascal + "Steps")
-        {
-            return true;
-        }
-
-        if (model.StepCalls.TryGetValue($"{stepsClass}.{step.Method}", out var called) && called.Contains(pascal))
-        {
-            return true;
-        }
-
         var routes = new List<string>();
 
-        if (model.StepFacts.TryGetValue($"{stepsClass}.{step.Method}", out var facts))
+        foreach (var stepsClass in StepClassesOf(step))
         {
-            routes.AddRange(facts.Routes);
-        }
+            if (StepClassSuffixes.Any(suffix => stepsClass == pascal + suffix))
+            {
+                return true;
+            }
 
-        if (model.ProbeRoutes.TryGetValue(stepsClass, out var table))
-        {
-            routes.AddRange(step.Arguments.Select(argument => table.GetValueOrDefault(argument)).OfType<string>());
+            if (model.StepCalls.TryGetValue($"{stepsClass}.{step.Method}", out var called) && called.Contains(pascal))
+            {
+                return true;
+            }
+
+            if (model.StepFacts.TryGetValue($"{stepsClass}.{step.Method}", out var facts))
+            {
+                routes.AddRange(facts.Routes);
+            }
+
+            if (model.ProbeRoutes.TryGetValue(stepsClass, out var table))
+            {
+                routes.AddRange(step.Arguments.Select(argument => table.GetValueOrDefault(argument)).OfType<string>());
+            }
         }
 
         return routes.Count > 0
@@ -2320,13 +2346,28 @@ static class ProofConfirmation
     }
 
     /// <summary>
-    ///     The steps class a step runs on: the declared type of its receiver, else the receiver's name with the
-    ///     Steps suffix, since a scenario base class may declare the property instead of the scenario class.
+    ///     The candidate step or driver classes a step runs on: the declared type of its receiver when known,
+    ///     else the receiver's PascalCased name paired with each closed driver suffix (Steps, HttpDriver, FlowSteps),
+    ///     since a scenario base class may declare the property instead of the scenario class.
     /// </summary>
     /// <param name="step">The scenario step.</param>
-    /// <returns>The steps class a step runs on.</returns>
-    private static string StepsClassOf(ScenarioStep step) =>
-        step.ReceiverType is { Length: > 0 } type ? type : step.Receiver.Length > 0 ? char.ToUpperInvariant(step.Receiver[0]) + step.Receiver[1..] + "Steps" : "";
+    /// <returns>The candidate step driver class names.</returns>
+    private static IReadOnlyList<string> StepClassesOf(ScenarioStep step)
+    {
+        if (step.ReceiverType is { Length: > 0 } type)
+        {
+            return [type];
+        }
+
+        if (step.Receiver.Length == 0)
+        {
+            return [];
+        }
+
+        var stem = char.ToUpperInvariant(step.Receiver[0]) + step.Receiver[1..];
+
+        return [stem + "Steps", stem + "HttpDriver", stem + "FlowSteps"];
+    }
 
     /// <summary>
     ///     Whether a given step runs the use case and a later when step, followed by a then step, observes what
@@ -2404,7 +2445,7 @@ static class ProofConfirmation
             step.Phase == "when"
             && model.Config.JobTriggerSteps.Any(trigger =>
                 string.Equals(step.ReceiverType, trigger, StringComparison.Ordinal)
-                || string.Equals(step.Receiver, trigger.EndsWith("Steps", StringComparison.Ordinal) ? trigger[..^"Steps".Length] : trigger, StringComparison.OrdinalIgnoreCase)));
+                || string.Equals(step.Receiver, StripStepSuffix(trigger), StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>
@@ -2420,7 +2461,7 @@ static class ProofConfirmation
             step.Phase == "then"
             && !model.Config.OutcomeOnlySteps.Any(only =>
                 string.Equals(step.ReceiverType, only, StringComparison.Ordinal)
-                || string.Equals(step.Receiver, only.EndsWith("Steps", StringComparison.Ordinal) ? only[..^"Steps".Length] : only, StringComparison.OrdinalIgnoreCase)));
+                || string.Equals(step.Receiver, StripStepSuffix(only), StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>
     ///     Whether the test asserts a refusal code directly: the exact code, a client
@@ -2474,7 +2515,7 @@ static class ProofConfirmation
     {
         var thenFacts = test.Steps
             .Where(step => step.Phase == "then")
-            .Select(step => model.StepFacts.GetValueOrDefault($"{StepsClassOf(step)}.{step.Method}"))
+            .SelectMany(step => StepClassesOf(step).Select(stepsClass => model.StepFacts.GetValueOrDefault($"{stepsClass}.{step.Method}")))
             .OfType<StepFacts>()
             .ToList();
         var codes = test.AssertedCodes.Concat(thenFacts.SelectMany(facts => facts.Codes)).ToHashSet(StringComparer.Ordinal);

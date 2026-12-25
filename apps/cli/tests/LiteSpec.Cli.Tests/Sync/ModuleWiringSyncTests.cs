@@ -2300,6 +2300,69 @@ public sealed class ModuleWiringSyncTests
         Assert.DoesNotContain("MartenReimbursedLoanReader", wiring);
     }
 
+    /// <summary>When a hand-written options class already covers every setting declared on a generated SettingAccessor, module wiring skips registering the duplicate generated SettingAccessor.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void GeneratedSettingAccessorSkippedWhenHandWrittenOptionsCoversAllSettings()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var moduleDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var settingsDir = Path.Combine(moduleDir, "Application", "Settings");
+        Directory.CreateDirectory(settingsDir);
+        File.WriteAllText(
+            Path.Combine(settingsDir, "LendingLimitsOptions.cs"),
+            """
+            namespace Library.Lending.Application.Settings;
+
+            /// <summary>Hand-written structured options covering lending limits.</summary>
+            /// <implements>setting/lending.max-renewals</implements>
+            public sealed class LendingLimitsOptions
+            {
+                public const string SectionName = "Lending:Limits";
+                public int MaxRenewals { get; init; } = 3;
+            }
+            """);
+        File.WriteAllText(
+            Path.Combine(settingsDir, "MaxRenewalsSettingAccessor.generated.cs"),
+            """
+            namespace Library.Lending.Application.Settings;
+
+            /// <summary>Generated setting accessor.</summary>
+            /// <implements>setting/lending.max-renewals</implements>
+            public sealed class MaxRenewalsSettingAccessor
+            {
+                public const string SectionName = "Lending:Limits:MaxRenewals";
+                public string? Value { get; set; }
+            }
+            """);
+        var useCase = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = "use-case",
+            Id = "use-case/lending.extend-loan",
+            Module = "lending",
+            Title = "Extend Loan",
+            File = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            Raw = JsonElement.Parse("""{"title": "Extend Loan", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "meaning": "Loan."}]}"""),
+        };
+        var setting = new LiteSpec.Cli.Model.Records.Record
+        {
+            Type = "setting",
+            Id = "setting/lending.max-renewals",
+            Module = "lending",
+            Title = "Max renewals",
+            File = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "settings", "max-renewals", "max-renewals.yaml"),
+            Raw = JsonElement.Parse("""{"title": "Max renewals", "key": "Lending:Limits:MaxRenewals", "valueType": "integer", "meaning": "Max renewals."}"""),
+        };
+        var model = TestModel.Model(ConsumerConfig.Load(temp.Path), useCase, setting);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
+
+        Assert.Empty(plan.Errors);
+        var wiring = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LendingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("AddOptions<LendingLimitsOptions>()", wiring);
+        Assert.DoesNotContain("MaxRenewalsSettingAccessor", wiring);
+    }
+
     /// <summary>Declares the closed sqlite and EF Core persistence binding in the prepared fixture project file.</summary>
     /// <param name="root">The prepared fixture root.</param>
     private static void DeclareEfCore(string root)

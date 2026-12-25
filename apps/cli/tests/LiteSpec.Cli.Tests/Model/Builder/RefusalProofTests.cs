@@ -10,6 +10,21 @@ namespace LiteSpec.Cli.Tests.Model.Builder;
 /// <summary>Proves a refusal confirms from its status or its client code through the project's refusal map.</summary>
 public sealed class RefusalProofTests
 {
+    /// <summary>A refusal scenario driven through HttpDriver step and answer classes confirms.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void HttpDriverStepsAndAnswerConfirmRefusalScenario()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/aggregates/loans/refusal-scenario.yaml", RefusalScenarioJson);
+        Write(temp.Path, "apps/api/tests/Library.Acceptance.Tests/Strength/HttpDriverRefusalScenarios.cs", HttpDriverRefusalFile);
+        WriteRefusals(temp.Path, """{"lending.copy-not-available": 409}""", "{}");
+
+        using var document = Build(temp.Path);
+
+        Assert.True(ProvesLink(document.RootElement, "scenario/borrow-copy.borrowing-an-unavailable-copy-refuses").GetProperty("confirmed").GetBoolean());
+    }
+
     /// <summary>A refusal scenario asserting the mapped status alone confirms.</summary>
     /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
     [Fact]
@@ -323,6 +338,33 @@ public sealed class RefusalProofTests
 
         File.WriteAllText(path, project.ToJsonString());
     }
+
+    const string HttpDriverRefusalFile = """
+        namespace Library.Acceptance.Tests.Strength;
+
+        public sealed class BorrowCopyHttpDriver
+        {
+            public Task a_reader_borrows_the_copy() => Task.CompletedTask;
+        }
+
+        public sealed class AnswerHttpDriver
+        {
+            public Task the_request_is_refused_with_conflict()
+            {
+                Assert.Equal(409, 409);
+                return Task.CompletedTask;
+            }
+        }
+
+        public sealed class HttpDriverRefusalScenarios
+        {
+            /// <proves>scenario/borrow-copy.borrowing-an-unavailable-copy-refuses</proves>
+            [Fact]
+            public Task Borrowing_an_unavailable_copy_refuses() => Runner.RunScenarioAsync(
+                when => BorrowCopy.a_reader_borrows_the_copy(),
+                then => Answer.the_request_is_refused_with_conflict());
+        }
+        """;
 
     const string RefusalScenarioJson = """
         {

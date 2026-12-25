@@ -4664,8 +4664,22 @@ static partial class SyncPlan
             }
         }
 
-        foreach (var bound in OptionsClassReader.Read(model))
+        var allOptions = OptionsClassReader.Read(model);
+        var handCoveredSettings = allOptions
+            .Where(entry => !entry.File.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(entry => entry.Settings)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var bound in allOptions)
         {
+            if (bound.File.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                && bound.Class.EndsWith("SettingAccessor", StringComparison.Ordinal)
+                && bound.Settings.Count > 0
+                && bound.Settings.All(handCoveredSettings.Contains))
+            {
+                continue;
+            }
+
             if (ModuleOfFile(bound.File, modules) is { } module
                 && IsOptionsActivatable(model, bound.File, bound.Class)
                 && options[module].All(entry => entry.OptionsName != bound.Class))
