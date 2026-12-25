@@ -112,8 +112,57 @@ static partial class SyncPlan
     /// <summary>Async-local per-target audit buffer of the parallel render running on this execution context, or null outside one. Entries recorded inside a target render land in that target's buffer and merge into the caller's sink in target order, so the sink order matches the sequential pass exactly.</summary>
     private static readonly AsyncLocal<List<SyncAuditEntry>?> AuditBufferSlot = new();
 
+    /// <summary>Async-local per-build memoization cache shared by the parallel target renders of one <see cref="Build(ProjectModel, SyncBuildOptions)" /> pass, or null outside one. Whole-model indexes a renderer would otherwise rebuild per record live here for the pass only, so a later build (a bypass pass, an adoption pass) never reuses a stale index.</summary>
+    private static readonly AsyncLocal<BuildMemoCache?> MemoSlot = new();
+
+    /// <summary>The sentinel stored for a memoized null result.</summary>
+    private static readonly object MemoNull = new();
+
+    /// <summary>The per-build memoization values keyed by lookup name.</summary>
+    private sealed class BuildMemoCache
+    {
+        /// <summary>Gets the gate guarding the memoization values.</summary>
+        public object Gate { get; } = new();
+
+        /// <summary>Gets the memoized values by lookup name.</summary>
+        public Dictionary<string, object?> Values { get; } = new(StringComparer.Ordinal);
+    }
+
     /// <summary>Gets the active sync build options for the current build pass.</summary>
     internal static SyncBuildOptions CurrentOptions => CurrentOptionsSlot.Value ?? new SyncBuildOptions();
+
+    /// <summary>Returns the memoized value of one per-build lookup, computing and storing it on first use in the active build pass. Outside a build pass the factory runs uncached, so direct renderer calls keep their exact behavior. A factory that throws stores nothing, so the next caller retries the computation. The disk state a build reads does not change while the build renders, so a value computed once stays exact for the whole pass.</summary>
+    /// <typeparam name="T">The memoized value type.</typeparam>
+    /// <param name="key">The lookup name, unique per computed index.</param>
+    /// <param name="factory">Computes the value on a cache miss.</param>
+    /// <returns>The memoized value.</returns>
+    internal static T Memoize<T>(string key, Func<T> factory)
+    {
+        var cache = MemoSlot.Value;
+
+        if (cache is null)
+        {
+            return factory();
+        }
+
+        lock (cache.Gate)
+        {
+            if (cache.Values.TryGetValue(key, out var held))
+            {
+                return held is null || ReferenceEquals(held, MemoNull) ? default! : (T)held;
+            }
+
+            var value = factory();
+            cache.Values[key] = value is null ? MemoNull : value;
+            return value;
+        }
+    }
+
+    /// <summary>The parsed root of one C# file from the shared parse cache, or null when the file cannot be read. Callers that parse a file per record share one parse per last-write timestamp instead of re-reading and re-parsing it on every call.</summary>
+    /// <param name="absolutePath">The absolute C# source path.</param>
+    /// <returns>The syntax root, or null when the file cannot be read.</returns>
+    internal static Microsoft.CodeAnalysis.SyntaxNode? CachedCSharpRootOf(string absolutePath) =>
+        SyncAudit.CachedCSharpRootOf(absolutePath);
 
     /// <summary>Records an audit entry when an audit sink is attached to the active sync build. Inside a parallel target render the entry goes to that target's buffer under its lock; outside one it appends to the sink under the sink lock.</summary>
     /// <param name="entry">The audit entry to append.</param>
@@ -554,7 +603,9 @@ static partial class SyncPlan
     public static Plan Build(ProjectModel model, SyncBuildOptions options)
     {
         var previous = CurrentOptionsSlot.Value;
+        var previousMemo = MemoSlot.Value;
         CurrentOptionsSlot.Value = options;
+        MemoSlot.Value = new BuildMemoCache();
         try
         {
             var files = new List<SyncedFile>();
@@ -742,6 +793,7 @@ static partial class SyncPlan
         finally
         {
             CurrentOptionsSlot.Value = previous;
+            MemoSlot.Value = previousMemo;
         }
     }
 

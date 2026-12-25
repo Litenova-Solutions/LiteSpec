@@ -33,26 +33,26 @@ internal static class DomainEventFieldParityCheck
             return;
         }
 
+        var marked = MarkedEventsOf(model);
+        var propertiesByClass = PropertiesByClassOf(model, marked);
+
         foreach (var domainEvent in events)
         {
-            var element = MarkedEventOf(model, domainEvent);
-
-            if (element is null)
+            if (!marked.TryGetValue(domainEvent.Id, out var element))
             {
                 continue;
             }
 
             var declared = DeclaredFields(domainEvent);
-            var properties = PropertiesOf(model, element.Class);
 
-            // Parity is judged only once the event record carries properties at all.
-            // A marked shell with no property or positional parameter yet is a stub
-            // the generator has not filled, not drift.
-            if (properties is null || properties.Count == 0)
+            if (!propertiesByClass.TryGetValue(element.Class, out var properties) || properties.Count == 0)
             {
                 continue;
             }
 
+            // Parity is judged only once the event record carries properties at all.
+            // A marked shell with no property or positional parameter yet is a stub
+            // the generator has not filled, not drift.
             var parts = new List<string>();
 
             foreach (var (field, isId) in declared)
@@ -99,25 +99,30 @@ internal static class DomainEventFieldParityCheck
         }
     }
 
-    /// <summary>The marked domain event element that carries one domain-event record, or null when none does.</summary>
+    /// <summary>The first marked domain event element that carries each domain-event record, by record identifier.</summary>
     /// <param name="model">The loaded project model that holds the marked code elements.</param>
-    /// <param name="domainEvent">The domain-event record under test.</param>
-    /// <returns>The marked element naming the record, or null when the code carries no such mark.</returns>
-    private static MarkedElement? MarkedEventOf(ProjectModel model, Record domainEvent)
+    /// <returns>The first element in element order carrying a non-follows mark for each record identifier.</returns>
+    private static Dictionary<string, MarkedElement> MarkedEventsOf(ProjectModel model)
     {
-        foreach (var element in model.Code.Elements.Where(element => element.Kind == CodeKind.DomainEvent))
+        var marked = new Dictionary<string, MarkedElement>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
         {
+            if (element.Kind != CodeKind.DomainEvent)
+            {
+                continue;
+            }
+
             foreach (var mark in element.Marks)
             {
-                if (mark.Verb != MarkVerb.Follows
-                    && mark.RecordId.Equals(domainEvent.Id, StringComparison.Ordinal))
+                if (mark.Verb != MarkVerb.Follows)
                 {
-                    return element;
+                    marked.TryAdd(mark.RecordId, element);
                 }
             }
         }
 
-        return null;
+        return marked;
     }
 
     /// <summary>The fields a domain-event record declares, each as written with whether it is an identifier, in declaration order.</summary>
@@ -142,44 +147,79 @@ internal static class DomainEventFieldParityCheck
         return declared;
     }
 
-    /// <summary>The instance properties a marked domain event record declares across its partial parts, or null when no declaration is found.</summary>
+    /// <summary>The instance properties each marked domain event type declares across its partial parts, by type name.</summary>
     /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
-    /// <param name="className">The domain event type name.</param>
-    /// <returns>The property names in PascalCase, or null when the trees hold no declaration of the type.</returns>
-    private static HashSet<string>? PropertiesOf(ProjectModel model, string className)
+    /// <param name="marked">The marked domain event elements, whose type names bound the index.</param>
+    /// <returns>Each indexed type name mapped to its property names in PascalCase, present only when a declaration of the type exists.</returns>
+    private static Dictionary<string, HashSet<string>> PropertiesByClassOf(
+        ProjectModel model, Dictionary<string, MarkedElement> marked)
     {
-        HashSet<string>? properties = null;
+        var byClass = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var classNames = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var element in marked.Values)
+        {
+            classNames.Add(element.Class);
+        }
+
+        if (classNames.Count == 0)
+        {
+            return byClass;
+        }
 
         foreach (var source in ReviewSources.Trees(model))
         {
-            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            if (source.Tree.GetRoot() is CompilationUnitSyntax root)
             {
-                if (declared.Parent is TypeDeclarationSyntax
-                    || declared.Identifier.ValueText != className)
-                {
-                    continue;
-                }
-
-                properties ??= new HashSet<string>(StringComparer.Ordinal);
-
-                if (declared is RecordDeclarationSyntax record && record.ParameterList is not null)
-                {
-                    foreach (var parameter in record.ParameterList.Parameters)
-                    {
-                        properties.Add(parameter.Identifier.ValueText);
-                    }
-                }
-
-                foreach (var property in declared.Members.OfType<PropertyDeclarationSyntax>())
-                {
-                    if (!property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
-                    {
-                        properties.Add(property.Identifier.ValueText);
-                    }
-                }
+                CollectProperties(root.Members, classNames, byClass);
             }
         }
 
-        return properties;
+        return byClass;
+    }
+
+    /// <summary>Collects the properties of the indexed type declarations among one member list, descending through namespaces.</summary>
+    /// <param name="members">The members to read.</param>
+    /// <param name="classNames">The type names being indexed.</param>
+    /// <param name="byClass">The properties collected so far, by type name.</param>
+    private static void CollectProperties(
+        SyntaxList<MemberDeclarationSyntax> members,
+        HashSet<string> classNames,
+        Dictionary<string, HashSet<string>> byClass)
+    {
+        foreach (var member in members)
+        {
+            switch (member)
+            {
+                case BaseNamespaceDeclarationSyntax space:
+                    CollectProperties(space.Members, classNames, byClass);
+                    break;
+                case TypeDeclarationSyntax declared
+                    when classNames.Contains(declared.Identifier.ValueText):
+                    if (!byClass.TryGetValue(declared.Identifier.ValueText, out var properties))
+                    {
+                        properties = new HashSet<string>(StringComparer.Ordinal);
+                        byClass[declared.Identifier.ValueText] = properties;
+                    }
+
+                    if (declared is RecordDeclarationSyntax record && record.ParameterList is not null)
+                    {
+                        foreach (var parameter in record.ParameterList.Parameters)
+                        {
+                            properties.Add(parameter.Identifier.ValueText);
+                        }
+                    }
+
+                    foreach (var property in declared.Members.OfType<PropertyDeclarationSyntax>())
+                    {
+                        if (!property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+                        {
+                            properties.Add(property.Identifier.ValueText);
+                        }
+                    }
+
+                    break;
+            }
+        }
     }
 }

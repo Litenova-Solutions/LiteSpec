@@ -32,6 +32,9 @@ internal static class SyncFileChecks
     {
         "GetByIdAsync", "FindByIdAsync", "GuardByIdAsync", "Store", "Remove", "EraseForTenantAsync",
     };
+
+    /// <summary>The probe of a missing or empty generated text: no method and no class declarations.</summary>
+    private static readonly GeneratedProbe EmptyGeneratedProbe = new();
     /// <summary>Reports each synced file that is missing, differs from what the records render, is replaced and still present, and each hand-written file that suppresses a cleanly rendered sync output.</summary>
     /// <param name="model">The loaded project model holding the targets and frontend clients.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -64,41 +67,60 @@ internal static class SyncFileChecks
             return;
         }
 
-        foreach (var file in plan.Files)
-        {
-            var relative = PathText.Relative(model.Config.Root, file.AbsolutePath);
+        // The disk comparison runs in parallel into per-file slots (0 unchanged,
+        // 1 missing, 2 differs) and the findings emit afterward in plan order,
+        // so the reported findings match the sequential pass exactly.
+        var statuses = new byte[plan.Files.Count];
 
-            if (!File.Exists(file.AbsolutePath))
+        Parallel.For(
+            0,
+            plan.Files.Count,
+            index =>
             {
-                findings.Add(new Finding(
-                    "sync-drift",
-                    $"File '{relative}' is written by `litespec sync` and is missing. Run `litespec sync` and keep the files it writes.",
-                    file.AbsolutePath,
-                    1,
-                    null));
+                var file = plan.Files[index];
+
+                if (!File.Exists(file.AbsolutePath))
+                {
+                    statuses[index] = 1;
+                    return;
+                }
+
+                string current;
+
+                try
+                {
+                    current = File.ReadAllText(file.AbsolutePath);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    current = "";
+                }
+
+                if (current != file.Content)
+                {
+                    statuses[index] = 2;
+                }
+            });
+
+        for (var index = 0; index < plan.Files.Count; index++)
+        {
+            if (statuses[index] == 0)
+            {
                 continue;
             }
 
-            string current;
+            var file = plan.Files[index];
+            var relative = PathText.Relative(model.Config.Root, file.AbsolutePath);
+            var message = statuses[index] == 1
+                ? $"File '{relative}' is written by `litespec sync` and is missing. Run `litespec sync` and keep the files it writes."
+                : $"File '{relative}' differs from what `litespec sync` renders from the records. Run `litespec sync` and keep the files it writes.";
 
-            try
-            {
-                current = File.ReadAllText(file.AbsolutePath);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                current = "";
-            }
-
-            if (current != file.Content)
-            {
-                findings.Add(new Finding(
-                    "sync-drift",
-                    $"File '{relative}' differs from what `litespec sync` renders from the records. Run `litespec sync` and keep the files it writes.",
-                    file.AbsolutePath,
-                    1,
-                    null));
-            }
+            findings.Add(new Finding(
+                "sync-drift",
+                message,
+                file.AbsolutePath,
+                1,
+                null));
         }
 
         foreach (var deleted in plan.Deletions)
@@ -203,6 +225,7 @@ internal static class SyncFileChecks
         var pairedSuppressors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var reportedSuppressorPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var customHandlerIndex = BuildCustomHandlerIndex(model);
+        var probes = new ProbeCache();
 
         foreach (var entry in sink
             .Where(candidate => candidate.Status == "suppressed" && candidate.TargetPath.Length > 0)
@@ -255,8 +278,8 @@ internal static class SyncFileChecks
 
             if (suppressor is not null && SyncAudit.IsPartialCompanion(suppressor, stem))
             {
-                if (!IsSanctionedPartial(model, suppressor, target, GeneratedContentOf(generatedContent, target), customHandlerIndex)
-                    && !IsCleanCustomHandlerSlot(model, suppressor, stem, customHandlerIndex))
+                if (!IsSanctionedPartial(model, suppressor, target, GeneratedContentOf(generatedContent, target, probes), customHandlerIndex, probes)
+                    && !IsCleanCustomHandlerSlot(model, suppressor, stem, customHandlerIndex, probes))
                 {
                     ReportUnauthorized(model, target, suppressor, findings, reportedUnauthorized);
                 }
@@ -320,8 +343,8 @@ internal static class SyncFileChecks
 
             if (SyncAudit.IsPartialCompanion(suppressor, stem))
             {
-                if (!IsSanctionedPartial(model, suppressor, file.AbsolutePath, file.Content, customHandlerIndex)
-                    && !IsCleanCustomHandlerSlot(model, suppressor, stem, customHandlerIndex))
+                if (!IsSanctionedPartial(model, suppressor, file.AbsolutePath, file.Content, customHandlerIndex, probes)
+                    && !IsCleanCustomHandlerSlot(model, suppressor, stem, customHandlerIndex, probes))
                 {
                     ReportUnauthorized(model, file.AbsolutePath, suppressor, findings, reportedUnauthorized);
                 }
@@ -338,8 +361,8 @@ internal static class SyncFileChecks
             findings.Add(SuppressedFinding(model, file.AbsolutePath, suppressor));
         }
 
-        ReportUnauthorizedCompanions(model, plan, candidateIndex, generatedContent, recordedSuppressors, customHandlerIndex, findings, reportedUnauthorized);
-        ReportOrphanPartials(model, plan, bypass, candidates, refusedTargets, customHandlerIndex, reportedUnauthorized, findings);
+        ReportUnauthorizedCompanions(model, plan, candidateIndex, generatedContent, recordedSuppressors, customHandlerIndex, findings, reportedUnauthorized, probes);
+        ReportOrphanPartials(model, plan, bypass, candidates, refusedTargets, customHandlerIndex, reportedUnauthorized, findings, probes);
     }
 
     /// <summary>The suppressed-output finding for one generatable file and the hand-written file that suppresses it, when known.</summary>
@@ -394,7 +417,8 @@ internal static class SyncFileChecks
     /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="reportedUnauthorized">The companion and generated file pairs already reported.</param>
-    private static void ReportUnauthorizedCompanions(ProjectModel model, SyncPlan.Plan plan, SyncAudit.CandidateIndex candidateIndex, Dictionary<string, string> generatedContent, Dictionary<string, string> recordedSuppressors, Dictionary<string, List<Record>> customHandlerIndex, List<Finding> findings, HashSet<string> reportedUnauthorized)
+    /// <param name="probes">The per-run probe cache.</param>
+    private static void ReportUnauthorizedCompanions(ProjectModel model, SyncPlan.Plan plan, SyncAudit.CandidateIndex candidateIndex, Dictionary<string, string> generatedContent, Dictionary<string, string> recordedSuppressors, Dictionary<string, List<Record>> customHandlerIndex, List<Finding> findings, HashSet<string> reportedUnauthorized, ProbeCache probes)
     {
         foreach (var file in plan.Files
             .Where(candidate => candidate.AbsolutePath.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
@@ -411,7 +435,7 @@ internal static class SyncFileChecks
                 }
 
                 if (!SyncAudit.IsPartialCompanion(companion, stem)
-                    || IsSanctionedPartial(model, companion, file.AbsolutePath, GeneratedContentOf(generatedContent, file.AbsolutePath), customHandlerIndex))
+                    || IsSanctionedPartial(model, companion, file.AbsolutePath, GeneratedContentOf(generatedContent, file.AbsolutePath, probes), customHandlerIndex, probes))
                 {
                     continue;
                 }
@@ -430,7 +454,8 @@ internal static class SyncFileChecks
     /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
     /// <param name="reportedUnauthorized">The companion and generated file pairs already reported.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void ReportOrphanPartials(ProjectModel model, SyncPlan.Plan plan, SyncPlan.Plan bypass, List<string> candidates, HashSet<string> refusedTargets, Dictionary<string, List<Record>> customHandlerIndex, HashSet<string> reportedUnauthorized, List<Finding> findings)
+    /// <param name="probes">The per-run probe cache.</param>
+    private static void ReportOrphanPartials(ProjectModel model, SyncPlan.Plan plan, SyncPlan.Plan bypass, List<string> candidates, HashSet<string> refusedTargets, Dictionary<string, List<Record>> customHandlerIndex, HashSet<string> reportedUnauthorized, List<Finding> findings, ProbeCache probes)
     {
         var generated = plan.Files
             .Concat(bypass.Files)
@@ -468,30 +493,41 @@ internal static class SyncFileChecks
             stemBucket.Add(file);
         }
 
+        // Index the reported companion pairs by companion path once, so each
+        // candidate resolves its reported stems in one lookup instead of
+        // scanning every reported pair.
+        var reportedByCompanion = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var key in reportedUnauthorized)
+        {
+            var separator = key.LastIndexOf('|');
+
+            if (separator > 0)
+            {
+                var companionKey = key[(separator + 1)..];
+
+                if (!reportedByCompanion.TryGetValue(companionKey, out var keyStems))
+                {
+                    keyStems = new HashSet<string>(StringComparer.Ordinal);
+                    reportedByCompanion[companionKey] = keyStems;
+                }
+
+                keyStems.Add(StemOf(key[..separator]));
+            }
+        }
+
         foreach (var candidate in candidates
             .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             .OrderBy(path => path, StringComparer.Ordinal))
         {
-            var companionFull = Path.GetFullPath(candidate);
-            var reportedStems = new HashSet<string>(StringComparer.Ordinal);
+            reportedByCompanion.TryGetValue(Path.GetFullPath(candidate), out var reportedStems);
 
-            foreach (var key in reportedUnauthorized)
+            foreach (var typeName in PartialTypeNamesOf(model, candidate, probes))
             {
-                var separator = key.LastIndexOf('|');
-
-                if (separator > 0
-                    && string.Equals(key[(separator + 1)..], companionFull, StringComparison.OrdinalIgnoreCase))
-                {
-                    reportedStems.Add(StemOf(key[..separator]));
-                }
-            }
-
-            foreach (var typeName in PartialTypeNamesOf(model, candidate))
-            {
-                if (reportedStems.Contains(typeName)
+                if ((reportedStems is not null && reportedStems.Contains(typeName))
                     || HasRenderedCounterpart(candidate, typeName, generatedByStemAndFolder, generatedByStem)
-                    || HasGeneratedCounterpartOnDisk(candidate, typeName)
-                    || IsCustomHandlerSlot(candidate, typeName, customHandlerIndex)
+                    || HasGeneratedCounterpartOnDisk(candidate, typeName, probes)
+                    || IsCustomHandlerSlot(candidate, typeName, customHandlerIndex, probes)
                     || IsPlatformMigrationFile(candidate))
                 {
                     continue;
@@ -546,12 +582,31 @@ internal static class SyncFileChecks
         return false;
     }
 
+    /// <summary>Whether one hand-written handler file stands in the custom handler slot, memoized per companion and type name for the run.</summary>
+    /// <param name="companion">The absolute hand-written file path.</param>
+    /// <param name="typeName">The declared partial type name.</param>
+    /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
+    /// <param name="probes">The per-run probe cache.</param>
+    /// <returns>True when the file stands in the custom handler slot folder.</returns>
+    private static bool IsCustomHandlerSlot(string companion, string typeName, Dictionary<string, List<Record>> customHandlerIndex, ProbeCache probes)
+    {
+        var key = Path.GetFullPath(companion) + "\0" + typeName;
+
+        if (!probes.CustomHandlerSlots.TryGetValue(key, out var verdict))
+        {
+            verdict = IsCustomHandlerSlotUncached(companion, typeName, customHandlerIndex);
+            probes.CustomHandlerSlots[key] = verdict;
+        }
+
+        return verdict;
+    }
+
     /// <summary>Whether one hand-written handler file stands in the custom handler slot: named for its type, ending in <c>Handler</c>, under <c>customHandler: true</c>, in the use-case folder its record names.</summary>
     /// <param name="companion">The absolute hand-written file path.</param>
     /// <param name="typeName">The declared partial type name.</param>
     /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
     /// <returns>True when the file stands in the custom handler slot folder.</returns>
-    private static bool IsCustomHandlerSlot(string companion, string typeName, Dictionary<string, List<Record>> customHandlerIndex)
+    private static bool IsCustomHandlerSlotUncached(string companion, string typeName, Dictionary<string, List<Record>> customHandlerIndex)
     {
         if (!typeName.EndsWith("Handler", StringComparison.Ordinal)
             || !string.Equals(Path.GetFileName(companion), typeName + ".cs", StringComparison.OrdinalIgnoreCase))
@@ -659,29 +714,36 @@ internal static class SyncFileChecks
         && (value.ValueKind == JsonValueKind.True
             || (value.ValueKind == JsonValueKind.String && string.Equals(value.GetString(), "true", StringComparison.OrdinalIgnoreCase)));
 
-    /// <summary>The distinct partial type names one hand-written file declares.</summary>
+    /// <summary>The distinct partial type names one hand-written file declares, memoized per file for the run.</summary>
     /// <param name="model">The loaded project model holding the shared syntax trees.</param>
     /// <param name="file">The absolute hand-written file path.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>The partial type names in declaration order.</returns>
-    private static List<string> PartialTypeNamesOf(ProjectModel model, string file)
+    private static List<string> PartialTypeNamesOf(ProjectModel model, string file, ProbeCache probes)
     {
-        if (!TryReadRoot(model, file, out var root) || root is null)
+        var key = Path.GetFullPath(file);
+
+        if (probes.PartialTypeNames.TryGetValue(key, out var cached))
         {
-            return [];
+            return cached;
         }
 
         var names = new List<string>();
 
-        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        if (TryReadRoot(model, file, out var root) && root is not null)
         {
-            if (declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
-                && !HasDotnetSourceGeneratorHook(declaration)
-                && !names.Contains(declaration.Identifier.ValueText, StringComparer.Ordinal))
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                names.Add(declaration.Identifier.ValueText);
+                if (declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                    && !HasDotnetSourceGeneratorHook(declaration)
+                    && !names.Contains(declaration.Identifier.ValueText, StringComparer.Ordinal))
+                {
+                    names.Add(declaration.Identifier.ValueText);
+                }
             }
         }
 
+        probes.PartialTypeNames[key] = names;
         return names;
     }
 
@@ -758,37 +820,64 @@ internal static class SyncFileChecks
         return false;
     }
 
-    /// <summary>Whether a generated file for one type stands beside one hand-written file on disk, in the same folder.</summary>
+    /// <summary>Whether a generated file for one type stands beside one hand-written file on disk, in the same folder, memoized per generated path for the run.</summary>
     /// <param name="companion">The absolute hand-written file path.</param>
     /// <param name="typeName">The declared partial type name.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when a generated counterpart file stands on disk.</returns>
-    private static bool HasGeneratedCounterpartOnDisk(string companion, string typeName)
+    private static bool HasGeneratedCounterpartOnDisk(string companion, string typeName, ProbeCache probes)
     {
         var folder = Path.GetDirectoryName(companion);
 
-        return folder is not null
-            && File.Exists(Path.Combine(folder, typeName + ".generated.cs"));
+        if (folder is null)
+        {
+            return false;
+        }
+
+        var generated = Path.Combine(folder, typeName + ".generated.cs");
+        var key = Path.GetFullPath(generated);
+
+        if (!probes.DiskCounterparts.TryGetValue(key, out var found))
+        {
+            found = File.Exists(generated);
+            probes.DiskCounterparts[key] = found;
+        }
+
+        return found;
     }
 
-    /// <summary>The rendered content of one generated file, from the rendered plans when known and else from the file on disk.</summary>
+    /// <summary>The rendered content of one generated file, from the rendered plans when known and else from the file on disk, memoized per target for the run.</summary>
     /// <param name="generatedContent">The rendered content of each generated file by full path.</param>
     /// <param name="target">The absolute generated file path.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>The rendered content, or null when no plan renders the file and it does not stand on disk.</returns>
-    private static string? GeneratedContentOf(Dictionary<string, string> generatedContent, string target)
+    private static string? GeneratedContentOf(Dictionary<string, string> generatedContent, string target, ProbeCache probes)
     {
-        if (generatedContent.TryGetValue(Path.GetFullPath(target), out var content))
+        var key = Path.GetFullPath(target);
+
+        if (generatedContent.TryGetValue(key, out var content))
         {
             return content;
         }
 
+        if (probes.DiskContents.TryGetValue(key, out var diskContent))
+        {
+            return diskContent;
+        }
+
+        string? read = null;
+
         try
         {
-            return File.Exists(target) ? File.ReadAllText(target) : null;
+            read = File.Exists(target) ? File.ReadAllText(target) : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
+            read = null;
         }
+
+        probes.DiskContents[key] = read;
+        return read;
     }
 
     /// <summary>Whether one hand-written partial companion stands in one of the four sanctioned partial hook slots for its generated file, the generated file declares that slot's hook, and the companion itself declares no sealed generated member beyond the slot hook: the aggregate root behavior slot (<c>partial void {Act}Body</c>), the cross-field validation slot (<c>partial void ValidateCrossFieldRules</c>, never <c>ValidateAsync</c>), the custom handler slot (<c>partial Task ExecuteAsync</c> under <c>customHandler: true</c>, never <c>HandleAsync</c>), or the custom module adapter wiring slot (<c>partial void ConfigureCustomAdapters</c>, never a generated wiring method). Outside the hook method named for each slot, only private helper methods may stand in the companion.</summary>
@@ -797,8 +886,9 @@ internal static class SyncFileChecks
     /// <param name="target">The absolute generated file path.</param>
     /// <param name="generatedContent">The rendered content of the generated file, or null when unknown.</param>
     /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the companion stands in a sanctioned partial hook slot whose hook the generated file declares and the companion stays within the hook.</returns>
-    private static bool IsSanctionedPartial(ProjectModel model, string companion, string target, string? generatedContent, Dictionary<string, List<Record>> customHandlerIndex)
+    private static bool IsSanctionedPartial(ProjectModel model, string companion, string target, string? generatedContent, Dictionary<string, List<Record>> customHandlerIndex, ProbeCache probes)
     {
         var stem = StemOf(target);
         var exactName = string.Equals(Path.GetFileName(companion), stem + ".cs", StringComparison.OrdinalIgnoreCase);
@@ -811,8 +901,8 @@ internal static class SyncFileChecks
         if (exactName
             && sameDirectory
             && stem.EndsWith("Validator", StringComparison.OrdinalIgnoreCase)
-            && HasPartialVoidMethod(generatedContent, "ValidateCrossFieldRules")
-            && CompanionStaysWithinHook(model, companion, stem, "ValidateAsync", "ValidateCrossFieldRules"))
+            && HasPartialVoidMethod(generatedContent, "ValidateCrossFieldRules", probes)
+            && CompanionStaysWithinHook(model, companion, stem, "ValidateAsync", "ValidateCrossFieldRules", probes))
         {
             return true;
         }
@@ -820,15 +910,15 @@ internal static class SyncFileChecks
         if (exactName
             && sameDirectory
             && stem.EndsWith("Module", StringComparison.OrdinalIgnoreCase)
-            && HasPartialVoidMethod(generatedContent, "ConfigureCustomAdapters")
-            && CompanionDeclaresNoGeneratedWiring(model, companion, stem))
+            && HasPartialVoidMethod(generatedContent, "ConfigureCustomAdapters", probes)
+            && CompanionDeclaresNoGeneratedWiring(model, companion, stem, probes))
         {
             return true;
         }
 
         if (IsAggregateRootTarget(target, stem)
             && ((exactName && sameDirectory) || IsRootUseCaseCompanion(companion, target, stem))
-            && HasPartialBodyMethod(generatedContent))
+            && HasPartialBodyMethod(generatedContent, probes))
         {
             return true;
         }
@@ -837,8 +927,8 @@ internal static class SyncFileChecks
             && sameDirectory
             && stem.EndsWith("Handler", StringComparison.OrdinalIgnoreCase)
             && HasCustomHandler(stem, customHandlerIndex)
-            && HasPartialExecuteAsync(generatedContent)
-            && CompanionStaysWithinHook(model, companion, stem, "HandleAsync", "ExecuteAsync"))
+            && HasPartialExecuteAsync(generatedContent, probes)
+            && CompanionStaysWithinHook(model, companion, stem, "HandleAsync", "ExecuteAsync", probes))
         {
             return true;
         }
@@ -847,8 +937,8 @@ internal static class SyncFileChecks
             && stem.StartsWith("EfCore", StringComparison.OrdinalIgnoreCase)
             && stem.EndsWith("Repository", StringComparison.OrdinalIgnoreCase)
             && (exactName || string.Equals(Path.GetFileName(companion), stem + ".Queries.cs", StringComparison.OrdinalIgnoreCase))
-            && HasPartialClassDeclaration(generatedContent, stem)
-            && !CompanionMethodsOf(model, companion, stem).Any(method => EfCoreRepositoryGeneratedMethods.Contains(method.Identifier.ValueText)))
+            && HasPartialClassDeclaration(generatedContent, stem, probes)
+            && !CompanionMethodsOf(model, companion, stem, probes).Any(method => EfCoreRepositoryGeneratedMethods.Contains(method.Identifier.ValueText)))
         {
             return true;
         }
@@ -859,20 +949,12 @@ internal static class SyncFileChecks
     /// <summary>Whether the generated file text declares a <c>partial</c> class named <paramref name="stem"/>.</summary>
     /// <param name="content">The generated file text, or null when unknown.</param>
     /// <param name="stem">The expected type name.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the generated file declares the named type with the <c>partial</c> modifier.</returns>
-    private static bool HasPartialClassDeclaration(string? content, string stem)
-    {
-        if (string.IsNullOrEmpty(content))
-        {
-            return false;
-        }
-
-        var root = CSharpSyntaxTree.ParseText(content).GetRoot();
-
-        return root.DescendantNodes().OfType<ClassDeclarationSyntax>()
+    private static bool HasPartialClassDeclaration(string? content, string stem, ProbeCache probes) =>
+        GeneratedProbeOf(probes, content).Classes
             .Any(declaration => declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
                 && string.Equals(declaration.Identifier.ValueText, stem, StringComparison.OrdinalIgnoreCase));
-    }
 
     /// <summary>Whether one generated file is an aggregate root file: it stands directly in the aggregate folder under Domain and its stem names no generated subkind.</summary>
     /// <param name="target">The absolute generated file path.</param>
@@ -1015,40 +1097,24 @@ internal static class SyncFileChecks
     /// <summary>Whether one generated text declares a partial void method of the given name.</summary>
     /// <param name="content">The generated file text, or null when unknown.</param>
     /// <param name="name">The partial method name sought.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the generated text declares a partial void method of that name.</returns>
-    private static bool HasPartialVoidMethod(string? content, string name)
-    {
-        if (string.IsNullOrEmpty(content))
-        {
-            return false;
-        }
-
-        var root = CSharpSyntaxTree.ParseText(content).GetRoot();
-
-        return root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+    private static bool HasPartialVoidMethod(string? content, string name, ProbeCache probes) =>
+        GeneratedProbeOf(probes, content).Methods
             .Any(declaration => declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
                 && declaration.ReturnType is PredefinedTypeSyntax predefined
                 && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)
                 && string.Equals(declaration.Identifier.ValueText, name, StringComparison.Ordinal));
-    }
 
     /// <summary>Whether one generated text declares the custom handler hook: a partial <c>ExecuteAsync</c> method returning <c>Task</c> or <c>Task&lt;TResult&gt;</c>.</summary>
     /// <param name="content">The generated file text, or null when unknown.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the generated text declares the partial ExecuteAsync hook.</returns>
-    private static bool HasPartialExecuteAsync(string? content)
-    {
-        if (string.IsNullOrEmpty(content))
-        {
-            return false;
-        }
-
-        var root = CSharpSyntaxTree.ParseText(content).GetRoot();
-
-        return root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+    private static bool HasPartialExecuteAsync(string? content, ProbeCache probes) =>
+        GeneratedProbeOf(probes, content).Methods
             .Any(declaration => declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
                 && string.Equals(declaration.Identifier.ValueText, "ExecuteAsync", StringComparison.Ordinal)
                 && IsTaskReturn(declaration.ReturnType));
-    }
 
     /// <summary>Whether one return type syntax is <c>Task</c> or <c>Task&lt;TResult&gt;</c>.</summary>
     /// <param name="returnType">The declared return type syntax.</param>
@@ -1062,23 +1128,15 @@ internal static class SyncFileChecks
 
     /// <summary>Whether one generated text declares a partial void method whose name ends with Body, the aggregate root behavior hook.</summary>
     /// <param name="content">The generated file text, or null when unknown.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the generated text declares a partial void body method.</returns>
-    private static bool HasPartialBodyMethod(string? content)
-    {
-        if (string.IsNullOrEmpty(content))
-        {
-            return false;
-        }
-
-        var root = CSharpSyntaxTree.ParseText(content).GetRoot();
-
-        return root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+    private static bool HasPartialBodyMethod(string? content, ProbeCache probes) =>
+        GeneratedProbeOf(probes, content).Methods
             .Any(declaration => declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
                 && declaration.ReturnType is PredefinedTypeSyntax predefined
                 && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)
                 && declaration.Identifier.ValueText.Length > "Body".Length
                 && declaration.Identifier.ValueText.EndsWith("Body", StringComparison.Ordinal));
-    }
 
     /// <summary>Whether one file stands inside a Platform <c>Persistence/Migrations</c> folder, where EF Core migrations pair partial migration classes with their designer and model snapshot companions (Slot 7).</summary>
     /// <param name="path">The absolute file path.</param>
@@ -1162,31 +1220,38 @@ internal static class SyncFileChecks
         return root is not null;
     }
 
-    /// <summary>The methods the top-level partial type named <paramref name="stem" /> declares in one hand-written companion file, read through the model's shared syntax trees when available.</summary>
+    /// <summary>The methods the top-level partial type named <paramref name="stem" /> declares in one hand-written companion file, read through the model's shared syntax trees when available, memoized per companion and stem for the run.</summary>
     /// <param name="model">The loaded project model holding the shared syntax trees.</param>
     /// <param name="companion">The absolute hand-written companion path.</param>
     /// <param name="stem">The generated stem name the companion pairs with.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>The declared methods in declaration order; empty when the file or type cannot be read.</returns>
-    private static List<MethodDeclarationSyntax> CompanionMethodsOf(ProjectModel model, string companion, string stem)
+    private static List<MethodDeclarationSyntax> CompanionMethodsOf(ProjectModel model, string companion, string stem, ProbeCache probes)
     {
+        var key = Path.GetFullPath(companion) + "\0" + stem;
+
+        if (probes.CompanionMethods.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
         var methods = new List<MethodDeclarationSyntax>();
 
-        if (!TryReadRoot(model, companion, out var root) || root is null)
+        if (TryReadRoot(model, companion, out var root) && root is not null)
         {
-            return methods;
-        }
-
-        foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
-        {
-            if (type.Parent is TypeDeclarationSyntax
-                || !string.Equals(type.Identifier.ValueText, stem, StringComparison.OrdinalIgnoreCase))
+            foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                continue;
-            }
+                if (type.Parent is TypeDeclarationSyntax
+                    || !string.Equals(type.Identifier.ValueText, stem, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
 
-            methods.AddRange(type.Members.OfType<MethodDeclarationSyntax>());
+                methods.AddRange(type.Members.OfType<MethodDeclarationSyntax>());
+            }
         }
 
+        probes.CompanionMethods[key] = methods;
         return methods;
     }
 
@@ -1196,10 +1261,11 @@ internal static class SyncFileChecks
     /// <param name="stem">The generated stem name the companion pairs with.</param>
     /// <param name="forbiddenMethod">The sealed generated method name the companion must never declare.</param>
     /// <param name="allowedHook">The slot hook method name the companion may implement.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the companion declares no sealed generated method and no non-private method outside the hook.</returns>
-    private static bool CompanionStaysWithinHook(ProjectModel model, string companion, string stem, string forbiddenMethod, string allowedHook)
+    private static bool CompanionStaysWithinHook(ProjectModel model, string companion, string stem, string forbiddenMethod, string allowedHook, ProbeCache probes)
     {
-        foreach (var method in CompanionMethodsOf(model, companion, stem))
+        foreach (var method in CompanionMethodsOf(model, companion, stem, probes))
         {
             if (string.Equals(method.Identifier.ValueText, forbiddenMethod, StringComparison.Ordinal))
             {
@@ -1220,17 +1286,19 @@ internal static class SyncFileChecks
     /// <param name="model">The loaded project model holding the shared syntax trees.</param>
     /// <param name="companion">The absolute hand-written companion path.</param>
     /// <param name="stem">The generated module stem name.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the companion declares no generated wiring method name.</returns>
-    private static bool CompanionDeclaresNoGeneratedWiring(ProjectModel model, string companion, string stem) =>
-        !CompanionMethodsOf(model, companion, stem).Any(method => ModuleGeneratedMethods.Contains(method.Identifier.ValueText));
+    private static bool CompanionDeclaresNoGeneratedWiring(ProjectModel model, string companion, string stem, ProbeCache probes) =>
+        !CompanionMethodsOf(model, companion, stem, probes).Any(method => ModuleGeneratedMethods.Contains(method.Identifier.ValueText));
 
     /// <summary>Whether one companion method list declares a custom <c>ExecuteAsync</c> implementation with a body and the two hook parameters.</summary>
     /// <param name="model">The loaded project model holding the shared syntax trees.</param>
     /// <param name="companion">The absolute hand-written companion path.</param>
     /// <param name="stem">The generated handler stem name.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the companion type declares a two-parameter ExecuteAsync method with a body.</returns>
-    private static bool CompanionDeclaresCustomExecute(ProjectModel model, string companion, string stem) =>
-        CompanionMethodsOf(model, companion, stem).Any(method =>
+    private static bool CompanionDeclaresCustomExecute(ProjectModel model, string companion, string stem, ProbeCache probes) =>
+        CompanionMethodsOf(model, companion, stem, probes).Any(method =>
             string.Equals(method.Identifier.ValueText, "ExecuteAsync", StringComparison.Ordinal)
             && method.ParameterList.Parameters.Count == 2
             && (method.Body is not null || method.ExpressionBody is not null));
@@ -1240,13 +1308,14 @@ internal static class SyncFileChecks
     /// <param name="companion">The absolute hand-written companion path.</param>
     /// <param name="stem">The generated handler stem name.</param>
     /// <param name="customHandlerIndex">The custom handler records indexed by handler id suffix.</param>
+    /// <param name="probes">The per-run probe cache.</param>
     /// <returns>True when the companion cleanly occupies the custom handler slot.</returns>
-    private static bool IsCleanCustomHandlerSlot(ProjectModel model, string companion, string stem, Dictionary<string, List<Record>> customHandlerIndex) =>
+    private static bool IsCleanCustomHandlerSlot(ProjectModel model, string companion, string stem, Dictionary<string, List<Record>> customHandlerIndex, ProbeCache probes) =>
         stem.EndsWith("Handler", StringComparison.OrdinalIgnoreCase)
         && HasCustomHandler(stem, customHandlerIndex)
-        && IsCustomHandlerSlot(companion, stem, customHandlerIndex)
-        && CompanionStaysWithinHook(model, companion, stem, "HandleAsync", "ExecuteAsync")
-        && CompanionDeclaresCustomExecute(model, companion, stem);
+        && IsCustomHandlerSlot(companion, stem, customHandlerIndex, probes)
+        && CompanionStaysWithinHook(model, companion, stem, "HandleAsync", "ExecuteAsync", probes)
+        && CompanionDeclaresCustomExecute(model, companion, stem, probes);
 
     /// <summary>The candidate hand-written file that stands for one generated target when no rendered bypass file and no recorded suppressor names it: a same-folder file of the target stem first, then any file of that stem, then a file declaring the target type; unpaired candidates win when one exists.</summary>
     /// <param name="target">The absolute generated file path.</param>
@@ -1285,10 +1354,78 @@ internal static class SyncFileChecks
             ?? BestFrom(candidateIndex.ByDeclaredType(stem));
     }
 
+    /// <summary>The probe of one generated file text, parsed once per rendered content instance for the run.</summary>
+    /// <param name="probes">The per-run probe cache.</param>
+    /// <param name="content">The generated file text, or null when unknown.</param>
+    /// <returns>The method and class declarations of the text in declaration order.</returns>
+    private static GeneratedProbe GeneratedProbeOf(ProbeCache probes, string? content)
+    {
+        if (string.IsNullOrEmpty(content))
+        {
+            return EmptyGeneratedProbe;
+        }
+
+        if (!probes.GeneratedProbes.TryGetValue(content, out var probe))
+        {
+            var root = CSharpSyntaxTree.ParseText(content).GetRoot();
+            var methods = new List<MethodDeclarationSyntax>();
+            var classes = new List<ClassDeclarationSyntax>();
+
+            foreach (var node in root.DescendantNodes())
+            {
+                if (node is MethodDeclarationSyntax method)
+                {
+                    methods.Add(method);
+                }
+                else if (node is ClassDeclarationSyntax declaration)
+                {
+                    classes.Add(declaration);
+                }
+            }
+
+            probe = new GeneratedProbe { Methods = methods, Classes = classes };
+            probes.GeneratedProbes[content] = probe;
+        }
+
+        return probe;
+    }
+
     /// <summary>The deduplication key of one generated target and suppressor pair.</summary>
     /// <param name="target">The absolute generated file path.</param>
     /// <param name="suppressor">The absolute hand-written suppressor path.</param>
     /// <returns>The target and suppressor pair key.</returns>
     private static string SuppressorPairKey(string target, string suppressor) =>
         Path.GetFullPath(target) + "|" + Path.GetFullPath(suppressor);
+
+    /// <summary>Per-run probe results for the suppression checks: each generated text parses once and each companion file scans once, however many slot probes ask.</summary>
+    private sealed class ProbeCache
+    {
+        /// <summary>Gets the generated-text probes by rendered content instance.</summary>
+        public Dictionary<string, GeneratedProbe> GeneratedProbes { get; } = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Gets the companion method lists by full companion path and stem.</summary>
+        public Dictionary<string, List<MethodDeclarationSyntax>> CompanionMethods { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the partial type names by full file path.</summary>
+        public Dictionary<string, List<string>> PartialTypeNames { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the custom-handler-slot verdicts by full companion path and type name.</summary>
+        public Dictionary<string, bool> CustomHandlerSlots { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the on-disk generated-counterpart verdicts by full generated path.</summary>
+        public Dictionary<string, bool> DiskCounterparts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the on-disk contents read as fallback, by full path; a null value records a missing or unreadable file.</summary>
+        public Dictionary<string, string?> DiskContents { get; } = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>The method and class declarations one generated file text carries, collected in one parse for the slot probes.</summary>
+    private sealed class GeneratedProbe
+    {
+        /// <summary>Gets the method declarations in declaration order.</summary>
+        public List<MethodDeclarationSyntax> Methods { get; init; } = [];
+
+        /// <summary>Gets the class declarations in declaration order.</summary>
+        public List<ClassDeclarationSyntax> Classes { get; init; } = [];
+    }
 }

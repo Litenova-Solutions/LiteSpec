@@ -2339,13 +2339,28 @@ static partial class SyncPlan
             || projectName.EndsWith($".{targetModulePascal}.Contracts", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Inspects any declared <c>{Aggregate}Id</c> type in the target module to determine whether it wraps <c>string</c> or <c>Guid</c>.</summary>
+    /// <summary>Inspects any declared <c>{Aggregate}Id</c> type in the target module to determine whether it wraps <c>string</c> or <c>Guid</c>, memoized per identifier type and module folders for the build pass so each cross-module field does not rescan every source tree.</summary>
     /// <param name="model">The built project model holding source syntax trees.</param>
     /// <param name="targetModuleFolder">The target module directory.</param>
     /// <param name="targetContractsFolder">The target module's Contracts directory.</param>
     /// <param name="idTypeName">The typed identifier C# name to inspect.</param>
     /// <returns><c>string</c> when the typed identifier wraps a string value; otherwise <c>Guid</c>.</returns>
     private static string UnderlyingIdScalarType(
+        ProjectModel model,
+        string targetModuleFolder,
+        string targetContractsFolder,
+        string idTypeName) =>
+        SyncPlan.Memoize(
+            "contract-events-id-scalar\0" + idTypeName + "\0" + targetModuleFolder + "\0" + targetContractsFolder,
+            () => UnderlyingIdScalarTypeCore(model, targetModuleFolder, targetContractsFolder, idTypeName));
+
+    /// <summary>Inspects any declared <c>{Aggregate}Id</c> type in the target module to determine whether it wraps <c>string</c> or <c>Guid</c>.</summary>
+    /// <param name="model">The built project model holding source syntax trees.</param>
+    /// <param name="targetModuleFolder">The target module directory.</param>
+    /// <param name="targetContractsFolder">The target module's Contracts directory.</param>
+    /// <param name="idTypeName">The typed identifier C# name to inspect.</param>
+    /// <returns><c>string</c> when the typed identifier wraps a string value; otherwise <c>Guid</c>.</returns>
+    private static string UnderlyingIdScalarTypeCore(
         ProjectModel model,
         string targetModuleFolder,
         string targetContractsFolder,

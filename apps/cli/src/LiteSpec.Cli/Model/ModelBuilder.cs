@@ -13,6 +13,7 @@ using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Model.Proof;
 using LiteSpec.Cli.Model.Readers;
 using LiteSpec.Cli.Model.Readers.Dotnet;
+using LiteSpec.Cli.Model.Readers.Frontend;
 using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 using LiteSpec.Cli.Model.Readers.Measures;
 using LiteSpec.Cli.Model.Readers.Seeds;
@@ -53,6 +54,9 @@ static partial class ModelBuilder
 
     /// <summary>The model cache counters of one built model, keyed by the model itself so no model field carries them.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, ModelCacheStats> CacheStatsStore = new();
+
+    /// <summary>The single cache file name holding the stored screen read.</summary>
+    private const string ScreensCacheFileName = "screens.json";
 
     /// <summary>The wall-clock milliseconds each part of loading and checking a project took, recorded only when the caller asks for timings.</summary>
     internal sealed class ModelTimings
@@ -95,23 +99,23 @@ static partial class ModelBuilder
     /// <param name="Milliseconds">The wall-clock milliseconds the check took.</param>
     internal sealed record CheckTiming(string Name, long Milliseconds);
 
-    /// <summary>The model cache counters one built model recorded while loading unchanged summaries and scoped findings from <c>.litespec/.cache/</c>.</summary>
+    /// <summary>The model cache counters one built model recorded while loading unchanged records, syntax trees, screens and findings from <c>.litespec/.cache/</c>.</summary>
     internal sealed class ModelCacheStats
     {
-        /// <summary>Gets or sets the record-file summaries loaded unchanged from the cache instead of rewritten.</summary>
+        /// <summary>Gets or sets the record input files loaded from the combined record cache instead of parsed, counted once per input file.</summary>
         public int RecordCacheHits { get; internal set; }
 
         /// <summary>Gets or sets the record input files the record reader parsed in this build; zero when the full record cache supplied every record without parsing.</summary>
         public int RecordsParsedFiles { get; internal set; }
 
-        /// <summary>Gets or sets the record-file summaries written to the cache.</summary>
-        public int RecordCacheWrites { get; internal set; }
-
-        /// <summary>Gets or sets the syntax summaries loaded unchanged from the cache instead of rewritten.</summary>
+        /// <summary>Gets or sets the backend syntax trees the in-process syntax tree cache supplied for unchanged files instead of a fresh parse.</summary>
         public int SyntaxCacheHits { get; internal set; }
 
-        /// <summary>Gets or sets the syntax summaries written to the cache.</summary>
-        public int SyntaxCacheWrites { get; internal set; }
+        /// <summary>Gets or sets the screen reads loaded from the single screens cache file instead of running the frontend readers.</summary>
+        public int ScreenCacheHits { get; internal set; }
+
+        /// <summary>Gets or sets the screen reads written to the single screens cache file.</summary>
+        public int ScreenCacheWrites { get; internal set; }
 
         /// <summary>Gets or sets the scoped check findings loaded from the cache without re-running the checks.</summary>
         public int FindingsCacheHits { get; internal set; }
@@ -851,6 +855,8 @@ static partial class ModelBuilder
         {
             SetChangedFiles(model, scopedChangedFiles);
         }
+
+        model.BuiltFromDisk = true;
         var timings = collectTimings ? TimingsOf(model) : null;
         var buildStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
         var backendMs = 0L;
@@ -863,7 +869,37 @@ static partial class ModelBuilder
         // the scenario reader has no phase and its time is not added to
         // otherReaders, so wall time that overlaps the concurrent reads is
         // never counted twice.
-        var stacks = config.ReadsCode ? StackReaders.For(config, includeFrontends: !forSync) : null;
+        // An unchanged frontend inputs key loads the stored screen read before any
+        // reader starts, so the run never spawns the Node frontend reader; the
+        // stack set then launches no frontend reader at all.
+        var cacheStore = new ModelCacheStore(config.Root);
+        ScreenRead? cachedScreens = null;
+        List<MarkedElement>? cachedScreenElements = null;
+        string? screenCacheKey = null;
+
+        // Only a full backend read pairs screen calls with every endpoint, so
+        // only a full build may reuse a stored screen read; a scoped or
+        // single-module backend read pairs against its own endpoints instead.
+        if (!forSync
+            && config.ReadsCode
+            && scopedChangedFiles is null
+            && model.OnlyModule is null
+            && config.Frontends.Any(frontend => frontend.Platform is "svelte"))
+        {
+            screenCacheKey = ScreenCacheKey(config, cacheStore);
+
+            if (TryLoadCachedScreens(config, screenCacheKey, out cachedScreens, out cachedScreenElements))
+            {
+                CacheStatsOf(model).ScreenCacheHits++;
+            }
+            else
+            {
+                cachedScreens = null;
+                cachedScreenElements = null;
+            }
+        }
+
+        var stacks = config.ReadsCode ? StackReaders.For(config, includeFrontends: !forSync && cachedScreens is null) : null;
 
         // A scoped build computes its affected modules from the changed paths and
         // the records they cite before the backend read starts, so unaffected
@@ -876,9 +912,10 @@ static partial class ModelBuilder
         // A one-shot sync build never reuses the primed trees after its single
         // backend read, and that read already parses beside the record read, so
         // priming first would hash and parse every backend file twice in one run.
-        var primedSyntaxFiles = !forSync && stacks?.Backend is DotnetBackendReader
-            ? PrimeSyntaxCache(config, onlyModule, model, scopedBackendModules)
-            : new HashSet<string>(StringComparer.Ordinal);
+        if (!forSync && stacks?.Backend is DotnetBackendReader)
+        {
+            PrimeSyntaxCache(config, onlyModule, model, scopedBackendModules);
+        }
         var backendRun = stacks is null
             ? null
             : WideStack.Start(() =>
@@ -979,7 +1016,28 @@ static partial class ModelBuilder
             if (!forSync && scenarioRun is not null)
             {
                 var frontendStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
-                var screens = ReadScreens(config, stacks, model.Code);
+                ScreenRead screens;
+
+                if (cachedScreens is not null)
+                {
+                    // The frontend readers also append their marked elements to the
+                    // code model; the stored read carries the same elements so a
+                    // cache hit leaves the code model identical to a fresh read.
+                    model.Code.Elements.AddRange(cachedScreenElements ?? []);
+                    screens = cachedScreens;
+                }
+                else
+                {
+                    var elementsBefore = model.Code.Elements.Count;
+                    screens = ReadScreens(config, stacks, model.Code);
+
+                    if (screenCacheKey is not null)
+                    {
+                        var addedElements = model.Code.Elements.Skip(elementsBefore).ToList();
+                        WriteCachedScreens(config, screenCacheKey, screens, addedElements);
+                        CacheStatsOf(model).ScreenCacheWrites++;
+                    }
+                }
 
                 if (timings is not null)
                 {
@@ -1051,12 +1109,14 @@ static partial class ModelBuilder
             timings.TotalMs = ElapsedMs(buildStart, Stopwatch.GetTimestamp());
         }
 
-        WriteCacheSummaries(config, model, primedSyntaxFiles);
-
         if (recordsParsed)
         {
             WriteFullRecordCache(config, recordEntries, recordCacheKey, read);
         }
+
+        // Every fast hash above refreshed manifest entries in memory only; one
+        // flush at the end of the build persists them as the single manifest file.
+        cacheStore.FlushFileIndex();
 
         return model;
     }
@@ -1221,163 +1281,6 @@ static partial class ModelBuilder
         return new BackendRead(merged, problems, semantics, semantics is null ? unavailableReason : null, trees);
     }
 
-    /// <summary>
-    ///     Stores one summary per record file and per backend source file under
-    ///     <c>.litespec/.cache/</c>, keyed by the file's content hash. A file whose hash
-    ///     already holds a cache entry loads that entry instead of rewriting it, so an
-    ///     unchanged file is summarized by the cache and a changed file is re-summarized.
-    /// </summary>
-    /// <param name="config">The consumer configuration holding the root.</param>
-    /// <param name="model">The built project model.</param>
-    /// <param name="primedSyntaxFiles">The backend files whose syntax summary the build already loaded from the cache.</param>
-    private static void WriteCacheSummaries(ConsumerConfig config, ProjectModel model, HashSet<string> primedSyntaxFiles)
-    {
-        var store = new ModelCacheStore(config.Root);
-        var stats = CacheStatsOf(model);
-
-        foreach (var group in model.Records
-            .Where(record => !record.Derived && record.File.Length > 0 && record.Id.Length > 0)
-            .GroupBy(record => record.File, StringComparer.Ordinal)
-            .OrderBy(group => group.Key, StringComparer.Ordinal))
-        {
-            var file = group.Key;
-            var hash = ModelCacheStore.HashFile(file);
-
-            if (hash.Length == 0)
-            {
-                continue;
-            }
-
-            var key = RelativeCacheKey(config.Root, file);
-
-            if (store.TryReadJson("records", key, hash, out var existing))
-            {
-                existing?.Dispose();
-                stats.RecordCacheHits++;
-                continue;
-            }
-
-            var members = group.ToList();
-            store.WriteJson("records", key, hash, writer =>
-            {
-                writer.WriteStartObject();
-                writer.WriteString("file", key);
-                writer.WritePropertyName("records");
-                writer.WriteStartArray();
-
-                foreach (var record in members)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("id", record.Id);
-                    writer.WriteString("type", record.Type);
-
-                    if (record.Module is null)
-                    {
-                        writer.WriteNull("module");
-                    }
-                    else
-                    {
-                        writer.WriteString("module", record.Module);
-                    }
-
-                    writer.WriteNumber("line", record.Line);
-                    writer.WriteEndObject();
-                }
-
-                writer.WriteEndArray();
-                writer.WriteEndObject();
-            });
-            stats.RecordCacheWrites++;
-        }
-
-        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            if (primedSyntaxFiles.Contains(file))
-            {
-                continue;
-            }
-
-            var hash = ModelCacheStore.HashFile(file);
-
-            if (hash.Length == 0)
-            {
-                continue;
-            }
-
-            var key = RelativeCacheKey(config.Root, file);
-
-            if (store.TryReadJson("syntax", key, hash, out var existing))
-            {
-                // An older summary without the stored source text cannot substitute for a
-                // parsed tree, so it is rewritten below instead of counted as a hit.
-                var holdsText = existing is not null
-                    && existing.RootElement.TryGetProperty("payload", out var payload)
-                    && payload.TryGetProperty("text", out _);
-                existing?.Dispose();
-
-                if (holdsText)
-                {
-                    stats.SyntaxCacheHits++;
-                    continue;
-                }
-            }
-
-            var declarations = tree.GetRoot()
-                .DescendantNodes()
-                .OfType<TypeDeclarationSyntax>()
-                .Select(type => (
-                    Name: type.Identifier.Text,
-                    Kind: type.Keyword.Text,
-                    Line: type.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                    Members: type.Members.SelectMany(SyntaxMemberNames).ToList()))
-                .ToList();
-            var typeNames = declarations
-                .Select(declaration => declaration.Name)
-                .Where(name => name.Length > 0)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-            store.WriteJson("syntax", key, hash, writer =>
-            {
-                writer.WriteStartObject();
-                writer.WriteString("file", key);
-                writer.WritePropertyName("types");
-                writer.WriteStartArray();
-
-                foreach (var typeName in typeNames)
-                {
-                    writer.WriteStringValue(typeName);
-                }
-
-                writer.WriteEndArray();
-                writer.WritePropertyName("declarations");
-                writer.WriteStartArray();
-
-                foreach (var declaration in declarations)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("name", declaration.Name);
-                    writer.WriteString("kind", declaration.Kind);
-                    writer.WriteNumber("line", declaration.Line);
-                    writer.WritePropertyName("members");
-                    writer.WriteStartArray();
-
-                    foreach (var member in declaration.Members)
-                    {
-                        writer.WriteStringValue(member);
-                    }
-
-                    writer.WriteEndArray();
-                    writer.WriteEndObject();
-                }
-
-                writer.WriteEndArray();
-                writer.WriteString("text", tree.ToString());
-                writer.WriteEndObject();
-            });
-            stats.SyntaxCacheWrites++;
-        }
-    }
-
     /// <summary>The files whose content decides the record read: every file the record reader walks plus the explanation beside each record file, in walk order without duplicates.</summary>
     /// <param name="config">The consumer configuration holding the record roots.</param>
     /// <returns>The record input files in read order.</returns>
@@ -1426,34 +1329,45 @@ static partial class ModelBuilder
     /// <param name="config">The consumer configuration holding the root.</param>
     /// <param name="files">The record input files.</param>
     /// <returns>The ordered key and content-hash entries.</returns>
-    private static List<(string Key, string Hash)> RecordCacheEntries(ConsumerConfig config, IReadOnlyList<string> files)
+    private static List<(string Key, string Hash)> RecordCacheEntries(ConsumerConfig config, List<string> files)
     {
-        var entries = new List<(string Key, string Hash)>();
+        // Hashing runs in parallel through the stat-and-hash manifest: on a warm
+        // run each unchanged file costs one stat and no read, so thousands of
+        // record inputs hash in milliseconds; a changed file is hashed once.
+        var store = new ModelCacheStore(config.Root);
+        var hashes = new string[files.Count];
+        System.Threading.Tasks.Parallel.For(
+            0,
+            files.Count,
+            index => hashes[index] = store.HashFileFast(files[index]));
+
+        var entries = new List<(string Key, string Hash)>(files.Count + 4);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         void Add(string key, string hash)
         {
-            if (entries.All(entry => !string.Equals(entry.Key, key, StringComparison.Ordinal)))
+            if (seen.Add(key))
             {
                 entries.Add((key, hash));
             }
         }
 
-        foreach (var file in files)
+        for (var index = 0; index < files.Count; index++)
         {
-            Add(RelativeCacheKey(config.Root, file), ModelCacheStore.HashFile(file));
+            Add(RelativeCacheKey(config.Root, files[index]), hashes[index]);
         }
 
         if (config.GlossaryPath.Length > 0)
         {
-            Add(RelativeCacheKey(config.Root, config.GlossaryPath), ModelCacheStore.HashFile(config.GlossaryPath));
+            Add(RelativeCacheKey(config.Root, config.GlossaryPath), store.HashFileFast(config.GlossaryPath));
         }
 
         var projectFile = ConsumerRoot.ProjectFile(config.Root);
-        Add(RelativeCacheKey(config.Root, projectFile), ModelCacheStore.HashFile(projectFile));
+        Add(RelativeCacheKey(config.Root, projectFile), store.HashFileFast(projectFile));
 
         var home = LiteSpecHome.Root;
         Add("litespec-home", home ?? "");
-        Add("litespec-manifest", home is {} release ? ModelCacheStore.HashFile(Path.Combine(release, LiteSpecHome.ManifestFile)) : "");
+        Add("litespec-manifest", home is {} release ? store.HashFileFast(Path.Combine(release, LiteSpecHome.ManifestFile)) : "");
 
         return entries;
     }
@@ -1507,7 +1421,17 @@ static partial class ModelBuilder
 
             foreach (var input in inputs.EnumerateArray())
             {
-                if (input.ValueKind != JsonValueKind.String || input.GetString() is not { } value)
+                // Current entries store one object per input; a plain string is
+                // the older key-only shape and still lists the same input keys.
+                string? value = input.ValueKind == JsonValueKind.String
+                    ? input.GetString()
+                    : input.ValueKind == JsonValueKind.Object
+                        && input.TryGetProperty("key", out var keyNode)
+                        && keyNode.ValueKind == JsonValueKind.String
+                            ? keyNode.GetString()
+                            : null;
+
+                if (value is null)
                 {
                     return false;
                 }
@@ -1592,7 +1516,12 @@ static partial class ModelBuilder
 
             foreach (var entry in entries)
             {
-                writer.WriteStringValue(entry.Key);
+                // Each input carries its content hash beside its key, so a probe
+                // can tell whether the stored records still describe one file.
+                writer.WriteStartObject();
+                writer.WriteString("key", entry.Key);
+                writer.WriteString("hash", entry.Hash);
+                writer.WriteEndObject();
             }
 
             writer.WriteEndArray();
@@ -1845,47 +1774,19 @@ static partial class ModelBuilder
             : null;
     }
 
-    /// <summary>The member names one syntax summary declaration lists for one member.</summary>
-    /// <param name="member">The member declaration to name.</param>
-    /// <returns>The names the member contributes; empty for a member with no name.</returns>
-    private static IEnumerable<string> SyntaxMemberNames(MemberDeclarationSyntax member)
-    {
-        switch (member)
-        {
-            case MethodDeclarationSyntax method:
-                yield return method.Identifier.Text;
-                break;
-            case ConstructorDeclarationSyntax constructor:
-                yield return constructor.Identifier.Text;
-                break;
-            case PropertyDeclarationSyntax property:
-                yield return property.Identifier.Text;
-                break;
-            case EventDeclarationSyntax declaration:
-                yield return declaration.Identifier.Text;
-                break;
-            case FieldDeclarationSyntax field:
-                foreach (var variable in field.Declaration.Variables)
-                {
-                    yield return variable.Identifier.Text;
-                }
-
-                break;
-        }
-    }
-
-    /// <summary>Loads the cached record summary of one record file when its content hash still matches.</summary>
+    /// <summary>Loads the record ids the combined record cache stored for one record file when the file's current content hash still matches the hash stored beside its input key.</summary>
     /// <param name="consumerRoot">The consumer repository root holding <c>.litespec/.cache/</c>.</param>
     /// <param name="file">The full record file path.</param>
-    /// <param name="recordIds">The record ids the cached summary lists, in file order.</param>
-    /// <returns>True when an unchanged cached summary was loaded; otherwise false.</returns>
+    /// <param name="recordIds">The record ids the cached read lists for the file, in read order.</param>
+    /// <returns>True when the combined cache still describes the unchanged file; otherwise false.</returns>
     internal static bool TryGetCachedRecordSummary(string consumerRoot, string file, out IReadOnlyList<string> recordIds)
     {
         recordIds = [];
-        var hash = ModelCacheStore.HashFile(file);
+        var store = new ModelCacheStore(consumerRoot);
+        var hash = store.HashFileFast(file);
 
         if (hash.Length == 0
-            || !new ModelCacheStore(consumerRoot).TryReadJson("records", RelativeCacheKey(consumerRoot, file), hash, out var document)
+            || !store.TryReadJsonPayload("records-full", "project", out var document)
             || document is null)
         {
             return false;
@@ -1894,8 +1795,33 @@ static partial class ModelBuilder
         using (document)
         {
             if (!document.RootElement.TryGetProperty("payload", out var payload)
+                || !payload.TryGetProperty("inputs", out var inputs)
+                || inputs.ValueKind != JsonValueKind.Array
                 || !payload.TryGetProperty("records", out var records)
                 || records.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            var key = RelativeCacheKey(consumerRoot, file);
+            var describesFile = false;
+
+            foreach (var input in inputs.EnumerateArray())
+            {
+                if (input.ValueKind == JsonValueKind.Object
+                    && input.TryGetProperty("key", out var keyNode)
+                    && keyNode.ValueKind == JsonValueKind.String
+                    && string.Equals(keyNode.GetString(), key, StringComparison.Ordinal)
+                    && input.TryGetProperty("hash", out var hashNode)
+                    && hashNode.ValueKind == JsonValueKind.String
+                    && string.Equals(hashNode.GetString(), hash, StringComparison.Ordinal))
+                {
+                    describesFile = true;
+                    break;
+                }
+            }
+
+            if (!describesFile)
             {
                 return false;
             }
@@ -1905,14 +1831,20 @@ static partial class ModelBuilder
             foreach (var record in records.EnumerateArray())
             {
                 if (record.ValueKind != JsonValueKind.Object
-                    || !record.TryGetProperty("id", out var id)
-                    || id.ValueKind != JsonValueKind.String
-                    || id.GetString() is not { Length: > 0 } value)
+                    || !record.TryGetProperty("file", out var fileNode)
+                    || fileNode.ValueKind != JsonValueKind.String
+                    || fileNode.GetString() is not { } recordFile)
                 {
                     return false;
                 }
 
-                ids.Add(value);
+                if (string.Equals(NormalizeRecordFile(consumerRoot, recordFile), key, StringComparison.Ordinal)
+                    && record.TryGetProperty("id", out var idNode)
+                    && idNode.ValueKind == JsonValueKind.String
+                    && idNode.GetString() is { Length: > 0 } id)
+                {
+                    ids.Add(id);
+                }
             }
 
             recordIds = ids;
@@ -1920,94 +1852,63 @@ static partial class ModelBuilder
         }
     }
 
-    /// <summary>Loads the cached syntax summary of one backend source file when its content hash still matches.</summary>
+    /// <summary>The cache key form of one stored record file path: rooted paths resolve against the consumer root, stored relative paths only normalize their separators.</summary>
+    /// <param name="consumerRoot">The consumer repository root.</param>
+    /// <param name="recordFile">The stored record file path.</param>
+    /// <returns>The relative cache key.</returns>
+    private static string NormalizeRecordFile(string consumerRoot, string recordFile) =>
+        Path.IsPathRooted(recordFile)
+            ? RelativeCacheKey(consumerRoot, recordFile)
+            : recordFile.Replace('\\', '/');
+
+    /// <summary>Loads the declared type names of one backend source file from the in-process syntax tree cache when the file still holds the parsed text.</summary>
     /// <param name="consumerRoot">The consumer repository root holding <c>.litespec/.cache/</c>.</param>
     /// <param name="file">The full source file path.</param>
-    /// <param name="typeNames">The declared type names the cached summary lists, in declaration order.</param>
-    /// <returns>True when an unchanged cached summary was loaded; otherwise false.</returns>
+    /// <param name="typeNames">The declared type names, in declaration order without duplicates.</param>
+    /// <returns>True when the in-process cache holds a tree of the current file text; otherwise false.</returns>
     internal static bool TryGetCachedSyntaxSummary(string consumerRoot, string file, out IReadOnlyList<string> typeNames)
     {
         typeNames = [];
-        var hash = ModelCacheStore.HashFile(file);
 
-        if (hash.Length == 0
-            || !new ModelCacheStore(consumerRoot).TryReadJson("syntax", RelativeCacheKey(consumerRoot, file), hash, out var document)
-            || document is null)
+        if (!TryGetCachedSyntaxTree(consumerRoot, file, out var tree) || tree is null)
         {
             return false;
         }
 
-        using (document)
-        {
-            if (!document.RootElement.TryGetProperty("payload", out var payload)
-                || !payload.TryGetProperty("types", out var types)
-                || types.ValueKind != JsonValueKind.Array)
-            {
-                return false;
-            }
-
-            var names = new List<string>();
-
-            foreach (var type in types.EnumerateArray())
-            {
-                if (type.ValueKind != JsonValueKind.String || type.GetString() is not { Length: > 0 } value)
-                {
-                    return false;
-                }
-
-                names.Add(value);
-            }
-
-            typeNames = names;
-            return true;
-        }
+        typeNames = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .Select(type => type.Identifier.Text)
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return true;
     }
 
-    /// <summary>Loads the cached syntax tree of one backend source file when its content hash still matches, rebuilt from the source text the summary stored.</summary>
+    /// <summary>Loads the syntax tree of one backend source file from the in-process syntax tree cache when the file still holds the parsed text; no per-file disk copy is read, so a tree only another process parsed is a miss and the backend read parses the file itself.</summary>
     /// <param name="consumerRoot">The consumer repository root holding <c>.litespec/.cache/</c>.</param>
     /// <param name="file">The full source file path.</param>
-    /// <param name="tree">The syntax tree rebuilt from the cached source text, or null on a cache miss.</param>
-    /// <returns>True when an unchanged cached summary supplied the tree; otherwise false.</returns>
+    /// <param name="tree">The parsed tree held for the current file text, or null on a cache miss.</param>
+    /// <returns>True when the in-process cache holds a tree of the current file text; otherwise false.</returns>
     internal static bool TryGetCachedSyntaxTree(string consumerRoot, string file, out SyntaxTree? tree)
     {
-        tree = null;
-        var hash = ModelCacheStore.HashFile(file);
-
-        if (hash.Length == 0
-            || !new ModelCacheStore(consumerRoot).TryReadJson("syntax", RelativeCacheKey(consumerRoot, file), hash, out var document)
-            || document is null)
-        {
-            return false;
-        }
-
-        using (document)
-        {
-            if (!document.RootElement.TryGetProperty("payload", out var payload)
-                || !payload.TryGetProperty("text", out var textNode)
-                || textNode.ValueKind != JsonValueKind.String
-                || textNode.GetString() is not { } text)
-            {
-                return false;
-            }
-
-            tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview), file);
-            return true;
-        }
+        _ = consumerRoot;
+        return SyntaxTreeCache.TryGetCached(file, out tree) && tree is not null;
     }
 
     /// <summary>
-    ///     Loads every unchanged backend syntax tree the cache holds into the process syntax tree
-    ///     cache before the backend read, so the read reuses the cached trees instead of parsing
-    ///     the unchanged files again. A cache miss parses as before and is stored afterwards.
+    ///     Warms the stat-and-hash manifest for every backend file the read will parse and loads
+    ///     each unchanged file's already-parsed tree from the in-process syntax tree cache, so the
+    ///     backend read reuses those trees instead of parsing again. No per-file cache copy is
+    ///     read or written: a tree no earlier read in this process parsed is parsed once by the
+    ///     backend read itself.
     /// </summary>
     /// <param name="config">The consumer configuration naming the backend roots.</param>
     /// <param name="onlyModule">The module the backend read is limited to, or null for every project.</param>
     /// <param name="model">The built project model recording the cache counters.</param>
     /// <param name="scopedModules">The affected modules of a scoped build, or null when the read is not scoped by changed files; when given, only their files prime.</param>
-    /// <returns>The backend files whose tree the cache supplied.</returns>
-    private static HashSet<string> PrimeSyntaxCache(ConsumerConfig config, string? onlyModule, ProjectModel model, HashSet<string>? scopedModules = null)
+    private static void PrimeSyntaxCache(ConsumerConfig config, string? onlyModule, ProjectModel model, HashSet<string>? scopedModules = null)
     {
-        var primed = new HashSet<string>(StringComparer.Ordinal);
         var stats = CacheStatsOf(model);
         var files = new List<string>();
 
@@ -2035,10 +1936,10 @@ static partial class ModelBuilder
 
         if (files.Count == 0)
         {
-            return primed;
+            return;
         }
 
-        var trees = new System.Collections.Concurrent.ConcurrentDictionary<string, SyntaxTree>(StringComparer.Ordinal);
+        var store = new ModelCacheStore(config.Root);
         var hits = 0;
         System.Threading.Tasks.Parallel.ForEach(
             files,
@@ -2046,32 +1947,25 @@ static partial class ModelBuilder
             {
                 try
                 {
-                    if (TryGetCachedSyntaxTree(config.Root, file, out var tree) && tree is not null)
+                    var unchanged = store.TryGetManifestHash(file, out _);
+                    store.HashFileFast(file);
+
+                    if (unchanged
+                        && SyntaxTreeCache.TryGetCached(config, file, out var tree)
+                        && tree is not null)
                     {
-                        trees[file] = tree;
                         System.Threading.Interlocked.Increment(ref hits);
                     }
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
                 {
-                    // A corrupt cache entry is a miss; the backend read parses the file.
+                    // A file that cannot be read is a miss; the backend read parses or reports it.
                 }
             });
 
-        if (!trees.IsEmpty)
-        {
-            SyntaxTreeCache.RecordForConfig(config, trees);
-
-            foreach (var file in trees.Keys)
-            {
-                primed.Add(file);
-            }
-
-            stats.SyntaxCacheHits += hits;
-        }
-
-        return primed;
+        stats.SyntaxCacheHits += hits;
     }
+
 
     /// <summary>
     ///     Derives the generic refusals of each use case from its access, inputs, kind and rulebook reads. A refusal is derived, never written.
@@ -2288,6 +2182,765 @@ static partial class ModelBuilder
             TypeScriptQualified = qualified,
         };
     }
+
+    /// <summary>The combined cache key of one screen read: the reader bundle and Node binary, every declared frontend, every frontend source and config file, the generated API client folder, and every backend source file whose endpoints the read pairs screen calls against, hashed through the stat-and-hash manifest.</summary>
+    /// <param name="config">The consumer configuration holding the frontends and roots.</param>
+    /// <param name="store">The cache store whose manifest hashes the input files.</param>
+    /// <returns>The combined SHA-256 screens cache key.</returns>
+    private static string ScreenCacheKey(ConsumerConfig config, ModelCacheStore store)
+    {
+        var entries = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["screens-version"] = ModelCacheStore.HashText($"screens-cache-v1|v{ModelCacheStore.CacheFormatVersion}|protocol:{NodeFrontendReader.Protocol}"),
+            ["reader-bundle"] = NodeFrontendReader.LocateBundle() is { } bundle ? store.HashFileFast(bundle) : "",
+            ["reader-node"] = NodeFrontendReader.FindNode() is { } node ? store.HashFileFast(node) : "",
+            ["api-client-src-path"] = config.ApiClientSrc,
+            ["test-roots"] = ModelCacheStore.HashText(string.Join("\n", config.TestRoots)),
+        };
+
+        foreach (var frontend in config.Frontends)
+        {
+            entries[$"frontend:{frontend.Name}"] = ModelCacheStore.HashText(string.Join(
+                "|",
+                frontend.Name,
+                frontend.Platform,
+                frontend.Path,
+                frontend.RouteSuite ?? "",
+                frontend.VisualGoldens ?? "",
+                frontend.EntryPoint ?? "",
+                frontend.Client?.Contract ?? "",
+                frontend.Client?.Generated ?? "",
+                frontend.Audience ?? ""));
+        }
+
+        var files = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var frontend in config.Frontends.Where(candidate => candidate.Platform is "svelte"))
+        {
+            files.UnionWith(SourceTree.Files(frontend.Path));
+        }
+
+        if (config.ApiClientSrc.Length > 0)
+        {
+            files.UnionWith(SourceTree.Files(config.ApiClientSrc));
+        }
+
+        foreach (var root in SourceRoots.BackendRoots(config))
+        {
+            files.UnionWith(SourceTree.Files(root, ".cs"));
+        }
+
+        // Sorting keeps the key independent of set enumeration order; hashing
+        // runs in parallel through the manifest, so a warm key costs one stat
+        // per input file and no reads.
+        var ordered = files.OrderBy(file => file, StringComparer.Ordinal).ToList();
+        var hashes = new string[ordered.Count];
+        System.Threading.Tasks.Parallel.For(
+            0,
+            ordered.Count,
+            index => hashes[index] = store.HashFileFast(ordered[index]));
+
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            entries[RelativeCacheKey(config.Root, ordered[index])] = hashes[index];
+        }
+
+        return ModelCacheStore.CombineHashes(entries.Select(entry => (entry.Key, entry.Value)));
+    }
+
+    /// <summary>Loads the stored screen read and its marked elements from the single screens cache file when the stored hash still matches the computed inputs key.</summary>
+    /// <param name="config">The consumer configuration holding the root.</param>
+    /// <param name="key">The combined SHA-256 screens cache key.</param>
+    /// <param name="screens">The stored screen read, or null on a miss.</param>
+    /// <param name="elements">The marked elements the stored read appended to the code model, or null on a miss.</param>
+    /// <returns>True when a matching stored read was loaded; otherwise false.</returns>
+    private static bool TryLoadCachedScreens(
+        ConsumerConfig config,
+        string key,
+        out ScreenRead? screens,
+        out List<MarkedElement>? elements)
+    {
+        screens = null;
+        elements = null;
+
+        if (key.Length == 0
+            || !new ModelCacheStore(config.Root).TryReadCacheFile(ScreensCacheFileName, key, out var document)
+            || document is null)
+        {
+            return false;
+        }
+
+        using (document)
+        {
+            if (!document.RootElement.TryGetProperty("payload", out var payload)
+                || payload.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            var screenList = ReadStoredArray(payload, "screens", ReadStoredScreen);
+            var commentList = ReadStoredArray(payload, "comments", ReadStoredComment);
+            var browserTests = ReadStoredArray(payload, "browserTests", ReadStoredBrowserTest);
+            var vitestTests = ReadStoredArray(payload, "vitestTests", ReadStoredVitestTest);
+            var invalidations = ReadStoredArray(payload, "invalidations", ReadStoredInvalidation);
+            var refusalSwitches = ReadStoredArray(payload, "refusalSwitches", ReadStoredRefusalSwitch);
+            var prefetchCatches = ReadStoredArray(payload, "prefetchCatches", ReadStoredPrefetch);
+            var findings = ReadStoredArray(payload, "findings", ReadCachedFinding);
+            var elementList = ReadStoredArray(payload, "elements", ReadStoredElement);
+
+            if (screenList is null || commentList is null || browserTests is null || vitestTests is null
+                || invalidations is null || refusalSwitches is null || prefetchCatches is null
+                || findings is null || elementList is null
+                || !StoredBool(payload, "typeScriptQualified", out var qualified)
+                || ReadStoredTsConfigFlags(payload) is not { } tsconfigFlags)
+            {
+                return false;
+            }
+
+            screens = new ScreenRead(screenList, commentList)
+            {
+                BrowserTests = browserTests,
+                VitestTests = vitestTests,
+                Invalidations = invalidations,
+                RefusalSwitches = refusalSwitches,
+                PrefetchCatches = prefetchCatches,
+                TsConfigFlags = tsconfigFlags,
+                Findings = findings,
+                TypeScriptQualified = qualified,
+            };
+            elements = elementList;
+            return true;
+        }
+    }
+
+    /// <summary>Stores one screen read and the marked elements it appended under <c>.litespec/.cache/screens.json</c>, keyed by the combined inputs hash.</summary>
+    /// <param name="config">The consumer configuration holding the root.</param>
+    /// <param name="key">The combined SHA-256 screens cache key.</param>
+    /// <param name="screens">The screen read to store.</param>
+    /// <param name="elements">The marked elements the read appended to the code model.</param>
+    private static void WriteCachedScreens(ConsumerConfig config, string key, ScreenRead screens, IReadOnlyList<MarkedElement> elements)
+    {
+        new ModelCacheStore(config.Root).WriteCacheFile(ScreensCacheFileName, key, writer =>
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("screens");
+            writer.WriteStartArray();
+
+            foreach (var screen in screens.Screens)
+            {
+                WriteStoredScreen(writer, screen);
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("comments");
+            writer.WriteStartArray();
+
+            foreach (var comment in screens.Comments)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("text", comment.Text);
+                writer.WriteString("file", comment.File);
+                writer.WriteNumber("line", comment.Line);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("browserTests");
+            writer.WriteStartArray();
+
+            foreach (var test in screens.BrowserTests)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("frontend", test.Frontend);
+                writer.WriteString("title", test.Title);
+                writer.WriteString("file", test.File);
+                writer.WriteNumber("line", test.Line);
+                WriteStoredStrings(writer, "proves", test.Proves);
+                WriteCachedString(writer, "flow", test.Flow);
+                WriteStoredStrings(writer, "gotos", test.Gotos);
+                WriteStoredStrings(writer, "codes", test.Codes);
+                WriteStoredStrings(writer, "texts", test.Texts);
+                writer.WriteString("reader", test.Reader);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("vitestTests");
+            writer.WriteStartArray();
+
+            foreach (var test in screens.VitestTests)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("file", test.File);
+                writer.WriteNumber("line", test.Line);
+                writer.WriteString("title", test.Title);
+                WriteStoredStrings(writer, "proves", test.Proves);
+                writer.WriteNumber("expectations", test.Expectations);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("invalidations");
+            writer.WriteStartArray();
+
+            foreach (var fact in screens.Invalidations)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("file", fact.File);
+                writer.WriteNumber("line", fact.Line);
+                writer.WriteString("command", fact.Command);
+                WriteStoredStrings(writer, "invalidates", fact.Invalidates);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("refusalSwitches");
+            writer.WriteStartArray();
+
+            foreach (var fact in screens.RefusalSwitches)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("file", fact.File);
+                writer.WriteNumber("line", fact.Line);
+                writer.WriteString("useCase", fact.UseCase);
+                WriteStoredStrings(writer, "handledCodes", fact.HandledCodes);
+                writer.WriteBoolean("usesSharedPresenter", fact.UsesSharedPresenter);
+
+                if (fact.Marks is null)
+                {
+                    writer.WriteNull("marks");
+                }
+                else
+                {
+                    WriteStoredStrings(writer, "marks", fact.Marks);
+                }
+
+                WriteCachedString(writer, "facet", fact.Facet);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("prefetchCatches");
+            writer.WriteStartArray();
+
+            foreach (var fact in screens.PrefetchCatches)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("file", fact.File);
+                writer.WriteNumber("line", fact.Line);
+                writer.WriteString("query", fact.Query);
+                writer.WriteBoolean("hasCatch", fact.HasCatch);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("tsconfigFlags");
+            writer.WriteStartObject();
+
+            foreach (var (name, flags) in screens.TsConfigFlags.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                writer.WritePropertyName(name);
+                writer.WriteStartObject();
+                writer.WriteString("file", flags.File);
+                writer.WriteBoolean("strict", flags.Strict);
+                writer.WriteBoolean("noUncheckedIndexedAccess", flags.NoUncheckedIndexedAccess);
+                writer.WriteBoolean("noImplicitOverride", flags.NoImplicitOverride);
+                writer.WriteBoolean("noFallthroughCasesInSwitch", flags.NoFallthroughCasesInSwitch);
+                writer.WriteBoolean("verbatimModuleSyntax", flags.VerbatimModuleSyntax);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndObject();
+            writer.WritePropertyName("findings");
+            writer.WriteStartArray();
+
+            foreach (var finding in screens.Findings)
+            {
+                WriteCachedFinding(writer, finding);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteBoolean("typeScriptQualified", screens.TypeScriptQualified);
+            writer.WritePropertyName("elements");
+            writer.WriteStartArray();
+
+            foreach (var element in elements)
+            {
+                WriteStoredElement(writer, element);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        });
+    }
+
+    /// <summary>Writes one stored screen as one JSON object.</summary>
+    /// <param name="writer">The JSON writer.</param>
+    /// <param name="screen">The screen to write.</param>
+    private static void WriteStoredScreen(Utf8JsonWriter writer, CodeScreen screen)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("frontend", screen.Frontend);
+        writer.WriteString("route", screen.Route);
+        writer.WriteString("file", screen.File);
+        writer.WriteNumber("line", screen.Line);
+        writer.WriteString("reader", screen.Reader);
+        WriteCachedString(writer, "screenId", screen.ScreenId);
+        writer.WritePropertyName("operations");
+        writer.WriteStartArray();
+
+        foreach (var operation in screen.Operations)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", operation.Name);
+            writer.WriteString("method", operation.Method);
+            writer.WriteString("path", operation.Path);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        WriteStoredStrings(writer, "useCases", screen.UseCases);
+        writer.WritePropertyName("calls");
+        writer.WriteStartArray();
+
+        foreach (var call in screen.Calls)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("operation", call.Operation);
+            writer.WriteString("useCase", call.UseCase);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        WriteStoredStrings(writer, "layoutOnlyUseCases", screen.LayoutOnlyUseCases);
+        WriteStoredStrings(writer, "linkedPatterns", screen.LinkedPatterns);
+        writer.WriteEndObject();
+    }
+
+    /// <summary>Writes one stored marked element as one JSON object.</summary>
+    /// <param name="writer">The JSON writer.</param>
+    /// <param name="element">The marked element to write.</param>
+    private static void WriteStoredElement(Utf8JsonWriter writer, MarkedElement element)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("kind", (int)element.Kind);
+        writer.WriteString("class", element.Class);
+        WriteCachedString(writer, "member", element.Member);
+        writer.WriteString("file", element.File);
+        writer.WriteNumber("line", element.Line);
+        writer.WriteBoolean("inTests", element.InTests);
+        WriteCachedString(writer, "runtimeValue", element.RuntimeValue);
+        WriteCachedString(writer, "qualifiedName", element.QualifiedName);
+        writer.WritePropertyName("marks");
+        writer.WriteStartArray();
+
+        foreach (var mark in element.Marks)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("recordId", mark.RecordId);
+            writer.WriteNumber("style", (int)mark.Style);
+            writer.WriteNumber("verb", (int)mark.Verb);
+            writer.WriteString("file", mark.File);
+            writer.WriteNumber("line", mark.Line);
+            WriteCachedString(writer, "facet", mark.Facet);
+            writer.WriteBoolean("isGenerated", mark.IsGenerated);
+            writer.WriteBoolean("hasMalformedFacet", mark.HasMalformedFacet);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    /// <summary>Writes one string array property of a stored object.</summary>
+    /// <param name="writer">The JSON writer.</param>
+    /// <param name="name">The property name.</param>
+    /// <param name="values">The strings to write.</param>
+    private static void WriteStoredStrings(Utf8JsonWriter writer, string name, IReadOnlyList<string> values)
+    {
+        writer.WritePropertyName(name);
+        writer.WriteStartArray();
+
+        foreach (var value in values)
+        {
+            writer.WriteStringValue(value);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    /// <summary>Reads one stored array property, converting each entry or failing the whole read on one malformed entry.</summary>
+    /// <typeparam name="T">The fact type one array entry converts to.</typeparam>
+    /// <param name="owner">The JSON object holding the array.</param>
+    /// <param name="name">The property name.</param>
+    /// <param name="read">Converts one array entry to its fact, or null when the entry is malformed.</param>
+    /// <returns>The converted entries, or null when the property is missing, not an array, or holds a malformed entry.</returns>
+    private static List<T>? ReadStoredArray<T>(JsonElement owner, string name, Func<JsonElement, T?> read)
+        where T : class
+    {
+        if (!owner.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var list = new List<T>();
+
+        foreach (var item in array.EnumerateArray())
+        {
+            if (read(item) is not { } value)
+            {
+                return null;
+            }
+
+            list.Add(value);
+        }
+
+        return list;
+    }
+
+    /// <summary>Reads one required string array property of a stored object.</summary>
+    /// <param name="owner">The JSON object holding the array.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The strings, or null when the property is missing, not an array, or holds a non-string entry.</returns>
+    private static List<string>? StoredStringsOf(JsonElement owner, string name) =>
+        owner.TryGetProperty(name, out var array) ? ReadStoredStrings(array) : null;
+
+    /// <summary>Reads one stored value as a string list, or null when it is not an array of strings.</summary>
+    /// <param name="value">The stored value to read.</param>
+    /// <returns>The strings, or null when malformed.</returns>
+    private static List<string>? ReadStoredStrings(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var list = new List<string>();
+
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { } text)
+            {
+                return null;
+            }
+
+            list.Add(text);
+        }
+
+        return list;
+    }
+
+    /// <summary>Reads one required boolean property of a stored object.</summary>
+    /// <param name="owner">The JSON object holding the property.</param>
+    /// <param name="name">The property name.</param>
+    /// <param name="value">The boolean value when read.</param>
+    /// <returns>True when the property holds a boolean; otherwise false.</returns>
+    private static bool StoredBool(JsonElement owner, string name, out bool value)
+    {
+        value = false;
+
+        if (!owner.TryGetProperty(name, out var node) || node.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return false;
+        }
+
+        value = node.GetBoolean();
+        return true;
+    }
+
+    /// <summary>Reads one required integer property of a stored object.</summary>
+    /// <param name="owner">The JSON object holding the property.</param>
+    /// <param name="name">The property name.</param>
+    /// <param name="value">The integer value when read.</param>
+    /// <returns>True when the property holds an integer; otherwise false.</returns>
+    private static bool StoredInt(JsonElement owner, string name, out int value)
+    {
+        value = 0;
+
+        return owner.TryGetProperty(name, out var node)
+            && node.ValueKind == JsonValueKind.Number
+            && node.TryGetInt32(out value);
+    }
+
+    /// <summary>Reads one stored screen object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored screen object.</param>
+    /// <returns>The screen, or null.</returns>
+    private static CodeScreen? ReadStoredScreen(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || CachedString(entry, "frontend") is not { } frontend
+            || CachedString(entry, "route") is not { } route
+            || CachedString(entry, "file") is not { } file
+            || CachedString(entry, "reader") is not { } reader
+            || !StoredInt(entry, "line", out var line))
+        {
+            return null;
+        }
+
+        var screenId = CachedNullableString(entry, "screenId", out var screenIdOk);
+        var operations = ReadStoredArray(entry, "operations", ReadStoredOperation);
+        var useCases = StoredStringsOf(entry, "useCases");
+        var calls = ReadStoredArray(entry, "calls", ReadStoredCall);
+        var layoutOnly = StoredStringsOf(entry, "layoutOnlyUseCases");
+        var linked = StoredStringsOf(entry, "linkedPatterns");
+
+        if (!screenIdOk || operations is null || useCases is null || calls is null || layoutOnly is null || linked is null)
+        {
+            return null;
+        }
+
+        return new CodeScreen(frontend, route, file, operations, useCases, screenId, reader, line)
+        {
+            Calls = calls,
+            LayoutOnlyUseCases = layoutOnly,
+            LinkedPatterns = linked,
+        };
+    }
+
+    /// <summary>Reads one stored generated operation object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored operation object.</param>
+    /// <returns>The operation, or null.</returns>
+    private static GeneratedOperation? ReadStoredOperation(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && CachedString(entry, "name") is { } name
+        && CachedString(entry, "method") is { } method
+        && CachedString(entry, "path") is { } path
+            ? new GeneratedOperation(name, method, path)
+            : null;
+
+    /// <summary>Reads one stored screen call object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored call object.</param>
+    /// <returns>The call, or null.</returns>
+    private static ScreenCall? ReadStoredCall(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && CachedString(entry, "operation") is { } operation
+        && CachedString(entry, "useCase") is { } useCase
+            ? new ScreenCall(operation, useCase)
+            : null;
+
+    /// <summary>Reads one stored code comment object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored comment object.</param>
+    /// <returns>The comment, or null.</returns>
+    private static CodeComment? ReadStoredComment(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && CachedString(entry, "text") is { } text
+        && CachedString(entry, "file") is { } file
+        && StoredInt(entry, "line", out var line)
+            ? new CodeComment(text, file, line)
+            : null;
+
+    /// <summary>Reads one stored browser test object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored browser test object.</param>
+    /// <returns>The browser test, or null.</returns>
+    private static CodeBrowserTest? ReadStoredBrowserTest(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || CachedString(entry, "frontend") is not { } frontend
+            || CachedString(entry, "title") is not { } title
+            || CachedString(entry, "file") is not { } file
+            || CachedString(entry, "reader") is not { } reader
+            || !StoredInt(entry, "line", out var line))
+        {
+            return null;
+        }
+
+        var flow = CachedNullableString(entry, "flow", out var flowOk);
+        var proves = StoredStringsOf(entry, "proves");
+        var gotos = StoredStringsOf(entry, "gotos");
+        var codes = StoredStringsOf(entry, "codes");
+        var texts = StoredStringsOf(entry, "texts");
+
+        if (!flowOk || proves is null || gotos is null || codes is null || texts is null)
+        {
+            return null;
+        }
+
+        return new CodeBrowserTest(frontend, title, file, line, proves, flow, gotos, codes, texts, reader);
+    }
+
+    /// <summary>Reads one stored Vitest test object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored Vitest test object.</param>
+    /// <returns>The Vitest test, or null.</returns>
+    private static VitestTestFact? ReadStoredVitestTest(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || CachedString(entry, "file") is not { } file
+            || CachedString(entry, "title") is not { } title
+            || !StoredInt(entry, "line", out var line)
+            || !StoredInt(entry, "expectations", out var expectations))
+        {
+            return null;
+        }
+
+        var proves = StoredStringsOf(entry, "proves");
+
+        return proves is null ? null : new VitestTestFact(file, line, title, proves, expectations);
+    }
+
+    /// <summary>Reads one stored invalidation object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored invalidation object.</param>
+    /// <returns>The invalidation, or null.</returns>
+    private static InvalidationFact? ReadStoredInvalidation(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || CachedString(entry, "file") is not { } file
+            || CachedString(entry, "command") is not { } command
+            || !StoredInt(entry, "line", out var line))
+        {
+            return null;
+        }
+
+        var invalidates = StoredStringsOf(entry, "invalidates");
+
+        return invalidates is null ? null : new InvalidationFact(file, line, command, invalidates);
+    }
+
+    /// <summary>Reads one stored refusal switch object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored refusal switch object.</param>
+    /// <returns>The refusal switch, or null.</returns>
+    private static RefusalSwitchFact? ReadStoredRefusalSwitch(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || CachedString(entry, "file") is not { } file
+            || CachedString(entry, "useCase") is not { } useCase
+            || !StoredInt(entry, "line", out var line)
+            || !StoredBool(entry, "usesSharedPresenter", out var usesSharedPresenter))
+        {
+            return null;
+        }
+
+        var handledCodes = StoredStringsOf(entry, "handledCodes");
+
+        if (handledCodes is null)
+        {
+            return null;
+        }
+
+        List<string>? marks = null;
+
+        if (entry.TryGetProperty("marks", out var marksNode) && marksNode.ValueKind == JsonValueKind.Array)
+        {
+            marks = ReadStoredStrings(marksNode);
+
+            if (marks is null)
+            {
+                return null;
+            }
+        }
+        else if (entry.TryGetProperty("marks", out var nullNode) && nullNode.ValueKind != JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        var facet = CachedNullableString(entry, "facet", out var facetOk);
+
+        return facetOk ? new RefusalSwitchFact(file, line, useCase, handledCodes, usesSharedPresenter, marks, facet) : null;
+    }
+
+    /// <summary>Reads one stored prefetch object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored prefetch object.</param>
+    /// <returns>The prefetch, or null.</returns>
+    private static PrefetchFact? ReadStoredPrefetch(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && CachedString(entry, "file") is { } file
+        && CachedString(entry, "query") is { } query
+        && StoredInt(entry, "line", out var line)
+        && StoredBool(entry, "hasCatch", out var hasCatch)
+            ? new PrefetchFact(file, line, query, hasCatch)
+            : null;
+
+    /// <summary>Reads the stored tsconfig flags object keyed by frontend name, or null when malformed.</summary>
+    /// <param name="payload">The stored screens payload.</param>
+    /// <returns>The flags by frontend name, or null.</returns>
+    private static Dictionary<string, TsConfigFlagsFact>? ReadStoredTsConfigFlags(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("tsconfigFlags", out var flagsNode) || flagsNode.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var flags = new Dictionary<string, TsConfigFlagsFact>(StringComparer.Ordinal);
+
+        foreach (var property in flagsNode.EnumerateObject())
+        {
+            var entry = property.Value;
+
+            if (entry.ValueKind != JsonValueKind.Object
+                || CachedString(entry, "file") is not { } file
+                || !StoredBool(entry, "strict", out var strict)
+                || !StoredBool(entry, "noUncheckedIndexedAccess", out var noUncheckedIndexedAccess)
+                || !StoredBool(entry, "noImplicitOverride", out var noImplicitOverride)
+                || !StoredBool(entry, "noFallthroughCasesInSwitch", out var noFallthroughCasesInSwitch)
+                || !StoredBool(entry, "verbatimModuleSyntax", out var verbatimModuleSyntax))
+            {
+                return null;
+            }
+
+            flags[property.Name] = new TsConfigFlagsFact(
+                file, strict, noUncheckedIndexedAccess, noImplicitOverride, noFallthroughCasesInSwitch, verbatimModuleSyntax);
+        }
+
+        return flags;
+    }
+
+    /// <summary>Reads one stored marked element object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored marked element object.</param>
+    /// <returns>The marked element, or null.</returns>
+    private static MarkedElement? ReadStoredElement(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || !StoredInt(entry, "kind", out var kind)
+            || kind is < 0 or > 1000
+            || CachedString(entry, "class") is not { } elementClass
+            || CachedString(entry, "file") is not { } file
+            || !StoredInt(entry, "line", out var line)
+            || !StoredBool(entry, "inTests", out var inTests))
+        {
+            return null;
+        }
+
+        var member = CachedNullableString(entry, "member", out var memberOk);
+        var runtimeValue = CachedNullableString(entry, "runtimeValue", out var runtimeOk);
+        var qualifiedName = CachedNullableString(entry, "qualifiedName", out var qualifiedOk);
+        var marks = ReadStoredArray(entry, "marks", ReadStoredMark);
+
+        if (!memberOk || !runtimeOk || !qualifiedOk || marks is null)
+        {
+            return null;
+        }
+
+        return new MarkedElement(
+            (CodeKind)kind, elementClass, member, file, line, marks, inTests, runtimeValue, qualifiedName);
+    }
+
+    /// <summary>Reads one stored code mark object, or null when the entry is malformed.</summary>
+    /// <param name="entry">The stored code mark object.</param>
+    /// <returns>The code mark, or null.</returns>
+    private static CodeMark? ReadStoredMark(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object
+            || CachedString(entry, "recordId") is not { } recordId
+            || CachedString(entry, "file") is not { } file
+            || !StoredInt(entry, "style", out var style)
+            || style is < 0 or > 1000
+            || !StoredInt(entry, "verb", out var verb)
+            || verb is < 0 or > 1000
+            || !StoredInt(entry, "line", out var line)
+            || !StoredBool(entry, "isGenerated", out var isGenerated)
+            || !StoredBool(entry, "hasMalformedFacet", out var hasMalformedFacet))
+        {
+            return null;
+        }
+
+        var facet = CachedNullableString(entry, "facet", out var facetOk);
+
+        return facetOk
+            ? new CodeMark(recordId, (MarkStyle)style, (MarkVerb)verb, file, line, facet, isGenerated, hasMalformedFacet)
+            : null;
+    }
+
+
+
 
     /// <summary>The record's links with their targets, for model.json.</summary>
     /// <param name="model">The project model.</param>

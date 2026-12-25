@@ -9,9 +9,12 @@ namespace LiteSpec.Cli.Tests.Model;
 /// <summary>
 ///     Proves incremental checking: a check scoped by changed files or by one module
 ///     re-evaluates only the affected modules and their direct contract dependents, and
-///     unchanged record files load as parsed records and unchanged source files load as
-///     syntax trees from the content-hash cache under <c>.litespec/.cache/</c> instead of
-///     being parsed again, while scoped findings load only when every check input is unchanged.
+///     unchanged record files load as parsed records from the one combined record cache,
+///     unchanged source files reuse their in-process syntax trees, and an unchanged
+///     frontend loads its stored screen read from the one screens cache file, with every
+///     file hash decided by the stat-and-hash manifest under <c>.litespec/.cache/</c>
+///     instead of per-file cache copies, while scoped and full findings each load only
+///     from their own key when every check input is unchanged.
 /// </summary>
 public sealed class IncrementalCheckCacheTests
 {
@@ -341,10 +344,11 @@ public sealed class IncrementalCheckCacheTests
     }
 
     /// <summary>
-    ///     A build stores per-file record and syntax summaries keyed by content hash plus the
-    ///     full parsed records, the next build loads every unchanged record and syntax tree
-    ///     from the cache without parsing any record file again, and a changed record file no
-    ///     longer matches its cached summary.
+    ///     A build stores the combined parsed records, the one stat-and-hash manifest and the
+    ///     one screens file under <c>.litespec/.cache/</c> (never per-file record or syntax
+    ///     copies), the next build loads every unchanged record, syntax tree and screen read
+    ///     without parsing any record file or spawning the frontend reader again, and a
+    ///     changed record file no longer matches its cached summary.
     /// </summary>
     [Fact]
     public void RecordAndSyntaxSummariesLoadFromCacheByContentHash()
@@ -353,6 +357,13 @@ public sealed class IncrementalCheckCacheTests
         var root = fixture.Path;
         var recordFile = LendingAggregateFile(root);
         var sourceFile = LendingJobSource(root);
+
+        var cacheDirectory = Path.Join(root, ".litespec", ".cache");
+        var seededRecords = CountCacheFiles(Path.Join(cacheDirectory, "records"));
+        var seededSyntax = CountCacheFiles(Path.Join(cacheDirectory, "syntax"));
+
+        static int CountCacheFiles(string directory) =>
+            Directory.Exists(directory) ? Directory.EnumerateFiles(directory).Count() : 0;
 
         var first = ModelBuilder.Build(ConsumerConfig.Load(root), collectTimings: true);
         var firstRecords = first.Records
@@ -368,11 +379,21 @@ public sealed class IncrementalCheckCacheTests
         IReadOnlyList<string> cachedTypeNames = cachedTree!.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<TypeDeclarationSyntax>().Select(type => type.Identifier.Text).ToList();
         Assert.Contains("NightlyDueScanJob", cachedTypeNames);
 
+        Assert.Equal(1, ModelBuilder.CacheStatsOf(first).ScreenCacheWrites);
+        Assert.True(File.Exists(Path.Join(cacheDirectory, "file-index.json")));
+        Assert.True(File.Exists(Path.Join(cacheDirectory, "screens.json")));
+
+        // The fixture ships seeded per-file cache copies; a build must not add
+        // any new ones now that only the combined caches and the manifest write.
+        Assert.Equal(seededRecords, CountCacheFiles(Path.Join(cacheDirectory, "records")));
+        Assert.Equal(seededSyntax, CountCacheFiles(Path.Join(cacheDirectory, "syntax")));
+
         var second = ModelBuilder.Build(ConsumerConfig.Load(root), collectTimings: true);
         var stats = ModelBuilder.CacheStatsOf(second);
         Assert.Equal(0, stats.RecordsParsedFiles);
         Assert.True(stats.RecordCacheHits > 0);
         Assert.True(stats.SyntaxCacheHits > 0);
+        Assert.True(stats.ScreenCacheHits > 0);
         Assert.Equal(
             firstRecords,
             second.Records.Select(record => $"{record.Id}|{record.Type}|{record.Line}|{record.Raw.GetRawText()}").ToList());
@@ -499,18 +520,28 @@ public sealed class IncrementalCheckCacheTests
         Assert.Equal(0, ModelBuilder.CacheStatsOf(third.Model).FindingsCacheHits);
     }
 
-    /// <summary>An unscoped check never reads or writes the findings cache, so a full run always re-evaluates.</summary>
+    /// <summary>A full check stores its findings under the full-run key, so a second full check over unchanged inputs loads them and never reuses a scoped entry.</summary>
     [Fact]
-    public void UnscopedCheckNeverUsesFindingsCache()
+    public void FullCheckLoadsFindingsFromCacheWhenInputsUnchanged()
     {
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
-        var model = ModelBuilder.Build(ConsumerConfig.Load(fixture.Path));
+        var root = fixture.Path;
 
-        var first = Checker.Check(model);
-        var second = Checker.Check(model);
+        var scoped = RunScopedCheck(root, LendingAggregateFile(root));
+        Assert.Equal(0, ModelBuilder.CacheStatsOf(scoped.Model).FindingsCacheHits);
+        Assert.True(ModelBuilder.CacheStatsOf(scoped.Model).FindingsCacheWrites > 0);
 
-        Assert.Equal(0, ModelBuilder.CacheStatsOf(model).FindingsCacheHits);
-        Assert.Equal(0, ModelBuilder.CacheStatsOf(model).FindingsCacheWrites);
+        var firstModel = ModelBuilder.Build(ConsumerConfig.Load(root));
+        var first = Checker.Check(firstModel);
+
+        Assert.Equal(0, ModelBuilder.CacheStatsOf(firstModel).FindingsCacheHits);
+        Assert.Equal(1, ModelBuilder.CacheStatsOf(firstModel).FindingsCacheWrites);
+
+        var secondModel = ModelBuilder.Build(ConsumerConfig.Load(root));
+        var second = Checker.Check(secondModel);
+
+        Assert.Equal(1, ModelBuilder.CacheStatsOf(secondModel).FindingsCacheHits);
         Assert.Equal(Keys(first.Findings), Keys(second.Findings));
+        Assert.Equal(Keys(first.Covered), Keys(second.Covered));
     }
 }

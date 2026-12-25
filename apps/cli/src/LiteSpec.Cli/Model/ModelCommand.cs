@@ -7,6 +7,7 @@ using LiteSpec.Cli.Model.Diff;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Serve;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -134,6 +135,52 @@ static partial class ModelCommand
                 // A module check reads only that module's backend projects, so a sibling
                 // edit that left another module unparsable does not fail the run.
                 var verbose = parsed.Has("--verbose");
+
+                // A plain check first asks a live serve session for this root over the warm
+                // IPC endpoint: the session answers from its published snapshot with the
+                // exact output and exit code this command would print cold. The flags that
+                // need a local build or a base comparison (--verbose timings, --since,
+                // --baseline, --record-proof) never take the warm path, and when no session
+                // answers the check falls through silently to the cold path below.
+                if (!verbose
+                    && parsed.Value("--since") is null
+                    && checkOptions.BaselinePath is null
+                    && !parsed.Has("--record-proof"))
+                {
+                    var warmArgs = new JsonObject
+                    {
+                        ["release"] = parsed.Has("--release"),
+                        ["format"] = json ? "json" : "text",
+                        ["changed"] = changedOption.Present,
+                        ["changedBase"] = changedOption.Base,
+                        ["module"] = parsed.Value("--module"),
+                        ["tier"] = checkOptions.Tier,
+                        ["brief"] = checkOptions.Brief,
+                        ["groupBy"] = checkOptions.GroupBy,
+                        ["noSemanticCompile"] = checkOptions.NoSemanticCompile,
+                    };
+                    var onlyPathArray = new JsonArray();
+
+                    foreach (var onlyPath in onlyPaths.Paths)
+                    {
+                        if (JsonValue.Create(onlyPath) is JsonNode onlyPathNode)
+                        {
+                            onlyPathArray.Add(onlyPathNode);
+                        }
+                    }
+
+                    warmArgs["onlyPaths"] = onlyPathArray;
+
+                    if (ServeIpcServer.TryWarmCheck(config.Root, warmArgs, out var warmExit, out var warmOutput))
+                    {
+                        if (warmOutput.Length > 0)
+                        {
+                            CliHost.Out.WriteLine(warmOutput);
+                        }
+
+                        return warmExit;
+                    }
+                }
 
                 // A baseline file demotes the findings it names, like a --since base
                 // that already holds them: the check fails only on a finding the
@@ -879,6 +926,198 @@ static partial class ModelCommand
         findings.RemoveAll(finding => !model.Config.Layers.Covers(finding.Code, model.Config.Extensions));
 
         return (findings, covered);
+    }
+
+    /// <summary>
+    ///     Renders one plain check from a warm snapshot's published findings, in the exact
+    ///     text or JSON and with the exact exit code the cold check path prints for the
+    ///     same options. The snapshot findings are copied before the tier, module and
+    ///     only-paths filters run, so the published snapshot is never mutated. A module
+    ///     the model does not declare, an empty module name, an unknown tier stage or an
+    ///     unknown grouping answers false, and the caller falls back to the cold path,
+    ///     which reports the usage error itself.
+    /// </summary>
+    /// <param name="config">The consumer configuration the snapshot was built from.</param>
+    /// <param name="model">The built project model of the snapshot generation.</param>
+    /// <param name="warmFindings">The open findings of the snapshot generation.</param>
+    /// <param name="warmCovered">The findings waivers cover in the snapshot generation.</param>
+    /// <param name="release">Whether release readiness makes reported findings block.</param>
+    /// <param name="json">Whether the output is the JSON payload rather than the printed lines.</param>
+    /// <param name="module">The module name to keep, or null for every module.</param>
+    /// <param name="onlyPaths">The paths the caller named with <c>--only-paths</c>, as written.</param>
+    /// <param name="tier">The tier stage named by <c>--tier</c>, or null for the default check scope.</param>
+    /// <param name="brief">Whether repair packets attach to each group or finding.</param>
+    /// <param name="groupBy">The grouping mode named by <c>--group-by</c>, or null for the plain listing.</param>
+    /// <param name="exitCode">The exit code the cold check would return, when this method answers true.</param>
+    /// <param name="output">The exact output text without its final newline, when this method answers true.</param>
+    /// <returns>True when the warm findings rendered the check; false when the caller must run the cold path.</returns>
+    internal static bool TryWarmCheckOutput(
+        ConsumerConfig config,
+        ProjectModel model,
+        IReadOnlyList<Finding> warmFindings,
+        IReadOnlyList<Finding> warmCovered,
+        bool release,
+        bool json,
+        string? module,
+        IReadOnlyList<string> onlyPaths,
+        string? tier,
+        bool brief,
+        string? groupBy,
+        out int exitCode,
+        out string output)
+    {
+        exitCode = 2;
+        output = "";
+
+        if ((tier is not null && tier is not ("G" or "S" or "P"))
+            || (groupBy is not null && groupBy is not "root-cause"))
+        {
+            return false;
+        }
+
+        var findings = warmFindings.ToList();
+        var covered = warmCovered.ToList();
+
+        findings.RemoveAll(finding => !CheckOutputFormatter.InTierStage(tier, finding.Tier));
+        covered = covered.Where(finding => CheckOutputFormatter.InTierStage(tier, finding.Tier)).ToList();
+
+        var shown = findings
+            .Select(finding => (Finding: finding, Severity: Decide(model, config, finding, release), Demoted: false, Baselined: false))
+            .ToList();
+
+        if (module is not null)
+        {
+            if (module.Length == 0)
+            {
+                return false;
+            }
+
+            var known = KnownModules(model);
+
+            if (!known.Contains(module))
+            {
+                return false;
+            }
+
+            shown = shown.Where(entry => InModule(model, config, entry.Finding, module)).ToList();
+            covered = covered.Where(finding => InModule(model, config, finding, module)).ToList();
+        }
+
+        if (onlyPaths.Count > 0)
+        {
+            var roots = onlyPaths.Select(path => ModelOptions.Rooted(config, path)).ToList();
+            shown = shown.Where(entry => ModelOptions.InOnlyPaths(model, config, entry.Finding, roots)).ToList();
+            covered = covered.Where(finding => ModelOptions.InOnlyPaths(model, config, finding, roots)).ToList();
+        }
+
+        shown = shown
+            .OrderByDescending(entry => entry.Finding.Code == "release-drift")
+            .ToList();
+
+        var incomplete = IncompleteLine(MissingReaders(config, shown), NotBlocking(shown));
+        var groups = groupBy is "root-cause"
+            ? CheckOutputFormatter.GroupByRootCause(shown)
+            : null;
+
+        if (json)
+        {
+            var payload = new JsonObject();
+
+            if (tier is not null)
+            {
+                payload["tier"] = tier;
+            }
+
+            payload["findings"] = new JsonArray([.. shown.Select(entry => (JsonNode?)AsJson(config, entry.Finding, entry.Severity, entry.Demoted, entry.Baselined, brief && groups is null))]);
+
+            if (groups is not null)
+            {
+                payload["groups"] = new JsonArray([.. groups.Select(group => (JsonNode?)CheckOutputFormatter.GroupJson(config, group, brief))]);
+            }
+
+            payload["covered"] = new JsonArray([.. covered.Select(finding => (JsonNode?)AsCoveredJson(config, finding, brief))]);
+            payload["backendReader"] = model.BackendReaderMode;
+
+            if (model.SemanticUnavailableReason is { Length: > 0 } unavailable)
+            {
+                payload["backendReaderNote"] = unavailable;
+            }
+
+            output = CliJson.Serialize(payload);
+        }
+        else
+        {
+            var lines = new List<string>();
+            var blocking = shown.Where(entry => entry.Severity.Outcome == Outcome.Blocking).ToList();
+
+            if (groups is { Count: > 0 })
+            {
+                lines.Add("Findings by root cause:");
+
+                foreach (var group in groups)
+                {
+                    lines.AddRange(CheckOutputFormatter.GroupTextLines(config, group, brief));
+                }
+            }
+            else if (groups is null)
+            {
+                foreach (var entry in shown.Where(entry => entry.Severity.Outcome == Outcome.Blocking)
+                             .Concat(shown.Where(entry => entry.Severity.Outcome != Outcome.Blocking)))
+                {
+                    lines.Add(FindingLine(config, entry.Finding, entry.Demoted, entry.Baselined));
+
+                    if (brief)
+                    {
+                        lines.Add(CheckOutputFormatter.BriefText(config, entry.Finding));
+                    }
+                }
+            }
+
+            foreach (var finding in covered)
+            {
+                lines.Add($"{PathText.Relative(config.Root, finding.Path)}:{finding.Line} [covered {finding.Tier}] [{finding.Code}] {finding.Message}");
+
+                if (brief)
+                {
+                    lines.Add(CheckOutputFormatter.BriefText(config, finding));
+                }
+            }
+
+            if (groups is null && shown.Count > 0)
+            {
+                lines.Add("");
+                lines.Add("Findings by code:");
+
+                foreach (var group in shown
+                    .GroupBy(entry => (entry.Finding.Code, entry.Finding.Tier))
+                    .Select(group => (group.Key.Code, group.Key.Tier, Count: group.Count()))
+                    .OrderBy(group => LevelRank(group.Tier))
+                    .ThenByDescending(group => group.Count)
+                    .ThenBy(group => group.Code, StringComparer.Ordinal))
+                {
+                    lines.Add($"  {group.Count,6}  {group.Code} (level {group.Tier})");
+                }
+            }
+
+            lines.Add(model.BackendSemantics is { } semantics
+                ? $"Backend reader: {model.BackendReaderMode} ({semantics.ReferenceSummary})."
+                : model.SemanticUnavailableReason is { Length: > 0 } reason
+                    ? $"Backend reader: {model.BackendReaderMode} (semantic unavailable: {reason})."
+                    : $"Backend reader: {model.BackendReaderMode}.");
+            lines.Add($"{shown.Count} findings, {blocking.Count} blocking, {covered.Count} covered.");
+
+            if (incomplete is not null)
+            {
+                lines.Add(incomplete);
+            }
+
+            output = string.Join(Environment.NewLine, lines);
+        }
+
+        exitCode = shown.Any(entry => entry.Severity.Outcome == Outcome.Blocking)
+            ? 1
+            : incomplete is not null ? 3 : 0;
+        return true;
     }
 
     /// <summary>Every module the model holds: each declared module and each module folder holding records.</summary>

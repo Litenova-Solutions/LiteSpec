@@ -71,6 +71,9 @@ sealed partial class ProjectModel
     /// <summary>Gets or sets a value indicating whether the no-semantic-compile fast path was selected for this build.</summary>
     public bool NoSemanticCompileFastPath { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether this model was built from consumer files on disk (synthetic in-memory test models stay false).</summary>
+    public bool BuiltFromDisk { get; set; }
+
     /// <summary>Gets which backend reader mode ran: semantic when a compilation was built, no-semantic-compile on the fast path, else syntax.</summary>
     public string BackendReaderMode => BackendSemantics.ResolveMode(BackendSemantics, NoSemanticCompileFastPath);
     /// <summary>Gets the route screens the frontend readers found.</summary>

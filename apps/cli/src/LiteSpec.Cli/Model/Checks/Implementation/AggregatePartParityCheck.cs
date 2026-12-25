@@ -6,6 +6,7 @@ using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
 using LiteSpec.Model.Roslyn;
 using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
@@ -37,6 +38,7 @@ internal static class AggregatePartParityCheck
         }
 
         var roots = RootsOf(model);
+        var implementedByFolder = ImplementedPartsOf(model, roots);
 
         foreach (var aggregate in aggregates)
         {
@@ -46,7 +48,9 @@ internal static class AggregatePartParityCheck
             }
 
             var declared = DeclaredParts(aggregate);
-            var implemented = ImplementedParts(model, root);
+            var implemented = implementedByFolder.TryGetValue(root.Folder, out var found)
+                ? found
+                : [];
 
             var parts = new List<string>();
 
@@ -155,54 +159,120 @@ internal static class AggregatePartParityCheck
         return declared;
     }
 
-    /// <summary>Every part type the Domain code implements in the Entities or Values folder of one aggregate.</summary>
+    /// <summary>Every part type the Domain code implements in the Entities or Values folder of each aggregate root, by root folder.</summary>
     /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
-    /// <param name="root">The aggregate root whose folder bounds the part types.</param>
-    /// <returns>Each top-level part type with its folder kind, name, file and line, in file order.</returns>
-    private static List<ImplementedPart> ImplementedParts(ProjectModel model, RootFact root)
+    /// <param name="roots">The aggregate roots whose folders bound the part types.</param>
+    /// <returns>Each top-level part type with its folder kind, name, file and line, by root folder, in file order.</returns>
+    private static Dictionary<string, List<ImplementedPart>> ImplementedPartsOf(
+        ProjectModel model, Dictionary<string, RootFact> roots)
     {
+        var byFolder = new Dictionary<string, List<ImplementedPart>>(StringComparer.Ordinal);
+        var folders = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var root in roots.Values)
+        {
+            folders.Add(root.Folder);
+        }
+
+        if (folders.Count == 0)
+        {
+            return byFolder;
+        }
+
         var config = model.Config;
-        var implemented = new List<ImplementedPart>();
 
         foreach (var source in ReviewSources.Trees(model))
         {
-            if (SourceRoots.LayerOf(config, source.File) != "Domain"
-                || !SourceRoots.IsUnder(root.Folder, source.File))
+            if (SourceRoots.LayerOf(config, source.File) != "Domain")
             {
                 continue;
             }
 
-            var relative = PathText.Relative(root.Folder, source.File).Split('/');
-            var kind = relative.Length > 1 ? relative[0] : string.Empty;
+            List<TypeDeclarationSyntax>? topLevel = null;
 
-            if (kind != "Entities" && kind != "Values")
+            for (var folder = Path.GetDirectoryName(source.File);
+                !string.IsNullOrEmpty(folder);
+                folder = Path.GetDirectoryName(folder))
             {
-                continue;
-            }
-
-            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
-            {
-                if (declared.Parent is TypeDeclarationSyntax
-                    || GeneratedCode.HasGeneratedCodeAttribute(declared)
-                    || GeneratedCode.IsMigration(declared))
+                if (!folders.Contains(folder) || !SourceRoots.IsUnder(folder, source.File))
                 {
                     continue;
                 }
 
-                // An identity part is an Entities class and a value part is a Values
-                // record; an interface, struct or enum in either folder implements no part.
-                if (kind == "Entities" && declared is not ClassDeclarationSyntax
-                    || kind == "Values" && declared is not RecordDeclarationSyntax)
+                var relative = PathText.Relative(folder, source.File).Split('/');
+                var kind = relative.Length > 1 ? relative[0] : string.Empty;
+
+                if (kind != "Entities" && kind != "Values")
                 {
                     continue;
                 }
 
-                var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
-                implemented.Add(new ImplementedPart(kind, declared.Identifier.ValueText, source.File, line));
+                topLevel ??= TopLevelTypesOf(source.Tree);
+
+                if (!byFolder.TryGetValue(folder, out var implemented))
+                {
+                    implemented = [];
+                    byFolder[folder] = implemented;
+                }
+
+                foreach (var declared in topLevel)
+                {
+                    if (GeneratedCode.HasGeneratedCodeAttribute(declared)
+                        || GeneratedCode.IsMigration(declared))
+                    {
+                        continue;
+                    }
+
+                    // An identity part is an Entities class and a value part is a Values
+                    // record; an interface, struct or enum in either folder implements no part.
+                    if (kind == "Entities" && declared is not ClassDeclarationSyntax
+                        || kind == "Values" && declared is not RecordDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
+                    implemented.Add(new ImplementedPart(kind, declared.Identifier.ValueText, source.File, line));
+                }
             }
         }
 
-        return implemented;
+        return byFolder;
+    }
+
+    /// <summary>The top-level type declarations one tree holds, in document order.</summary>
+    /// <param name="tree">The parsed backend tree to read.</param>
+    /// <returns>Each top-level type declaration, in document order.</returns>
+    private static List<TypeDeclarationSyntax> TopLevelTypesOf(SyntaxTree tree)
+    {
+        var types = new List<TypeDeclarationSyntax>();
+
+        if (tree.GetRoot() is CompilationUnitSyntax root)
+        {
+            CollectTopLevelTypes(root.Members, types);
+        }
+
+        return types;
+    }
+
+    /// <summary>Adds the top-level type declarations among one member list, descending through namespaces.</summary>
+    /// <param name="members">The members to read.</param>
+    /// <param name="types">The type declarations collected so far.</param>
+    private static void CollectTopLevelTypes(
+        SyntaxList<MemberDeclarationSyntax> members, List<TypeDeclarationSyntax> types)
+    {
+        foreach (var member in members)
+        {
+            switch (member)
+            {
+                case BaseNamespaceDeclarationSyntax space:
+                    CollectTopLevelTypes(space.Members, types);
+                    break;
+                case TypeDeclarationSyntax declared:
+                    types.Add(declared);
+                    break;
+            }
+        }
     }
 
     /// <summary>One aggregate root element: its class and the folder its file sits in.</summary>

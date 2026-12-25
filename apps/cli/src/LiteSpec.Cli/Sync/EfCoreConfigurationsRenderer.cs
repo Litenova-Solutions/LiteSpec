@@ -1186,15 +1186,42 @@ static partial class SyncPlan
             return null;
         }
 
+        var stateTypes = SyncPlan.Memoize(
+            "efcore-configurations-state-types",
+            () => BuildStateTypeIndex(model));
+
+        return stateTypes.TryGetValue(pascal, out var declared) ? declared : null;
+    }
+
+    /// <summary>The <c>State</c> type text of every top-level type across the model's source trees, first declaration in path order wins, computed once per build pass instead of once per aggregate.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The type name to declared <c>State</c> type text map.</returns>
+    private static Dictionary<string, string> BuildStateTypeIndex(ProjectModel model)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (model.SourceTrees is null)
+        {
+            return map;
+        }
+
         foreach (var (_, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
-            if (StatePropertyTypeOf(tree.GetRoot(), pascal) is { } declared)
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                return declared;
+                if (declaration.Parent is TypeDeclarationSyntax)
+                {
+                    continue;
+                }
+
+                if (StateTextOfDeclaration(declaration) is { } declared)
+                {
+                    map.TryAdd(declaration.Identifier.ValueText, declared);
+                }
             }
         }
 
-        return null;
+        return map;
     }
 
     /// <summary>The declared type text of the <c>State</c> property or record parameter of the named top-level type in one syntax root, or null when the type declares no <c>State</c> member.</summary>
@@ -1211,24 +1238,37 @@ static partial class SyncPlan
                 continue;
             }
 
-            if (declaration.ParameterList is { Parameters: var parameters })
+            if (StateTextOfDeclaration(declaration) is { } declared)
             {
-                foreach (var parameter in parameters)
+                return declared;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The declared type text of the <c>State</c> record parameter or property of one type declaration, or null when the declaration carries no <c>State</c> member.</summary>
+    /// <param name="declaration">The type declaration to inspect.</param>
+    /// <returns>The <c>State</c> type text, or null.</returns>
+    private static string? StateTextOfDeclaration(TypeDeclarationSyntax declaration)
+    {
+        if (declaration.ParameterList is { Parameters: var parameters })
+        {
+            foreach (var parameter in parameters)
+            {
+                if (string.Equals(parameter.Identifier.ValueText, "State", StringComparison.Ordinal)
+                    && parameter.Type is not null)
                 {
-                    if (string.Equals(parameter.Identifier.ValueText, "State", StringComparison.Ordinal)
-                        && parameter.Type is not null)
-                    {
-                        return parameter.Type.ToString();
-                    }
+                    return parameter.Type.ToString();
                 }
             }
+        }
 
-            foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+        foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+        {
+            if (string.Equals(property.Identifier.ValueText, "State", StringComparison.Ordinal))
             {
-                if (string.Equals(property.Identifier.ValueText, "State", StringComparison.Ordinal))
-                {
-                    return property.Type.ToString();
-                }
+                return property.Type.ToString();
             }
         }
 

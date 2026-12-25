@@ -540,13 +540,7 @@ static class EfCoreRepositoriesRenderer
 
         foreach (var file in EnumerateCSharpFiles(roots))
         {
-            SyntaxNode root;
-
-            try
-            {
-                root = CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot();
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            if (SyncPlan.CachedCSharpRootOf(file) is not { } root)
             {
                 continue;
             }
@@ -699,40 +693,17 @@ static class EfCoreRepositoriesRenderer
     {
         var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
-        void IndexTree(SyntaxNode root)
-        {
-            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
-            {
-                if (declaration.Parent is TypeDeclarationSyntax)
-                {
-                    continue;
-                }
-
-                var parts = declaration.Ancestors()
-                    .OfType<BaseNamespaceDeclarationSyntax>()
-                    .Select(space => space.Name.ToString())
-                    .Reverse()
-                    .Where(part => part.Length > 0)
-                    .ToList();
-                map.TryAdd(declaration.Identifier.ValueText, parts.Count > 0 ? string.Join('.', parts) : null);
-            }
-        }
-
         foreach (var file in EnumerateCSharpFiles(roots))
         {
-            try
+            if (SyncPlan.CachedCSharpRootOf(file) is { } root)
             {
-                IndexTree(CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot());
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
+                IndexDeclaredNamespaces(map, root);
             }
         }
 
-        foreach (var (_, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        foreach (var (typeName, declaredNamespace) in SourceTreeTypeNamespaces(model))
         {
-            IndexTree(tree.GetRoot());
+            map.TryAdd(typeName, declaredNamespace);
         }
 
         foreach (var type in model.Code.DomainTypes)
@@ -746,10 +717,58 @@ static class EfCoreRepositoriesRenderer
         return map;
     }
 
+    /// <summary>Indexes the namespace each type name declares in one syntax root, first declaration in the root wins.</summary>
+    /// <param name="map">The type name to namespace map receiving each declaration.</param>
+    /// <param name="root">The syntax root to index.</param>
+    private static void IndexDeclaredNamespaces(Dictionary<string, string?> map, SyntaxNode root)
+    {
+        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax)
+            {
+                continue;
+            }
+
+            var parts = declaration.Ancestors()
+                .OfType<BaseNamespaceDeclarationSyntax>()
+                .Select(space => space.Name.ToString())
+                .Reverse()
+                .Where(part => part.Length > 0)
+                .ToList();
+            map.TryAdd(declaration.Identifier.ValueText, parts.Count > 0 ? string.Join('.', parts) : null);
+        }
+    }
+
+    /// <summary>The namespace each type name declares across the model's source trees, first declaration in path order wins, computed once per build pass instead of once per aggregate.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The simple type name to namespace map of the source trees.</returns>
+    private static Dictionary<string, string?> SourceTreeTypeNamespaces(ProjectModel model) =>
+        SyncPlan.Memoize(
+            "efcore-repositories-source-tree-namespaces",
+            () =>
+            {
+                var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var (_, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+                {
+                    IndexDeclaredNamespaces(map, tree.GetRoot());
+                }
+
+                return map;
+            });
+
+    /// <summary>Enumerates the C# files under the given roots in path order, skipping generated and build output files, once per build pass per root set.</summary>
+    /// <param name="roots">The folders to scan.</param>
+    /// <returns>The file paths.</returns>
+    private static List<string> EnumerateCSharpFiles(IReadOnlyList<string> roots) =>
+        SyncPlan.Memoize(
+            "efcore-repositories-csharp-files\0" + string.Join("\0", roots),
+            () => EnumerateCSharpFilesUncached(roots));
+
     /// <summary>Enumerates the C# files under the given roots in path order, skipping generated and build output files.</summary>
     /// <param name="roots">The folders to scan.</param>
     /// <returns>The file paths.</returns>
-    private static List<string> EnumerateCSharpFiles(IReadOnlyList<string> roots)
+    private static List<string> EnumerateCSharpFilesUncached(IReadOnlyList<string> roots)
     {
         var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
 

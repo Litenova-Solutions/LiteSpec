@@ -332,10 +332,12 @@ static partial class Checker
         var started = collectTimings ? Stopwatch.GetTimestamp() : 0;
         var scope = ModelBuilder.ScopedModulesOf(model);
 
-        // A scoped check whose inputs still hash to the cached key reuses the findings the
-        // last scoped run stored under .litespec/.cache/ instead of re-evaluating the checks.
-        // Timed runs never read the cache, so their timings always measure real check work.
-        if (scope is not null
+        // A check whose inputs still hash to the cached key reuses the findings the
+        // last run stored under .litespec/.cache/ instead of re-evaluating the
+        // checks. Scoped and full runs key separately, so neither reuses the
+        // other's findings. Timed runs never read the cache, so their timings
+        // always measure real check work.
+        if (model.BuiltFromDisk
             && !collectTimings
             && TryReadFindingsCache(model, scope, out var cachedFindings, out var cachedCovered))
         {
@@ -467,9 +469,14 @@ static partial class Checker
         // still covers the in-scope finding it names, exactly as a full run partitions it.
         var result = Suppress(model, findings);
 
-        if (scope is not null && !collectTimings)
+        if (model.BuiltFromDisk && !collectTimings)
         {
             WriteFindingsCache(model, scope, result.Findings, result.Covered);
+
+            // Computing the findings key refreshed manifest entries through fast
+            // hashes; persist the single manifest once here as well as at the
+            // end of the build that preceded this check.
+            new ModelCacheStore(model.Config.Root).FlushFileIndex();
         }
 
         if (collectTimings)
@@ -638,24 +645,28 @@ static partial class Checker
         check.Method.DeclaringType is { } type ? $"{type.Name}.{check.Method.Name}" : check.Method.Name;
 
     /// <summary>
-    ///     The findings cache key of one scoped check: the checker version and check set, the
+    ///     The findings cache key of one check: the checker version and check set, the
     ///     combined content hash of every file the checks read (records, problems, backend,
     ///     screens, frontend facts, tests, the test run, the proof ledger and measures), the
-    ///     project and carried-release configuration, plus the scoped modules, the module
-    ///     filter, the changed files by content hash and the day, so any input change, any
-    ///     check-logic change or any waiver expiry date change misses the cache.
+    ///     project and carried-release configuration, plus the scoped modules (or the full-run
+    ///     marker), the module filter, the changed files by content hash and the day, so any
+    ///     input change, any check-logic change or any waiver expiry date change misses the
+    ///     cache, and a full run never reuses findings a scoped run stored.
     /// </summary>
     /// <param name="model">The built project model.</param>
-    /// <param name="scope">The affected and direct dependent module names.</param>
+    /// <param name="scope">The affected and direct dependent module names, or null for a full run.</param>
     /// <returns>The combined SHA-256 cache key.</returns>
-    private static string FindingsCacheKey(ProjectModel model, HashSet<string> scope)
+    private static string FindingsCacheKey(ProjectModel model, HashSet<string>? scope)
     {
         var config = model.Config;
+        var store = new ModelCacheStore(config.Root);
         var entries = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["checker-version"] = FindingsCacheVersion,
             ["checks"] = ModelCacheStore.HashText(string.Join(",", Checks.Select(check => CheckName(check.Run)))),
-            ["scope"] = ModelCacheStore.HashText(string.Join(",", scope.OrderBy(name => name, StringComparer.Ordinal))),
+            ["scope"] = scope is null
+                ? "full-scope"
+                : ModelCacheStore.HashText(string.Join(",", scope.OrderBy(name => name, StringComparer.Ordinal))),
             ["semantic-unavailable"] = model.SemanticUnavailableReason ?? "",
             ["only-module"] = model.OnlyModule ?? "",
             ["date"] = DateTime.UtcNow.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -663,7 +674,7 @@ static partial class Checker
             ["stacks"] = string.Join(",", config.Stacks),
             ["extensions"] = string.Join(",", config.Extensions),
             ["manifest"] = LiteSpecHome.Root is { } home
-                ? ModelCacheStore.HashFile(Path.Combine(home, LiteSpecHome.ManifestFile))
+                ? store.HashFileFast(Path.Combine(home, LiteSpecHome.ManifestFile))
                 : "",
         };
 
@@ -676,7 +687,7 @@ static partial class Checker
                 // Frontend and test facts carry root-relative file paths; resolve them against
                 // the consumer root so their content hashes decide the key on every run.
                 var full = Resolve(file);
-                entries[RelativeToRoot(config.Root, full)] = ModelCacheStore.HashFile(full);
+                entries[RelativeToRoot(config.Root, full)] = store.HashFileFast(full);
             }
         }
 
@@ -900,6 +911,40 @@ static partial class Checker
 
         AddText("workspace-listing", WorkspaceListing(config.Root));
         AddFile(Path.Combine(config.Root, ".litespec", "project.yaml"));
+        AddFile(Path.Combine(config.Root, "AGENTS.md"));
+        AddFile(Path.Combine(config.Root, "CLAUDE.md"));
+        AddFile(Path.Combine(config.Root, ".editorconfig"));
+        AddFile(Path.Combine(config.Root, "Directory.Build.props"));
+        AddFile(Path.Combine(config.Root, "Directory.Packages.props"));
+        AddFile(Path.Combine(config.Root, ".config", "dotnet-tools.json"));
+
+        foreach (var projectFile in SourceTree.Files(config.Root, ".csproj")
+            .Concat(SourceTree.Files(config.Root, ".slnx"))
+            .Concat(SourceTree.Files(config.Root, ".sln"))
+            .OrderBy(path => path, StringComparer.Ordinal))
+        {
+            AddFile(projectFile);
+        }
+
+        foreach (var extraDir in new[]
+        {
+            Path.Combine(config.Root, ".agents", "skills"),
+            Path.Combine(config.Root, ".agents", "rules"),
+            Path.Combine(config.Root, ".githooks"),
+            Path.Combine(config.Root, ".github", "workflows"),
+        })
+        {
+            if (!Directory.Exists(extraDir))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(extraDir, "*", SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                AddFile(file);
+            }
+        }
 
         var changed = ModelBuilder.ChangedFilesOf(model);
 
@@ -911,7 +956,7 @@ static partial class Checker
 
                 if (!relative.StartsWith(".litespec/.cache/", StringComparison.Ordinal))
                 {
-                    entries[$"changed:{relative}"] = ModelCacheStore.HashFile(file);
+                    entries[$"changed:{relative}"] = store.HashFileFast(file);
                 }
             }
 
@@ -923,7 +968,7 @@ static partial class Checker
                     .Select(file => RelativeToRoot(config.Root, file))
                     .OrderBy(path => path, StringComparer.Ordinal))
                 + "|"
-                + string.Join(",", scope.OrderBy(name => name, StringComparer.Ordinal)));
+                + (scope is null ? "full-scope" : string.Join(",", scope.OrderBy(name => name, StringComparer.Ordinal))));
         }
         else
         {
@@ -940,15 +985,15 @@ static partial class Checker
     private static string RelativeToRoot(string root, string file) =>
         Path.GetRelativePath(root, Path.GetFullPath(file)).Replace('\\', '/');
 
-    /// <summary>Loads the scoped findings an unchanged scoped run stored under <c>.litespec/.cache/</c>.</summary>
+    /// <summary>Loads the findings an unchanged run stored under <c>.litespec/.cache/</c>; scoped and full runs read only their own key.</summary>
     /// <param name="model">The built project model.</param>
-    /// <param name="scope">The affected and direct dependent module names.</param>
+    /// <param name="scope">The affected and direct dependent module names, or null for a full run.</param>
     /// <param name="findings">The standing findings the cache lists.</param>
     /// <param name="covered">The covered findings the cache lists.</param>
     /// <returns>True when a matching cache entry was loaded; otherwise false.</returns>
     private static bool TryReadFindingsCache(
         ProjectModel model,
-        HashSet<string> scope,
+        HashSet<string>? scope,
         out IReadOnlyList<Finding> findings,
         out IReadOnlyList<Finding> covered)
     {
@@ -1027,14 +1072,14 @@ static partial class Checker
             ? value.GetString()
             : null;
 
-    /// <summary>Stores the scoped findings of one check under <c>.litespec/.cache/</c> keyed by the findings cache key.</summary>
+    /// <summary>Stores the findings of one check under <c>.litespec/.cache/</c> keyed by the findings cache key; a full run stores under the full-run key.</summary>
     /// <param name="model">The built project model.</param>
-    /// <param name="scope">The affected and direct dependent module names.</param>
+    /// <param name="scope">The affected and direct dependent module names, or null for a full run.</param>
     /// <param name="findings">The standing findings to store.</param>
     /// <param name="covered">The covered findings to store.</param>
     private static void WriteFindingsCache(
         ProjectModel model,
-        HashSet<string> scope,
+        HashSet<string>? scope,
         IReadOnlyList<Finding> findings,
         IReadOnlyList<Finding> covered)
     {

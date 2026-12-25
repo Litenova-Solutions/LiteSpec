@@ -973,7 +973,7 @@ static class SyncAudit
     /// <summary>Parses a C# candidate file once per last-write timestamp and caches its root node.</summary>
     /// <param name="absolutePath">The C# source path.</param>
     /// <returns>The cached syntax root, or null when the file cannot be read.</returns>
-    static SyntaxNode? CachedCSharpRootOf(string absolutePath)
+    internal static SyntaxNode? CachedCSharpRootOf(string absolutePath)
     {
         try
         {

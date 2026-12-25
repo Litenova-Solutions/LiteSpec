@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Hook;
+using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Consumer;
 using LiteSpec.CommandLine;
@@ -433,6 +434,11 @@ sealed class ServeIpcServer : IDisposable
                 return HandleToolCall(request);
             }
 
+            if (op == "check")
+            {
+                return HandleCheckRequest(request);
+            }
+
             state.EnsureFresh();
 
             if (state.ReloadError.Length > 0)
@@ -479,6 +485,88 @@ sealed class ServeIpcServer : IDisposable
 
         ToolResultOf(result, out var text, out var isError);
         return ToolCallResponse(true, isError, text);
+    }
+
+    /// <summary>
+    ///     Handles one check request against the warm snapshot: verifies snapshot
+    ///     freshness (rebuilding only when a watched change arrived, through the same
+    ///     settle-window path the hook requests take), then renders the exact check
+    ///     output and exit code the cold check would print for the named options.
+    ///     A <c>--changed</c> scope and a <c>--no-semantic-compile</c> build are not
+    ///     modes the published snapshot was built in, so those requests answer not-ok
+    ///     and the caller runs its cold path, which reproduces them exactly. The same
+    ///     not-ok fallback covers a request for another root, an unknown format, tier
+    ///     or grouping, and a failed reload.
+    /// </summary>
+    /// <param name="request">The request object naming the root and the check options.</param>
+    /// <returns>The response line: ok, the exit code the check returns, and the rendered output text.</returns>
+    string HandleCheckRequest(JsonObject request)
+    {
+        var format = StringOf(request["format"]);
+
+        if (format.Length == 0)
+        {
+            format = "text";
+        }
+
+        if (format is not ("text" or "json"))
+        {
+            return Response(false, 2, $"Unknown check format '{format}'.");
+        }
+
+        if (BoolOf(request["changed"]))
+        {
+            return Response(false, 2, "A changed-files scope needs a cold check build.");
+        }
+
+        if (BoolOf(request["noSemanticCompile"]))
+        {
+            return Response(false, 2, "A no-semantic-compile build needs a cold check build.");
+        }
+
+        var requestRoot = StringOf(request["root"]);
+
+        if (requestRoot.Length > 0
+            && !string.Equals(FullPath(requestRoot), FullPath(state.Config.Root), StringComparison.OrdinalIgnoreCase))
+        {
+            return Response(false, 2, "The check request names another consumer root.");
+        }
+
+        var tier = NullableStringOf(request["tier"]);
+        var groupBy = NullableStringOf(request["groupBy"]);
+
+        if ((tier is not null && tier is not ("G" or "S" or "P"))
+            || (groupBy is not null && groupBy is not "root-cause"))
+        {
+            return Response(false, 2, "The check request names an unknown tier or grouping.");
+        }
+
+        state.EnsureFresh();
+
+        if (state.ReloadError.Length > 0)
+        {
+            return Response(false, 2, $"Reload failed: {state.ReloadError}");
+        }
+
+        var snapshot = state.CurrentSnapshot;
+        var answered = ModelCommand.TryWarmCheckOutput(
+            snapshot.Config,
+            snapshot.Model,
+            snapshot.Findings,
+            snapshot.Covered,
+            BoolOf(request["release"]),
+            format == "json",
+            NullableStringOf(request["module"]),
+            PathsOf(request["onlyPaths"]),
+            tier,
+            BoolOf(request["brief"]),
+            groupBy,
+            out var exitCode,
+            out var output);
+
+        return answered
+            ? Response(true, exitCode, output)
+            : Response(false, 2, "The warm snapshot cannot render this check; run the cold path.");
     }
 
     /// <summary>Sends one warm request to the session listening for the root, when one answers.</summary>
@@ -542,6 +630,74 @@ sealed class ServeIpcServer : IDisposable
             catch (JsonException)
             {
                 return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Sends one check request to the session listening for the root, when one answers.
+    ///     The request fields name the check options (<c>release</c>, <c>format</c>,
+    ///     <c>changed</c>, <c>changedBase</c>, <c>module</c>, <c>onlyPaths</c>, <c>tier</c>,
+    ///     <c>brief</c>, <c>groupBy</c> and <c>noSemanticCompile</c>); this method adds the
+    ///     <c>check</c> operation and the root. When no session listens, the connect is
+    ///     refused at once, so a cold run pays only the failed connect; when every
+    ///     endpoint fails, answers not-ok, answers off-protocol, or times out, the
+    ///     caller runs its cold check path with no error of its own.
+    /// </summary>
+    /// <param name="root">The consumer root the session serves.</param>
+    /// <param name="checkArgs">The check option fields, without the operation or the root.</param>
+    /// <param name="exitCode">The exit code the warm session answered, when it answered ok.</param>
+    /// <param name="output">The rendered output text the warm session answered, when it answered ok.</param>
+    /// <returns>True when a session answered ok; false when the caller must run the cold check.</returns>
+    internal static bool TryWarmCheck(string root, JsonObject checkArgs, out int exitCode, out string output)
+    {
+        exitCode = 2;
+        output = "";
+
+        var request = checkArgs.DeepClone().AsObject();
+        request["op"] = "check";
+        request["root"] = FullPath(root);
+        var requestLine = request.ToJsonString();
+
+        foreach (var endpoint in SocketPathsFor(root))
+        {
+            string? line;
+
+            try
+            {
+                line = Exchange(endpoint, requestLine, IoTimeoutMs);
+            }
+            catch (Exception exception) when (exception is IOException or SocketException or TimeoutException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or ArgumentException or ObjectDisposedException)
+            {
+                continue;
+            }
+
+            if (line is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (JsonNode.Parse(line) is not JsonObject response)
+                {
+                    continue;
+                }
+
+                if (response["ok"] is not JsonValue okValue || !okValue.TryGetValue<bool>(out var ok) || !ok)
+                {
+                    continue;
+                }
+
+                exitCode = response["exitCode"] is JsonValue code && code.TryGetValue<int>(out var parsed) ? parsed : 2;
+                output = StringOf(response["output"]);
+                return true;
+            }
+            catch (JsonException)
+            {
+                continue;
             }
         }
 
@@ -978,6 +1134,12 @@ sealed class ServeIpcServer : IDisposable
     /// <returns>The string value, or empty.</returns>
     static string StringOf(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+
+    /// <summary>The string a JSON node carries, or null when it carries none, so an absent option stays distinct from an empty one.</summary>
+    /// <param name="node">The node to read.</param>
+    /// <returns>The string value, or null.</returns>
+    static string? NullableStringOf(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     /// <summary>The boolean a JSON node carries, or false when it carries none.</summary>
     /// <param name="node">The node to read.</param>

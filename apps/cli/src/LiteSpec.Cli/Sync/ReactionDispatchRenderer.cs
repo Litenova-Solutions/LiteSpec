@@ -816,24 +816,29 @@ static class ReactionDispatchRenderer
     /// <returns>True when a source tree declares the type in that namespace; otherwise false.</returns>
     private static bool SourceTreesDeclareType(ProjectModel model, string expectedNamespace, string typeName)
     {
-        foreach (var tree in model.SourceTrees.Values)
-        {
-            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        var declared = SyncPlan.Memoize(
+            "reaction-dispatch-declared-types",
+            () =>
             {
-                if (declaration.Parent is TypeDeclarationSyntax
-                    || !string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                var types = new HashSet<(string TypeName, string? NamespaceName)>();
+
+                foreach (var tree in model.SourceTrees.Values)
                 {
-                    continue;
+                    foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                    {
+                        if (declaration.Parent is TypeDeclarationSyntax)
+                        {
+                            continue;
+                        }
+
+                        types.Add((declaration.Identifier.ValueText, DeclaredNamespaceOf(declaration)));
+                    }
                 }
 
-                if (string.Equals(DeclaredNamespaceOf(declaration), expectedNamespace, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-        }
+                return types;
+            });
 
-        return false;
+        return declared.Contains((typeName, expectedNamespace));
     }
 
     /// <summary>Gets the declared namespace of a top-level type declaration, or null when no namespace declares it.</summary>

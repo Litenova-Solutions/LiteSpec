@@ -60,36 +60,52 @@ internal static class ApiOperationChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckRouteDuplicate(ProjectModel model, List<Finding> findings)
     {
-        var trees = new Dictionary<string, SyntaxTree?>(StringComparer.Ordinal);
+        var invocationsByFile = new Dictionary<string, Dictionary<(int Line, string Name, string Literal), InvocationExpressionSyntax>>(StringComparer.Ordinal);
+        var scopeIndexes = new Dictionary<MemberDeclarationSyntax, GroupScopeIndex>();
 
         // The endpoint reader records only the MapGet or MapPost literal, so the full
         // route of an endpoint mapped on a MapGroup is its group prefix joined to
         // that literal. Two endpoints collide only when their full routes collide.
-        string FullRouteOf(EndpointOperation endpoint)
+        // Each file's invocations are indexed once by line, called name and first
+        // literal, so every endpoint in the file reads the index instead of
+        // walking the whole tree again.
+        Dictionary<(int Line, string Name, string Literal), InvocationExpressionSyntax> InvocationsOf(string file)
         {
-            if (!trees.TryGetValue(endpoint.File, out var tree))
+            if (!invocationsByFile.TryGetValue(file, out var index))
             {
-                tree = SyntaxTreeCache.GetOrParse(model, endpoint.File);
-                trees.Add(endpoint.File, tree);
-            }
+                index = new Dictionary<(int Line, string Name, string Literal), InvocationExpressionSyntax>();
+                var tree = SyntaxTreeCache.GetOrParse(model, file);
 
-            if (tree is null)
-            {
-                return endpoint.Route;
-            }
-
-            var wanted = "Map" + endpoint.Method;
-
-            foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
-            {
-                if (tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1 != endpoint.Line
-                    || !string.Equals(CalledNameOf(invocation), wanted, StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(FirstLiteralOf(invocation), endpoint.Route, StringComparison.Ordinal))
+                if (tree is not null)
                 {
-                    continue;
+                    foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                    {
+                        var name = CalledNameOf(invocation);
+                        var literal = FirstLiteralOf(invocation);
+
+                        if (name is null || literal is null)
+                        {
+                            continue;
+                        }
+
+                        var line = tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1;
+                        index.TryAdd((line, name.ToUpperInvariant(), literal), invocation);
+                    }
                 }
 
-                return JoinRoute(PrefixOf(ReceiverOf(invocation), invocation, []), endpoint.Route);
+                invocationsByFile[file] = index;
+            }
+
+            return index;
+        }
+
+        string FullRouteOf(EndpointOperation endpoint)
+        {
+            var wanted = ("Map" + endpoint.Method).ToUpperInvariant();
+
+            if (InvocationsOf(endpoint.File).TryGetValue((endpoint.Line, wanted, endpoint.Route), out var invocation))
+            {
+                return JoinRoute(PrefixOf(ReceiverOf(invocation), invocation, [], scopeIndexes), endpoint.Route);
             }
 
             return endpoint.Route;
@@ -170,8 +186,9 @@ internal static class ApiOperationChecks
     /// <param name="expression">The receiver expression to read.</param>
     /// <param name="context">The endpoint mapping invocation, whose enclosing method holds the group local.</param>
     /// <param name="seen">The local names already followed, guarding a cyclic group local.</param>
+    /// <param name="scopeIndexes">The declarator and assignment index of each enclosing method already read.</param>
     /// <returns>The joined group prefix, or empty when the expression carries none.</returns>
-    private static string PrefixOf(ExpressionSyntax? expression, InvocationExpressionSyntax context, HashSet<string> seen)
+    private static string PrefixOf(ExpressionSyntax? expression, InvocationExpressionSyntax context, HashSet<string> seen, Dictionary<MemberDeclarationSyntax, GroupScopeIndex> scopeIndexes)
     {
         var current = expression;
 
@@ -184,7 +201,7 @@ internal static class ApiOperationChecks
         {
             case InvocationExpressionSyntax invocation:
                 var receiver = ReceiverOf(invocation);
-                var prefix = PrefixOf(receiver, context, seen);
+                var prefix = PrefixOf(receiver, context, seen, scopeIndexes);
 
                 return CalledNameOf(invocation) == "MapGroup" && FirstLiteralOf(invocation) is { } literal
                     ? JoinRoute(prefix, literal)
@@ -192,8 +209,8 @@ internal static class ApiOperationChecks
             case IdentifierNameSyntax plain:
                 var name = plain.Identifier.ValueText;
 
-                return seen.Add(name) && InitializerOf(context, name) is { } initializer
-                    ? PrefixOf(initializer, context, seen)
+                return seen.Add(name) && InitializerOf(context, name, scopeIndexes) is { } initializer
+                    ? PrefixOf(initializer, context, seen, scopeIndexes)
                     : string.Empty;
             default:
                 return string.Empty;
@@ -203,8 +220,43 @@ internal static class ApiOperationChecks
     /// <summary>The initializer a local of the enclosing method holds: its declaration initializer, else its last assignment before the context call.</summary>
     /// <param name="context">The endpoint mapping invocation.</param>
     /// <param name="name">The local name to resolve.</param>
+    /// <param name="scopeIndexes">The declarator and assignment index of each enclosing method already read.</param>
     /// <returns>The initializer expression, or null when the method holds no such local.</returns>
-    private static ExpressionSyntax? InitializerOf(InvocationExpressionSyntax context, string name)
+    private static ExpressionSyntax? InitializerOf(InvocationExpressionSyntax context, string name, Dictionary<MemberDeclarationSyntax, GroupScopeIndex> scopeIndexes)
+    {
+        var index = ScopeIndexOf(context, scopeIndexes);
+
+        if (index is null)
+        {
+            return null;
+        }
+
+        if (index.Declarators.TryGetValue(name, out var declared))
+        {
+            return declared;
+        }
+
+        if (!index.Assignments.TryGetValue(name, out var assigned))
+        {
+            return null;
+        }
+
+        for (var position = assigned.Count - 1; position >= 0; position--)
+        {
+            if (assigned[position].Start < context.SpanStart)
+            {
+                return assigned[position].Value;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The declarator and assignment index of the enclosing method of one invocation, read once per method and shared by every endpoint it maps.</summary>
+    /// <param name="context">The endpoint mapping invocation.</param>
+    /// <param name="scopeIndexes">The declarator and assignment index of each enclosing method already read.</param>
+    /// <returns>The index of the enclosing method, or null when the invocation sits in no method.</returns>
+    private static GroupScopeIndex? ScopeIndexOf(InvocationExpressionSyntax context, Dictionary<MemberDeclarationSyntax, GroupScopeIndex> scopeIndexes)
     {
         var scope = context.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
 
@@ -213,28 +265,40 @@ internal static class ApiOperationChecks
             return null;
         }
 
-        foreach (var declarator in scope.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        if (scopeIndexes.TryGetValue(scope, out var index))
         {
-            if (declarator.Identifier.ValueText == name && declarator.Initializer is not null)
-            {
-                return declarator.Initializer.Value;
-            }
+            return index;
         }
 
-        ExpressionSyntax? assigned = null;
+        index = new GroupScopeIndex();
+        scopeIndexes[scope] = index;
+
+        foreach (var declarator in scope.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        {
+            if (declarator.Initializer is not null)
+            {
+                index.Declarators.TryAdd(declarator.Identifier.ValueText, declarator.Initializer.Value);
+            }
+        }
 
         foreach (var assignment in scope.DescendantNodes().OfType<AssignmentExpressionSyntax>())
         {
             if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
-                && assignment.Left is IdentifierNameSyntax plain
-                && plain.Identifier.ValueText == name
-                && assignment.SpanStart < context.SpanStart)
+                && assignment.Left is IdentifierNameSyntax plain)
             {
-                assigned = assignment.Right;
+                var name = plain.Identifier.ValueText;
+
+                if (!index.Assignments.TryGetValue(name, out var assigned))
+                {
+                    assigned = [];
+                    index.Assignments[name] = assigned;
+                }
+
+                assigned.Add((assignment.SpanStart, assignment.Right));
             }
         }
 
-        return assigned;
+        return index;
     }
 
     /// <summary>Reports two endpoints declaring one operation id; the host refuses to start with both.</summary>
@@ -598,6 +662,42 @@ internal static class ApiOperationChecks
         var declaredRefusals = model.RefusalSets
             .GroupBy(entry => entry.Code, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var refusalResultsByPage = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+        var refusalResultsById = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+        foreach (var candidate in model.Records)
+        {
+            if (candidate.Type != RecordTypes.Result || candidate.Field(RecordFields.Outcome) != "refusal")
+            {
+                continue;
+            }
+
+            if (candidate.PageId is not null)
+            {
+                if (!refusalResultsByPage.TryGetValue(candidate.PageId, out var byPage))
+                {
+                    byPage = [];
+                    refusalResultsByPage[candidate.PageId] = byPage;
+                }
+
+                byPage.Add(candidate);
+            }
+
+            if (candidate.Id is { Length: > 0 })
+            {
+                if (!refusalResultsById.TryGetValue(candidate.Id, out var byId))
+                {
+                    byId = [];
+                    refusalResultsById[candidate.Id] = byId;
+                }
+
+                byId.Add(candidate);
+            }
+        }
+
+        var permissionsCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var sortedPermissionsCache = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var refusalsCache = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
 
         foreach (var operation in index.Operations)
         {
@@ -609,7 +709,15 @@ internal static class ApiOperationChecks
             }
 
             var shown = $"{operation.Method} {operation.Path}";
-            var expectedPermissions = DeclaredPermissionsOf(useCase);
+
+            if (!permissionsCache.TryGetValue(useCaseId, out var expectedPermissions))
+            {
+                expectedPermissions = DeclaredPermissionsOf(useCase);
+                permissionsCache[useCaseId] = expectedPermissions;
+                sortedPermissionsCache[useCaseId] = expectedPermissions.OrderBy(permission => permission, StringComparer.Ordinal).ToList();
+            }
+
+            var expectedSortedPermissions = sortedPermissionsCache[useCaseId];
 
             if (!operation.HasPermissionsExtension)
             {
@@ -622,7 +730,7 @@ internal static class ApiOperationChecks
             }
             else if (!operation.Permissions
                 .OrderBy(permission => permission, StringComparer.Ordinal)
-                .SequenceEqual(expectedPermissions.OrderBy(permission => permission, StringComparer.Ordinal), StringComparer.Ordinal))
+                .SequenceEqual(expectedSortedPermissions, StringComparer.Ordinal))
             {
                 findings.Add(new Finding(
                     "openapi-contract-drift",
@@ -632,7 +740,11 @@ internal static class ApiOperationChecks
                     useCaseId));
             }
 
-            var expectedRefusals = DeclaredRefusalsOf(model, useCase);
+            if (!refusalsCache.TryGetValue(useCaseId, out var expectedRefusals))
+            {
+                expectedRefusals = DeclaredRefusalsOf(useCase, refusalResultsByPage, refusalResultsById);
+                refusalsCache[useCaseId] = expectedRefusals;
+            }
 
             if (!operation.HasRefusalsExtension)
             {
@@ -750,10 +862,11 @@ internal static class ApiOperationChecks
     }
 
     /// <summary>The refusal codes one use case declares: its refusal results, read from its results list and from its result records, derived generics included.</summary>
-    /// <param name="model">The loaded project model that holds the result records.</param>
     /// <param name="useCase">The use case record whose refusals are read.</param>
+    /// <param name="refusalResultsByPage">Every refusal result record by the page id it answers.</param>
+    /// <param name="refusalResultsById">Every refusal result record by its own id.</param>
     /// <returns>The declared refusal codes in identifier order.</returns>
-    private static SortedSet<string> DeclaredRefusalsOf(ProjectModel model, Record useCase)
+    private static SortedSet<string> DeclaredRefusalsOf(Record useCase, Dictionary<string, List<Record>> refusalResultsByPage, Dictionary<string, List<Record>> refusalResultsById)
     {
         var codes = new SortedSet<string>(StringComparer.Ordinal);
         var named = new HashSet<string>(StringComparer.Ordinal);
@@ -772,14 +885,30 @@ internal static class ApiOperationChecks
             }
         }
 
-        foreach (var result in model.Records.Where(candidate =>
-            candidate.Type == RecordTypes.Result
-            && candidate.Field(RecordFields.Outcome) == "refusal"
-            && (string.Equals(candidate.PageId, useCase.Id, StringComparison.Ordinal) || named.Contains(candidate.Id))))
+        void AddFrom(Record result)
         {
             if (RefusalCode.Of(result) is { Length: > 0 } code)
             {
                 codes.Add(code);
+            }
+        }
+
+        if (refusalResultsByPage.TryGetValue(useCase.Id, out var byPage))
+        {
+            foreach (var result in byPage)
+            {
+                AddFrom(result);
+            }
+        }
+
+        foreach (var resultId in named)
+        {
+            if (refusalResultsById.TryGetValue(resultId, out var byId))
+            {
+                foreach (var result in byId)
+                {
+                    AddFrom(result);
+                }
             }
         }
 
@@ -959,42 +1088,59 @@ internal static class ApiOperationChecks
                 string.Equals(Path.GetExtension(file), ".cs", StringComparison.OrdinalIgnoreCase)))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var read = new string?[files.Count];
+        var toolIndexes = new Dictionary<string, int>(StringComparer.Ordinal);
+        var tools = new List<string>();
 
+        foreach (var (_, tool) in declared)
+        {
+            if (!toolIndexes.ContainsKey(tool))
+            {
+                toolIndexes[tool] = tools.Count;
+                tools.Add(tool);
+            }
+        }
+
+        var mounted = new int[tools.Count];
+
+        // One pass over the files: a file holding the MCP marker answers every
+        // tool it mounts, so no declared tool rescans the retained texts.
         Parallel.For(
             0,
             files.Count,
             index =>
             {
+                string text;
+
                 try
                 {
-                    var text = File.ReadAllText(files[index]);
-                    if (text.Contains("mcp", StringComparison.OrdinalIgnoreCase))
-                    {
-                        read[index] = text;
-                    }
+                    var file = files[index];
+                    text = model.SourceTrees.TryGetValue(file, out var tree)
+                        ? tree.GetText().ToString()
+                        : File.ReadAllText(file);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
+                    return;
+                }
+
+                if (!text.Contains("mcp", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                for (var toolIndex = 0; toolIndex < tools.Count; toolIndex++)
+                {
+                    if (Volatile.Read(ref mounted[toolIndex]) == 0
+                        && text.Contains($"\"{tools[toolIndex]}\"", StringComparison.Ordinal))
+                    {
+                        Interlocked.Exchange(ref mounted[toolIndex], 1);
+                    }
                 }
             });
 
-        var contents = new List<string>(files.Count);
-
-        foreach (var text in read)
-        {
-            if (text is not null)
-            {
-                contents.Add(text);
-            }
-        }
-
         foreach (var (useCase, tool) in declared)
         {
-            var quoted = $"\"{tool}\"";
-            var mounted = contents.Any(text => text.Contains(quoted, StringComparison.Ordinal));
-
-            if (!mounted)
+            if (Volatile.Read(ref mounted[toolIndexes[tool]]) == 0)
             {
                 findings.Add(new Finding(
                     "mcp-tool-unmounted",
@@ -1004,5 +1150,15 @@ internal static class ApiOperationChecks
                     useCase.Id));
             }
         }
+    }
+
+    /// <summary>The locals one endpoint method declares or assigns, indexed once so every endpoint it maps reads the same index.</summary>
+    private sealed class GroupScopeIndex
+    {
+        /// <summary>Gets the first declaration initializer of each local name, in document order.</summary>
+        public Dictionary<string, ExpressionSyntax?> Declarators { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets every simple assignment of each local name, in document order.</summary>
+        public Dictionary<string, List<(int Start, ExpressionSyntax Value)>> Assignments { get; } = new(StringComparer.Ordinal);
     }
 }

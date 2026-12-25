@@ -52,6 +52,12 @@ internal static class TestPlacementChecks
         new(@"Wave\d+", RegexOptions.CultureInvariant),
     ];
 
+    /// <summary>The literal every banned fragment pattern needs before its regex can match, in pattern order.</summary>
+    private static readonly string[] BannedFragmentHints =
+    [
+        "Part", "CoreScenario", "Entries", "Batch", "Slice", "Wave",
+    ];
+
     /// <summary>The banned vague PascalCase words a test or support file name never carries as a whole word.</summary>
     private static readonly HashSet<string> BannedWords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -79,6 +85,232 @@ internal static class TestPlacementChecks
         AggregateDirect,
     }
 
+    /// <summary>The declared aggregates and use cases of one module, indexed by folder name for the test tree check.</summary>
+    private sealed class ModuleTestData
+    {
+        /// <summary>Initializes a new instance of the <see cref="ModuleTestData"/> class.</summary>
+        /// <param name="aggregates">The declared aggregates of the module.</param>
+        /// <param name="useCases">The declared use cases of the module.</param>
+        internal ModuleTestData(
+            List<(string Module, string Aggregate, string Expected)> aggregates,
+            List<(string Module, string? Aggregate, string Name)> useCases)
+        {
+            Aggregates = aggregates;
+            UseCases = useCases;
+            AggregateByExpectedKebab = new Dictionary<string, (string Module, string Aggregate, string Expected)>(StringComparer.Ordinal);
+
+            foreach (var aggregate in aggregates)
+            {
+                AggregateByExpectedKebab.TryAdd(Naming.Kebab(aggregate.Expected), aggregate);
+            }
+
+            ModuleLevelUseCaseKebabs = new HashSet<string>(StringComparer.Ordinal);
+            AggregateUseCaseKeys = new HashSet<(string Aggregate, string Name)>();
+            foreach (var useCase in useCases)
+            {
+                if (useCase.Aggregate is null)
+                {
+                    ModuleLevelUseCaseKebabs.Add(Naming.Kebab(useCase.Name));
+                }
+                else
+                {
+                    AggregateUseCaseKeys.Add((Naming.Kebab(SingularOf(useCase.Aggregate)), Naming.Kebab(useCase.Name)));
+                }
+            }
+        }
+
+        /// <summary>Gets the declared aggregates of the module.</summary>
+        internal List<(string Module, string Aggregate, string Expected)> Aggregates { get; }
+
+        /// <summary>Gets the declared use cases of the module.</summary>
+        internal List<(string Module, string? Aggregate, string Name)> UseCases { get; }
+
+        /// <summary>Gets the first declared aggregate by the kebab-case form of its expected folder.</summary>
+        internal Dictionary<string, (string Module, string Aggregate, string Expected)> AggregateByExpectedKebab { get; }
+
+        /// <summary>Gets the kebab-case forms of the module-level use case names.</summary>
+        internal HashSet<string> ModuleLevelUseCaseKebabs { get; }
+
+        /// <summary>Gets the declared aggregate use cases by the singular kebab-case form of their aggregate and the kebab-case form of their name.</summary>
+        internal HashSet<(string Aggregate, string Name)> AggregateUseCaseKeys { get; }
+    }
+
+    /// <summary>Precomputed lookups for one run: the declared module names, aggregates and use cases by module, the scenario owners, flows and steps by the names folders state, and the memo tables for per-file and per-record lookups, so no mark or file rescans every record.</summary>
+    private sealed class TestPlacementIndex
+    {
+        /// <summary>Initializes a new instance of the <see cref="TestPlacementIndex"/> class.</summary>
+        /// <param name="model">The loaded project model that holds every record.</param>
+        internal TestPlacementIndex(ProjectModel model)
+        {
+            Aggregates = ClosedFolderChecks.DeclaredAggregates(model);
+            UseCases = ClosedFolderChecks.DeclaredUseCases(model);
+
+            var moduleNames = new List<string>(ClosedFolderChecks.DeclaredModules(model));
+            moduleNames.AddRange(Aggregates.Select(aggregate => aggregate.Module));
+            moduleNames.AddRange(UseCases.Select(useCase => useCase.Module));
+            DeclaredModuleNames = moduleNames.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            DeclaredModuleKebabs = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var name in DeclaredModuleNames)
+            {
+                DeclaredModuleKebabs.Add(Naming.Kebab(name));
+            }
+
+            var aggregatesByModule = new Dictionary<string, List<(string Module, string Aggregate, string Expected)>>(StringComparer.Ordinal);
+
+            foreach (var aggregate in Aggregates)
+            {
+                AddTo(aggregatesByModule, Naming.Kebab(aggregate.Module), aggregate);
+            }
+
+            var useCasesByModule = new Dictionary<string, List<(string Module, string? Aggregate, string Name)>>(StringComparer.Ordinal);
+
+            foreach (var useCase in UseCases)
+            {
+                AddTo(useCasesByModule, Naming.Kebab(useCase.Module), useCase);
+            }
+
+            ModuleDataByKebab = new Dictionary<string, ModuleTestData>(StringComparer.Ordinal);
+
+            foreach (var (kebab, moduleAggregates) in aggregatesByModule)
+            {
+                ModuleDataByKebab[kebab] = new ModuleTestData(moduleAggregates, []);
+            }
+
+            foreach (var (kebab, moduleUseCases) in useCasesByModule)
+            {
+                ModuleDataByKebab[kebab] = ModuleDataByKebab.TryGetValue(kebab, out var held)
+                    ? new ModuleTestData(held.Aggregates, moduleUseCases)
+                    : new ModuleTestData([], moduleUseCases);
+            }
+
+            FlowsByNameKebab = new Dictionary<string, Record>(StringComparer.Ordinal);
+
+            foreach (var flow in model.RecordsOfType(RecordTypes.Flow))
+            {
+                FlowsByNameKebab.TryAdd(Naming.Kebab(NameOf(flow)), flow);
+            }
+
+            StepIdsByPageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+            foreach (var step in model.RecordsOfType(RecordTypes.Step))
+            {
+                if (step.PageId is { } pageId)
+                {
+                    AddTo(StepIdsByPageId, pageId, step.Id);
+                }
+            }
+
+            OwnersByFile = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+            OwnerByListedScenario = new Dictionary<string, Record>(StringComparer.Ordinal);
+            OwnersByNameKebab = new Dictionary<string, List<Record>>(StringComparer.Ordinal);
+
+            foreach (var record in model.Records)
+            {
+                if (!IsScenarioOwner(record.Type))
+                {
+                    continue;
+                }
+
+                AddTo(OwnersByFile, record.File, record);
+                AddTo(OwnersByNameKebab, Naming.Kebab(NameOf(record)), record);
+
+                foreach (var entry in record.Objects(RecordFields.Scenarios))
+                {
+                    if (entry.TryGetProperty(RecordFields.Id, out var id)
+                        && id.ValueKind == JsonValueKind.String
+                        && id.GetString() is { } listed)
+                    {
+                        OwnerByListedScenario.TryAdd(listed, record);
+                    }
+                }
+            }
+
+            ProductName = SourceRoots.ProductName(model.Config);
+            PerModuleByProject = new Dictionary<string, string?>(StringComparer.Ordinal);
+            PlacementByFile = new Dictionary<string, TestPlacement?>(StringComparer.Ordinal);
+            OwnerByScenarioId = new Dictionary<string, Record?>(StringComparer.Ordinal);
+            ExpectedAggregateByKey = new Dictionary<(string Module, string Aggregate), string>();
+            TriggerHomesByOwnerId = new Dictionary<string, List<(string Container, string Name, string? Aggregate)>>(StringComparer.Ordinal);
+            ServesFlowByPair = new Dictionary<(string UseCaseId, string FlowId), bool>();
+            PortStubFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            PortStubAncestors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Gets the declared aggregates by module, aggregate folder and expected plural folder.</summary>
+        internal List<(string Module, string Aggregate, string Expected)> Aggregates { get; }
+
+        /// <summary>Gets the declared use cases by module, aggregate and name.</summary>
+        internal List<(string Module, string? Aggregate, string Name)> UseCases { get; }
+
+        /// <summary>Gets the distinct declared module names: every module record, and every module an aggregate or use case sits under.</summary>
+        internal List<string> DeclaredModuleNames { get; }
+
+        /// <summary>Gets the kebab-case forms of the declared module names, for module lookups by folder name.</summary>
+        internal HashSet<string> DeclaredModuleKebabs { get; }
+
+        /// <summary>Gets the indexed declared aggregates and use cases by the kebab-case form of their module.</summary>
+        internal Dictionary<string, ModuleTestData> ModuleDataByKebab { get; }
+
+        /// <summary>Gets the first declared flow by the kebab-case form of its name.</summary>
+        internal Dictionary<string, Record> FlowsByNameKebab { get; }
+
+        /// <summary>Gets the step identifiers each page carries, by page identifier.</summary>
+        internal Dictionary<string, List<string>> StepIdsByPageId { get; }
+
+        /// <summary>Gets the scenario-owner records by the file they sit in, in record order.</summary>
+        internal Dictionary<string, List<Record>> OwnersByFile { get; }
+
+        /// <summary>Gets the first scenario owner whose scenarios list names each scenario, by scenario identifier.</summary>
+        internal Dictionary<string, Record> OwnerByListedScenario { get; }
+
+        /// <summary>Gets the scenario-owner records by the kebab-case form of their name, in record order.</summary>
+        internal Dictionary<string, List<Record>> OwnersByNameKebab { get; }
+
+        /// <summary>Gets the product name the test namespaces start with.</summary>
+        internal string ProductName { get; }
+
+        /// <summary>Gets the per-module project memo: the declared module a test project name states, by project name.</summary>
+        internal Dictionary<string, string?> PerModuleByProject { get; }
+
+        /// <summary>Gets the placement memo: where one test file sits under its test project, by file.</summary>
+        internal Dictionary<string, TestPlacement?> PlacementByFile { get; }
+
+        /// <summary>Gets the scenario owner memo, by scenario identifier.</summary>
+        internal Dictionary<string, Record?> OwnerByScenarioId { get; }
+
+        /// <summary>Gets the expected aggregate folder memo, by module and aggregate folder.</summary>
+        internal Dictionary<(string Module, string Aggregate), string> ExpectedAggregateByKey { get; }
+
+        /// <summary>Gets the trigger homes memo, by trigger record identifier.</summary>
+        internal Dictionary<string, List<(string Container, string Name, string? Aggregate)>> TriggerHomesByOwnerId { get; }
+
+        /// <summary>Gets the use-case-serves-flow memo, by use case and flow identifier.</summary>
+        internal Dictionary<(string UseCaseId, string FlowId), bool> ServesFlowByPair { get; }
+
+        /// <summary>Gets or sets the absolute folders the portStubPath sync option names.</summary>
+        internal HashSet<string> PortStubFolders { get; set; }
+
+        /// <summary>Gets the port stub folders and every folder holding one under them.</summary>
+        internal HashSet<string> PortStubAncestors { get; }
+
+        /// <summary>Adds one value to the list a key holds, creating the list on first use.</summary>
+        /// <typeparam name="TValue">The list element type.</typeparam>
+        /// <param name="map">The key to list map.</param>
+        /// <param name="key">The key to add under.</param>
+        /// <param name="value">The value to add.</param>
+        private static void AddTo<TValue>(Dictionary<string, List<TValue>> map, string key, TValue value)
+        {
+            if (!map.TryGetValue(key, out var list))
+            {
+                list = [];
+                map[key] = list;
+            }
+
+            list.Add(value);
+        }
+    }
+
     /// <summary>
     ///     Reports every test whose folder or namespace misses the home of the record its scenario proves,
     ///     every test folder under a module that names no declared aggregate or use case, and every test or
@@ -88,6 +320,7 @@ internal static class TestPlacementChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
+        var index = new TestPlacementIndex(model);
         var placed = model.Code.Elements.Where(element => HasTestPlacement(element)).ToList();
         var namespaces = NamespacesOf(placed.Where(element => element.Marks.Count > 0).Select(element => element.File));
 
@@ -106,12 +339,12 @@ internal static class TestPlacementChecks
                     continue;
                 }
 
-                CheckMark(model, element, mark, scenario, namespaces, findings);
+                CheckMark(model, element, mark, scenario, namespaces, findings, index);
             }
         }
 
-        CheckTestTree(model, findings);
-        CheckTestFileNames(model, findings);
+        CheckTestTree(model, findings, index);
+        CheckTestFileNames(model, findings, index);
     }
 
     /// <summary>Checks one proves mark against the home its scenario owner states: a seam or shared home, a flow folder, a trigger or process home, or the use case folder.</summary>
@@ -121,20 +354,21 @@ internal static class TestPlacementChecks
     /// <param name="scenario">The scenario record the mark proves.</param>
     /// <param name="namespaces">The parsed namespace per file, filled as files are read.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckMark(ProjectModel model, MarkedElement element, CodeMark mark, Record scenario, Dictionary<string, string> namespaces, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckMark(ProjectModel model, MarkedElement element, CodeMark mark, Record scenario, Dictionary<string, string> namespaces, List<Finding> findings, TestPlacementIndex index)
     {
-        var placement = PlacementOf(model, element.File);
-        var owner = OwnerOf(model, scenario);
+        var placement = PlacementOf(model, element.File, index);
+        var owner = OwnerOf(model, scenario, index);
 
         if (owner is not null && (owner.Type is RecordTypes.Reaction or RecordTypes.Job))
         {
-            CheckTriggerFolder(model, element, mark, owner, placement, namespaces, findings);
+            CheckTriggerFolder(model, element, mark, owner, placement, namespaces, findings, index);
             return;
         }
 
         if (owner is not null && owner.Type == RecordTypes.Process)
         {
-            CheckProcessFolder(model, element, mark, owner, placement, namespaces, findings);
+            CheckProcessFolder(element, mark, owner, placement, namespaces, findings, index);
             return;
         }
 
@@ -149,17 +383,17 @@ internal static class TestPlacementChecks
             && SameName(flowPlaced.RawSegments[0], "Flows")
             && owner?.Type is not (RecordTypes.Reaction or RecordTypes.Job or RecordTypes.Process))
         {
-            CheckFlowFolder(model, element, mark, scenario, owner, flowPlaced, namespaces, findings);
+            CheckFlowFolder(model, element, mark, scenario, owner, flowPlaced, namespaces, findings, index);
             return;
         }
 
         switch (owner?.Type)
         {
             case RecordTypes.Flow:
-                CheckFlowOwnerFolder(model, element, mark, owner, placement, namespaces, findings);
+                CheckFlowOwnerFolder(element, mark, owner, placement, namespaces, findings, index);
                 break;
             default:
-                CheckUseCaseFolder(model, element, mark, scenario, owner, placement, namespaces, findings);
+                CheckUseCaseFolder(model, element, mark, scenario, owner, placement, namespaces, findings, index);
                 break;
         }
     }
@@ -173,11 +407,12 @@ internal static class TestPlacementChecks
     /// <param name="placement">Where the test file sits under its test project.</param>
     /// <param name="namespaces">The parsed namespace per file.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFlowFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record scenario, Record? owner, TestPlacement placement, Dictionary<string, string> namespaces, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckFlowFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record scenario, Record? owner, TestPlacement placement, Dictionary<string, string> namespaces, List<Finding> findings, TestPlacementIndex index)
     {
         var raw = placement.RawSegments;
         var folder = raw.Length >= 3 ? raw[1] : null;
-        var flow = folder is null ? null : DeclaredFlow(model, folder);
+        var flow = folder is null ? null : DeclaredFlow(folder, index);
 
         if (flow is null)
         {
@@ -192,22 +427,23 @@ internal static class TestPlacementChecks
         }
 
         if (owner?.Type == RecordTypes.UseCase
-            && !UseCaseServesFlow(model, owner, flow))
+            && !UseCaseServesFlow(owner, flow, index))
         {
-            var belongs = UseCaseHomeOf(model, scenario, owner);
+            var belongs = UseCaseHomeOf(model, scenario, owner, index);
             findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in flow folder '{folder}', but marks '{mark.RecordId}'" + (belongs is null ? ", and its use case serves no step of that flow." : $", so it belongs in '{belongs}'."), mark.File, mark.Line, mark.RecordId));
             return;
         }
 
-        CheckNamespace(model, element, mark, ["Flows", Naming.Pascal(NameOf(flow))], namespaces, findings);
+        CheckNamespace(element, mark, ["Flows", Naming.Pascal(NameOf(flow))], namespaces, findings, index);
     }
 
     /// <summary>The use case folder a scenario's use case takes, for a flow folder finding, or null when its path states no module home.</summary>
     /// <param name="model">The loaded project model that resolves the plural aggregate folder.</param>
     /// <param name="scenario">The scenario record whose path is read.</param>
     /// <param name="owner">The use case record the scenario belongs to.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
     /// <returns>The module, aggregate and use case folder path, or null.</returns>
-    private static string? UseCaseHomeOf(ProjectModel model, Record scenario, Record owner)
+    private static string? UseCaseHomeOf(ProjectModel model, Record scenario, Record owner, TestPlacementIndex index)
     {
         var path = UseCasePathOf(scenario);
 
@@ -223,7 +459,7 @@ internal static class TestPlacementChecks
 
         return path.Aggregate is null
             ? $"{Naming.Pascal(path.Module)}/{Naming.Pascal(path.Name)}/"
-            : $"{Naming.Pascal(path.Module)}/{ExpectedAggregateFolder(model, path.Module, path.Aggregate)}/{Naming.Pascal(path.Name)}/";
+            : $"{Naming.Pascal(path.Module)}/{ExpectedAggregateFolderCached(model, path.Module, path.Aggregate, index)}/{Naming.Pascal(path.Name)}/";
     }
 
     /// <summary>Reports a reaction or job test outside its trigger home under the module Reactions or Jobs folder, with the trigger namespace.</summary>
@@ -234,9 +470,10 @@ internal static class TestPlacementChecks
     /// <param name="placement">Where the test file sits under its test project, or null outside every test root.</param>
     /// <param name="namespaces">The parsed namespace per file.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckTriggerFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckTriggerFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings, TestPlacementIndex index)
     {
-        var homes = TriggerHomesOf(model, owner).ToList();
+        var homes = TriggerHomesFor(model, owner, index);
 
         if (homes.Count == 0 || PathOf(owner).Module is not { } module)
         {
@@ -257,42 +494,42 @@ internal static class TestPlacementChecks
 
             if (matched != default)
             {
-                CheckHomePlacement(model, element, mark, placement, namespaces, findings, module, matched.Container, matched.Name);
+                CheckHomePlacement(element, mark, placement, namespaces, findings, module, matched.Container, matched.Name, index);
                 return;
             }
         }
 
         var first = homes[0];
-        CheckHomePlacement(model, element, mark, placement, namespaces, findings, module, first.Container, first.Name);
+        CheckHomePlacement(element, mark, placement, namespaces, findings, module, first.Container, first.Name, index);
     }
 
     /// <summary>Reports a process test outside its Processes folder under the module, with the process namespace.</summary>
-    /// <param name="model">The loaded project model that holds every record.</param>
     /// <param name="element">The marked test proving the process scenario.</param>
     /// <param name="mark">The proves mark naming the scenario.</param>
     /// <param name="owner">The process record the scenario belongs to.</param>
     /// <param name="placement">Where the test file sits under its test project, or null outside every test root.</param>
     /// <param name="namespaces">The parsed namespace per file.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckProcessFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckProcessFolder(MarkedElement element, CodeMark mark, Record owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings, TestPlacementIndex index)
     {
         if (PathOf(owner).Module is not { } module)
         {
             return;
         }
 
-        CheckHomePlacement(model, element, mark, placement, namespaces, findings, module, "Processes", Naming.Pascal(NameOf(owner)));
+        CheckHomePlacement(element, mark, placement, namespaces, findings, module, "Processes", Naming.Pascal(NameOf(owner)), index);
     }
 
     /// <summary>Reports a flow scenario test outside its Flows folder, with the flow namespace.</summary>
-    /// <param name="model">The loaded project model that holds every record.</param>
     /// <param name="element">The marked test proving the flow scenario.</param>
     /// <param name="mark">The proves mark naming the scenario.</param>
     /// <param name="owner">The flow record the scenario belongs to.</param>
     /// <param name="placement">Where the test file sits under its test project, or null outside every test root.</param>
     /// <param name="namespaces">The parsed namespace per file.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFlowOwnerFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckFlowOwnerFolder(MarkedElement element, CodeMark mark, Record owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings, TestPlacementIndex index)
     {
         var folder = Naming.Pascal(NameOf(owner));
 
@@ -308,11 +545,10 @@ internal static class TestPlacementChecks
             }
         }
 
-        CheckNamespace(model, element, mark, ["Flows", folder], namespaces, findings);
+        CheckNamespace(element, mark, ["Flows", folder], namespaces, findings, index);
     }
 
     /// <summary>Checks a test against one module home folder and namespace: the module, its container folder, and the record folder under it.</summary>
-    /// <param name="model">The loaded project model that holds every record.</param>
     /// <param name="element">The marked test checked against the home.</param>
     /// <param name="mark">The proves mark naming the scenario.</param>
     /// <param name="placement">Where the test file sits under its test project, or null outside every test root.</param>
@@ -321,7 +557,8 @@ internal static class TestPlacementChecks
     /// <param name="module">The module the home sits under.</param>
     /// <param name="container">The container folder under the module, such as Reactions, Jobs or Processes.</param>
     /// <param name="name">The record folder under the container, in PascalCase.</param>
-    private static void CheckHomePlacement(ProjectModel model, MarkedElement element, CodeMark mark, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings, string module, string container, string name)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckHomePlacement(MarkedElement element, CodeMark mark, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings, string module, string container, string name, TestPlacementIndex index)
     {
         if (placement is { } placed
             && CheckHomeFolder(element, mark, placed.Segments, module, container, name, findings) == FolderOutcome.Reported)
@@ -329,7 +566,7 @@ internal static class TestPlacementChecks
             return;
         }
 
-        CheckNamespace(model, element, mark, [Naming.Pascal(module), container, name], namespaces, findings);
+        CheckNamespace(element, mark, [Naming.Pascal(module), container, name], namespaces, findings, index);
     }
 
     /// <summary>Reports the test folder that misses one module home: its module folder, its container folder, or its record folder under the container.</summary>
@@ -368,7 +605,8 @@ internal static class TestPlacementChecks
     /// <param name="placement">Where the test file sits under its test project, or null outside every test root.</param>
     /// <param name="namespaces">The parsed namespace per file.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckUseCaseFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record scenario, Record? owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckUseCaseFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record scenario, Record? owner, TestPlacement? placement, Dictionary<string, string> namespaces, List<Finding> findings, TestPlacementIndex index)
     {
         var path = UseCasePathOf(scenario);
 
@@ -386,7 +624,7 @@ internal static class TestPlacementChecks
 
         if (placement is { } placed)
         {
-            outcome = CheckTestFolder(model, element, mark, path, placed.Segments, findings);
+            outcome = CheckTestFolder(model, element, mark, path, placed.Segments, findings, index);
 
             if (outcome is FolderOutcome.Reported or FolderOutcome.PassNoNamespace || InExemptPlacement(placed))
             {
@@ -398,7 +636,7 @@ internal static class TestPlacementChecks
 
         if (path.Aggregate is not null)
         {
-            expected.Add(ExpectedAggregateFolder(model, path.Module!, path.Aggregate));
+            expected.Add(ExpectedAggregateFolderCached(model, path.Module!, path.Aggregate, index));
         }
 
         if (outcome != FolderOutcome.AggregateDirect)
@@ -406,7 +644,7 @@ internal static class TestPlacementChecks
             expected.Add(Naming.Pascal(path.Name!));
         }
 
-        CheckNamespace(model, element, mark, expected, namespaces, findings);
+        CheckNamespace(element, mark, expected, namespaces, findings, index);
     }
 
     /// <summary>Reports the test folder that misses the code folder of the scenario's use case, or passes a file that sits directly in its aggregate folder.</summary>
@@ -416,8 +654,9 @@ internal static class TestPlacementChecks
     /// <param name="path">The module, aggregate and use case the scenario's folder path states.</param>
     /// <param name="segments">The placement segments of the test file, module first and file name last.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
     /// <returns>How the folder check ended.</returns>
-    private static FolderOutcome CheckTestFolder(ProjectModel model, MarkedElement element, CodeMark mark, PlacementPath path, string[] segments, List<Finding> findings)
+    private static FolderOutcome CheckTestFolder(ProjectModel model, MarkedElement element, CodeMark mark, PlacementPath path, string[] segments, List<Finding> findings, TestPlacementIndex index)
     {
         if (!SameName(segments[0], path.Module!))
         {
@@ -447,7 +686,7 @@ internal static class TestPlacementChecks
             return FolderOutcome.Pass;
         }
 
-        var expected = ExpectedAggregateFolder(model, path.Module!, path.Aggregate);
+        var expected = ExpectedAggregateFolderCached(model, path.Module!, path.Aggregate, index);
         var useCase = Naming.Pascal(path.Name!);
 
         if (segments.Length == 3 && SameName(segments[1], expected))
@@ -471,15 +710,15 @@ internal static class TestPlacementChecks
     }
 
     /// <summary>Reports the test namespace that names another path than the expected placement segments.</summary>
-    /// <param name="model">The loaded project model that holds the product name.</param>
     /// <param name="element">The marked test whose namespace is checked.</param>
     /// <param name="mark">The proves mark naming the scenario.</param>
     /// <param name="expected">The expected namespace segments after the product, in placement order.</param>
     /// <param name="namespaces">The parsed namespace per file, filled as files are read.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckNamespace(ProjectModel model, MarkedElement element, CodeMark mark, List<string> expected, Dictionary<string, string> namespaces, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckNamespace(MarkedElement element, CodeMark mark, List<string> expected, Dictionary<string, string> namespaces, List<Finding> findings, TestPlacementIndex index)
     {
-        var product = SourceRoots.ProductName(model.Config);
+        var product = index.ProductName;
 
         if (product.Length == 0)
         {
@@ -501,13 +740,21 @@ internal static class TestPlacementChecks
     /// <summary>Reports every test folder under a module folder that names no declared aggregate or use case of that module. A Support folder, an adapter test path under Infrastructure, and a module with no declared aggregates or use cases state no mirror, so they are left out.</summary>
     /// <param name="model">The loaded project model that holds every declared aggregate and use case.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckTestTree(ProjectModel model, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckTestTree(ProjectModel model, List<Finding> findings, TestPlacementIndex index)
     {
-        var aggregates = ClosedFolderChecks.DeclaredAggregates(model);
-        var useCases = ClosedFolderChecks.DeclaredUseCases(model);
-        var portStubFolders = ClosedTestFolderChecks.ConfiguredPortStubFolders(model, DeclaredModuleNames(model));
+        var portStubFolders = ClosedTestFolderChecks.ConfiguredPortStubFolders(model, index.DeclaredModuleNames);
+        index.PortStubFolders = portStubFolders;
 
-        if (aggregates.Count == 0 && useCases.Count == 0)
+        foreach (var stub in portStubFolders)
+        {
+            for (var at = stub; !string.IsNullOrEmpty(at); at = Path.GetDirectoryName(at) ?? "")
+            {
+                index.PortStubAncestors.Add(at);
+            }
+        }
+
+        if (index.Aggregates.Count == 0 && index.UseCases.Count == 0)
         {
             return;
         }
@@ -521,7 +768,7 @@ internal static class TestPlacementChecks
 
             foreach (var project in ChildFolders(root))
             {
-                CheckTestProject(model, project, aggregates, useCases, findings, portStubFolders);
+                CheckTestProject(model, project, findings, index);
             }
         }
     }
@@ -529,29 +776,20 @@ internal static class TestPlacementChecks
     /// <summary>Reports every aggregate and use case folder under each module folder of one test project that names no declared record. A per-module UnitTests or IntegrationTests project states its module in its name, so its aggregates and use cases sit directly under the project folder.</summary>
     /// <param name="model">The loaded project model that holds the consumer root for relative paths.</param>
     /// <param name="project">The absolute test project folder.</param>
-    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
-    /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <param name="portStubFolders">The absolute folders the portStubPath sync option names.</param>
-    private static void CheckTestProject(ProjectModel model, string project, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, List<Finding> findings, HashSet<string> portStubFolders)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckTestProject(ProjectModel model, string project, List<Finding> findings, TestPlacementIndex index)
     {
-        if (PerModuleModule(model, Path.GetFileName(project)) is { } moduleName)
+        if (PerModuleModule(Path.GetFileName(project), index) is { } moduleName)
         {
-            var ownedAggregates = aggregates
-                .Where(aggregate => SameName(moduleName, aggregate.Module))
-                .ToList();
-            var ownedUseCases = useCases
-                .Where(useCase => SameName(moduleName, useCase.Module))
-                .ToList();
-
-            if (ownedAggregates.Count == 0 && ownedUseCases.Count == 0)
+            if (!index.ModuleDataByKebab.TryGetValue(Naming.Kebab(moduleName), out var moduleData))
             {
                 return;
             }
 
             foreach (var child in ChildFolders(project))
             {
-                CheckTestModuleChild(model, moduleName, child, ownedAggregates, ownedUseCases, findings, portStubFolders);
+                CheckTestModuleChild(model, moduleName, child, moduleData, findings, index);
             }
 
             return;
@@ -566,21 +804,14 @@ internal static class TestPlacementChecks
                 continue;
             }
 
-            var ownedAggregates = aggregates
-                .Where(aggregate => SameName(name, aggregate.Module))
-                .ToList();
-            var ownedUseCases = useCases
-                .Where(useCase => SameName(name, useCase.Module))
-                .ToList();
-
-            if (ownedAggregates.Count == 0 && ownedUseCases.Count == 0)
+            if (!index.ModuleDataByKebab.TryGetValue(Naming.Kebab(name), out var moduleData))
             {
                 continue;
             }
 
             foreach (var child in ChildFolders(module))
             {
-                CheckTestModuleChild(model, name, child, ownedAggregates, ownedUseCases, findings, portStubFolders);
+                CheckTestModuleChild(model, name, child, moduleData, findings, index);
             }
         }
     }
@@ -589,11 +820,10 @@ internal static class TestPlacementChecks
     /// <param name="model">The loaded project model that holds the consumer root for relative paths.</param>
     /// <param name="moduleName">The test module folder name as written on disk.</param>
     /// <param name="child">The absolute child folder under the test module folder.</param>
-    /// <param name="ownedAggregates">The declared aggregates of the module.</param>
-    /// <param name="ownedUseCases">The declared use cases of the module.</param>
+    /// <param name="moduleData">The declared aggregates and use cases of the module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <param name="portStubFolders">The absolute folders the portStubPath sync option names.</param>
-    private static void CheckTestModuleChild(ProjectModel model, string moduleName, string child, IReadOnlyList<(string Module, string Aggregate, string Expected)> ownedAggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> ownedUseCases, List<Finding> findings, HashSet<string> portStubFolders)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckTestModuleChild(ProjectModel model, string moduleName, string child, ModuleTestData moduleData, List<Finding> findings, TestPlacementIndex index)
     {
         var name = Path.GetFileName(child);
 
@@ -602,13 +832,15 @@ internal static class TestPlacementChecks
             return;
         }
 
-        if (IsPortStubFolder(portStubFolders, child))
+        if (IsPortStubFolder(child, index))
         {
             return;
         }
 
-        if (ownedAggregates.Any(aggregate => SameName(name, aggregate.Expected)))
+        if (moduleData.AggregateByExpectedKebab.TryGetValue(Naming.Kebab(name), out var aggregate))
         {
+            var home = Naming.Kebab(SingularOf(aggregate.Aggregate));
+
             foreach (var useCase in ChildFolders(child))
             {
                 var useCaseName = Path.GetFileName(useCase);
@@ -618,9 +850,7 @@ internal static class TestPlacementChecks
                     continue;
                 }
 
-                var home = ownedAggregates.First(aggregate => SameName(name, aggregate.Expected)).Aggregate;
-
-                if (!ownedUseCases.Any(declared => declared.Aggregate is not null && SameAggregate(declared.Aggregate, home) && SameName(useCaseName, declared.Name)))
+                if (!moduleData.AggregateUseCaseKeys.Contains((home, Naming.Kebab(useCaseName))))
                 {
                     findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(model.Config.Root, useCase)}' names no use case of aggregate '{name}'.", useCase, 1, null));
                 }
@@ -629,7 +859,7 @@ internal static class TestPlacementChecks
             return;
         }
 
-        if (ownedUseCases.Any(declared => declared.Aggregate is null && SameName(name, declared.Name)))
+        if (moduleData.ModuleLevelUseCaseKebabs.Contains(Naming.Kebab(name)))
         {
             return;
         }
@@ -638,17 +868,27 @@ internal static class TestPlacementChecks
     }
 
     /// <summary>Whether a folder is a configured port stub folder, sits inside one, or holds one under it.</summary>
-    /// <param name="portStubFolders">The absolute folders the portStubPath sync option names.</param>
     /// <param name="folder">The absolute folder to judge.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
     /// <returns>True when the folder is part of a configured port stub folder path; otherwise false.</returns>
-    private static bool IsPortStubFolder(HashSet<string> portStubFolders, string folder)
+    private static bool IsPortStubFolder(string folder, TestPlacementIndex index)
     {
-        var full = Path.GetFullPath(folder);
+        var full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-        return portStubFolders.Any(stub =>
-            string.Equals(full, stub, StringComparison.OrdinalIgnoreCase)
-            || full.StartsWith(stub + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || stub.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        if (index.PortStubAncestors.Contains(full))
+        {
+            return true;
+        }
+
+        for (var at = full; at.Length > 0; at = Path.GetDirectoryName(at) ?? "")
+        {
+            if (index.PortStubFolders.Contains(at))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether a test folder is exempt from the aggregate/use-case mirror: shared support, adapter tests under Infrastructure, synced Generated suites, trigger suites under Reactions, Jobs, and Processes, rule suites, and the seam, flow, plumbing, security, surface, kernel, rulebook and adapter homes.</summary>
@@ -709,11 +949,69 @@ internal static class TestPlacementChecks
         }
     }
 
+    /// <summary>The expected aggregate folder for one module and aggregate folder, read once per pair and kept in the memo table.</summary>
+    /// <param name="model">The loaded project model that holds the declared aggregates.</param>
+    /// <param name="module">The module the aggregate sits in.</param>
+    /// <param name="aggregate">The aggregate folder the record sits under.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
+    /// <returns>The plural aggregate folder, such as Expenses.</returns>
+    private static string ExpectedAggregateFolderCached(ProjectModel model, string module, string aggregate, TestPlacementIndex index)
+    {
+        var key = (module, aggregate);
+
+        if (index.ExpectedAggregateByKey.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var folder = ExpectedAggregateFolder(model, module, aggregate);
+        index.ExpectedAggregateByKey[key] = folder;
+
+        return folder;
+    }
+
+    /// <summary>Every container folder a reaction or job trigger's code lives in, read once per trigger record and kept in the memo table.</summary>
+    /// <param name="model">The loaded project model, kept so trigger homes read the same shape everywhere.</param>
+    /// <param name="owner">The reaction or job record whose triggers are read.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
+    /// <returns>Each container folder, the PascalCase folder name under it, and null for the aggregate, or none when the trigger names no home.</returns>
+    private static List<(string Container, string Name, string? Aggregate)> TriggerHomesFor(ProjectModel model, Record owner, TestPlacementIndex index)
+    {
+        if (index.TriggerHomesByOwnerId.TryGetValue(owner.Id, out var cached))
+        {
+            return cached;
+        }
+
+        var homes = TriggerHomesOf(model, owner).ToList();
+        index.TriggerHomesByOwnerId[owner.Id] = homes;
+
+        return homes;
+    }
+
     /// <summary>The record a scenario belongs to: the page that carries it when it is an entry, the one owner in its file, the owner whose scenarios list names it, or the owner its identifier home names.</summary>
     /// <param name="model">The loaded project model that holds every record.</param>
     /// <param name="scenario">The scenario record whose owner is wanted.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
     /// <returns>The owning use case, reaction, job, process or flow record, or null when none resolves.</returns>
-    private static Record? OwnerOf(ProjectModel model, Record scenario)
+    private static Record? OwnerOf(ProjectModel model, Record scenario, TestPlacementIndex index)
+    {
+        if (index.OwnerByScenarioId.TryGetValue(scenario.Id, out var cached))
+        {
+            return cached;
+        }
+
+        var owner = OwnerOfUncached(model, scenario, index);
+        index.OwnerByScenarioId[scenario.Id] = owner;
+
+        return owner;
+    }
+
+    /// <summary>Resolves the record a scenario belongs to without the memo, by page, file, scenarios list, then identifier home.</summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <param name="scenario">The scenario record whose owner is wanted.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
+    /// <returns>The owning use case, reaction, job, process or flow record, or null when none resolves.</returns>
+    private static Record? OwnerOfUncached(ProjectModel model, Record scenario, TestPlacementIndex index)
     {
         if (scenario.PageId is { Length: > 0 } pageId
             && model.ById.TryGetValue(pageId, out var paged)
@@ -722,25 +1020,36 @@ internal static class TestPlacementChecks
             return paged;
         }
 
-        var filed = model.Records
-            .Where(record => record.Id != scenario.Id && IsScenarioOwner(record.Type))
-            .Where(record => string.Equals(record.File, scenario.File, StringComparison.Ordinal))
-            .ToList();
-
-        if (filed.Count == 1)
+        if (index.OwnersByFile.TryGetValue(scenario.File, out var filedAll))
         {
-            return filed[0];
+            Record? filed = null;
+            var filedCount = 0;
+
+            foreach (var candidate in filedAll)
+            {
+                if (candidate.Id == scenario.Id)
+                {
+                    continue;
+                }
+
+                filed = candidate;
+                filedCount++;
+
+                if (filedCount > 1)
+                {
+                    break;
+                }
+            }
+
+            if (filedCount == 1)
+            {
+                return filed;
+            }
         }
 
-        foreach (var owner in model.Records.Where(record => IsScenarioOwner(record.Type)))
+        if (index.OwnerByListedScenario.TryGetValue(scenario.Id, out var listed))
         {
-            if (owner.Objects(RecordFields.Scenarios).Any(entry =>
-                    entry.TryGetProperty(RecordFields.Id, out var id)
-                    && id.ValueKind == JsonValueKind.String
-                    && string.Equals(id.GetString(), scenario.Id, StringComparison.Ordinal)))
-            {
-                return owner;
-            }
+            return listed;
         }
 
         if (!Identifiers.TrySplit(scenario.Id, out _, out var home, out _) || home is not { Length: > 0 })
@@ -748,9 +1057,9 @@ internal static class TestPlacementChecks
             return null;
         }
 
-        var candidates = model.Records
-            .Where(record => IsScenarioOwner(record.Type) && SameName(NameOf(record), home))
-            .ToList();
+        var candidates = index.OwnersByNameKebab.TryGetValue(Naming.Kebab(home), out var byHome)
+            ? byHome
+            : [];
 
         if (candidates.Count == 0)
         {
@@ -787,38 +1096,64 @@ internal static class TestPlacementChecks
         type is RecordTypes.UseCase or RecordTypes.Reaction or RecordTypes.Job or RecordTypes.Process or RecordTypes.Flow;
 
     /// <summary>The declared flow whose name the folder states, or null when no declared flow names it.</summary>
-    /// <param name="model">The loaded project model that holds every declared flow.</param>
     /// <param name="folder">The flow folder name as written on disk.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
     /// <returns>The declared flow record, or null.</returns>
-    private static Record? DeclaredFlow(ProjectModel model, string folder) =>
-        model.RecordsOfType(RecordTypes.Flow).FirstOrDefault(flow => SameName(NameOf(flow), folder));
+    private static Record? DeclaredFlow(string folder, TestPlacementIndex index) =>
+        index.FlowsByNameKebab.TryGetValue(Naming.Kebab(folder), out var flow) ? flow : null;
 
     /// <summary>Whether a use case serves a step of a flow, by the step identifiers the flow declares and the step records its page carries.</summary>
-    /// <param name="model">The loaded project model that holds every step record.</param>
     /// <param name="useCase">The use case that may serve a step.</param>
     /// <param name="flow">The flow whose steps are read.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
     /// <returns>True when the use case serves a step of the flow; otherwise false.</returns>
-    private static bool UseCaseServesFlow(ProjectModel model, Record useCase, Record flow)
+    private static bool UseCaseServesFlow(Record useCase, Record flow, TestPlacementIndex index)
     {
-        var steps = new HashSet<string>(flow.StepIds(), StringComparer.Ordinal);
+        var key = (useCase.Id, flow.Id);
 
-        foreach (var step in model.RecordsOfType(RecordTypes.Step))
+        if (index.ServesFlowByPair.TryGetValue(key, out var cached))
         {
-            if (string.Equals(step.PageId, flow.Id, StringComparison.Ordinal))
-            {
-                steps.Add(step.Id);
-            }
+            return cached;
         }
 
-        return steps.Count > 0
+        var steps = new HashSet<string>(flow.StepIds(), StringComparer.Ordinal);
+
+        if (index.StepIdsByPageId.TryGetValue(flow.Id, out var pageSteps))
+        {
+            steps.UnionWith(pageSteps);
+        }
+
+        var serves = steps.Count > 0
             && useCase.Ids(RecordFields.Serves).Any(id => steps.Contains(Identifiers.BaseId(id)));
+        index.ServesFlowByPair[key] = serves;
+
+        return serves;
     }
 
     /// <summary>Where a test file sits under its test project, with a per-module UnitTests or IntegrationTests project module restored first, or null when the file sits outside every test root or in a project root.</summary>
     /// <param name="model">The loaded project model that holds the test roots and declared modules.</param>
     /// <param name="file">The full path of the test file.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
     /// <returns>The placement with the module first and the file name last, or null outside the test mirror.</returns>
-    private static TestPlacement? PlacementOf(ProjectModel model, string file)
+    private static TestPlacement? PlacementOf(ProjectModel model, string file, TestPlacementIndex index)
+    {
+        if (index.PlacementByFile.TryGetValue(file, out var cached))
+        {
+            return cached;
+        }
+
+        var placement = PlacementOfUncached(model, file, index);
+        index.PlacementByFile[file] = placement;
+
+        return placement;
+    }
+
+    /// <summary>Resolves where a test file sits under its test project without the memo.</summary>
+    /// <param name="model">The loaded project model that holds the test roots and declared modules.</param>
+    /// <param name="file">The full path of the test file.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
+    /// <returns>The placement with the module first and the file name last, or null outside the test mirror.</returns>
+    private static TestPlacement? PlacementOfUncached(ProjectModel model, string file, TestPlacementIndex index)
     {
         foreach (var root in model.Config.TestRoots)
         {
@@ -835,7 +1170,7 @@ internal static class TestPlacementChecks
             }
 
             var raw = segments.Skip(1).ToArray();
-            var effective = PerModuleModule(model, segments[0]) is { } module
+            var effective = PerModuleModule(segments[0], index) is { } module
                 ? new[] { module }.Concat(raw).ToArray()
                 : raw;
 
@@ -846,10 +1181,27 @@ internal static class TestPlacementChecks
     }
 
     /// <summary>The declared module a per-module UnitTests or IntegrationTests project name states, as the segment the project name carries, or null when the project is no per-module test project of a declared module. The Kernel UnitTests and CrossModule IntegrationTests names state shared planes, not a module.</summary>
-    /// <param name="model">The loaded project model that holds the declared modules.</param>
     /// <param name="project">The test project folder name, such as a product and module UnitTests test project.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
     /// <returns>The module segment of the project name, or null.</returns>
-    private static string? PerModuleModule(ProjectModel model, string project)
+    private static string? PerModuleModule(string project, TestPlacementIndex index)
+    {
+        if (index.PerModuleByProject.TryGetValue(project, out var cached))
+        {
+            return cached;
+        }
+
+        var module = PerModuleModuleUncached(project, index);
+        index.PerModuleByProject[project] = module;
+
+        return module;
+    }
+
+    /// <summary>Resolves the declared module a per-module project name states without the memo.</summary>
+    /// <param name="project">The test project folder name, such as a product and module UnitTests test project.</param>
+    /// <param name="index">The precomputed lookups for this run.</param>
+    /// <returns>The module segment of the project name, or null.</returns>
+    private static string? PerModuleModuleUncached(string project, TestPlacementIndex index)
     {
         var parts = project.Split('.');
 
@@ -871,20 +1223,7 @@ internal static class TestPlacementChecks
             return null;
         }
 
-        return DeclaredModuleNames(model).Any(name => SameName(name, candidate)) ? candidate : null;
-    }
-
-    /// <summary>The declared module names: every module record, and every module an aggregate or use case sits under.</summary>
-    /// <param name="model">The loaded project model that holds every record.</param>
-    /// <returns>The distinct declared module names.</returns>
-    private static List<string> DeclaredModuleNames(ProjectModel model)
-    {
-        var names = new List<string>(ClosedFolderChecks.DeclaredModules(model));
-
-        names.AddRange(ClosedFolderChecks.DeclaredAggregates(model).Select(aggregate => aggregate.Module));
-        names.AddRange(ClosedFolderChecks.DeclaredUseCases(model).Select(useCase => useCase.Module));
-
-        return names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return index.DeclaredModuleKebabs.Contains(Naming.Kebab(candidate)) ? candidate : null;
     }
 
     /// <summary>Whether the element is a test outside the Infrastructure layer, whose folder and namespace follow its scenario.</summary>
@@ -897,7 +1236,8 @@ internal static class TestPlacementChecks
     /// <summary>Reports every test or support file under a test root or the withheld proof folder whose stem carries a banned fragment, every file in every test project whose stem carries no closed role suffix for its home, so no bare Tests file stands anywhere, and every adapter or seam contract test file outside its adapter or seam folder.</summary>
     /// <param name="model">The loaded project model that holds the consumer root and test roots.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckTestFileNames(ProjectModel model, List<Finding> findings)
+    /// <param name="index">The precomputed lookups for this run.</param>
+    private static void CheckTestFileNames(ProjectModel model, List<Finding> findings, TestPlacementIndex index)
     {
         var roots = new List<string>(model.Config.TestRoots);
         var withheld = Path.Combine(model.Config.Root, ".litespec", "proof", "withheld");
@@ -940,10 +1280,10 @@ internal static class TestPlacementChecks
                 continue;
             }
 
-            var project = ProjectOf(roots, file);
             var segments = SegmentsOf(roots, file);
+            var project = segments.Length > 1 ? segments[0] : "";
             var folders = segments.Length > 1 ? segments.Skip(1).ToArray() : [];
-            var effective = PerModuleModule(model, project) is { } module
+            var effective = PerModuleModule(project, index) is { } module
                 ? new[] { module }.Concat(folders).ToArray()
                 : folders;
 
@@ -1028,9 +1368,29 @@ internal static class TestPlacementChecks
                 }
 
                 var relative = Path.GetRelativePath(root, file);
+                var skipped = false;
+                var start = 0;
 
-                if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    .Any(segment => SourceTree.SkippedFolders.Contains(segment)))
+                while (start < relative.Length)
+                {
+                    var separator = relative.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], start);
+                    var end = separator < 0 ? relative.Length : separator;
+
+                    if (SourceTree.SkippedFolders.Contains(relative[start..end]))
+                    {
+                        skipped = true;
+                        break;
+                    }
+
+                    if (separator < 0)
+                    {
+                        break;
+                    }
+
+                    start = separator + 1;
+                }
+
+                if (skipped)
                 {
                     continue;
                 }
@@ -1076,17 +1436,6 @@ internal static class TestPlacementChecks
         return home is null ? [] : PathText.Relative(home, file).Split('/');
     }
 
-    /// <summary>The test project folder name a file sits under, or empty when it sits directly in its walk root.</summary>
-    /// <param name="roots">The walk roots: the test roots and the withheld proof folder.</param>
-    /// <param name="file">The full path of the file.</param>
-    /// <returns>The first segment under the walk root, or empty.</returns>
-    private static string ProjectOf(List<string> roots, string file)
-    {
-        var segments = SegmentsOf(roots, file);
-
-        return segments.Length > 1 ? segments[0] : "";
-    }
-
     /// <summary>Whether a test project name is the shared IntegrationTests test kit project, whose files all carry support suffixes.</summary>
     /// <param name="project">The test project folder name.</param>
     /// <returns>True for an IntegrationTests test kit project; otherwise false.</returns>
@@ -1099,9 +1448,14 @@ internal static class TestPlacementChecks
     /// <returns>The banned fragment as written, or null.</returns>
     private static string? BannedFragmentOf(string stem)
     {
-        foreach (var fragment in BannedFragments)
+        for (var at = 0; at < BannedFragments.Length; at++)
         {
-            var match = fragment.Match(stem);
+            if (!stem.Contains(BannedFragmentHints[at], StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var match = BannedFragments[at].Match(stem);
 
             if (match.Success)
             {

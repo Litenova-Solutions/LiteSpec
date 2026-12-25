@@ -91,7 +91,7 @@ public sealed class FastChangedCheckTests
         Assert.True(ParsedInto(model, LendingJobSource(fixture.Path)), "the fallback build parses the lending file");
     }
 
-    /// <summary>A scoped check caches and reuses its findings under findings-cache-v6, keyed by the changed signature, without writing a full-check entry.</summary>
+    /// <summary>A scoped check caches and reuses its findings under findings-cache-v6, keyed by the changed signature; a full check keys separately, so it never reuses the scoped entry and caches under its own key instead.</summary>
     /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
     [Fact]
     public void ScopedCheckUsesFindingsCacheV6()
@@ -121,9 +121,17 @@ public sealed class FastChangedCheckTests
         Assert.Equal(firstCovered.Count, secondCovered.Count);
 
         var fullModel = ModelBuilder.Build(ConsumerConfig.Load(fixture.Path));
-        _ = Checker.Check(fullModel);
+        var (fullFindings, _) = Checker.Check(fullModel);
 
         Assert.Equal(0, ModelBuilder.CacheStatsOf(fullModel).FindingsCacheHits);
-        Assert.Equal(0, ModelBuilder.CacheStatsOf(fullModel).FindingsCacheWrites);
+        Assert.Equal(1, ModelBuilder.CacheStatsOf(fullModel).FindingsCacheWrites);
+
+        var secondFullModel = ModelBuilder.Build(ConsumerConfig.Load(fixture.Path));
+        var (secondFullFindings, _) = Checker.Check(secondFullModel);
+
+        Assert.Equal(1, ModelBuilder.CacheStatsOf(secondFullModel).FindingsCacheHits);
+        Assert.Equal(
+            fullFindings.Select(finding => $"{finding.Code}|{finding.Path}|{finding.Line}|{finding.Subject}|{finding.Message}"),
+            secondFullFindings.Select(finding => $"{finding.Code}|{finding.Path}|{finding.Line}|{finding.Subject}|{finding.Message}"));
     }
 }

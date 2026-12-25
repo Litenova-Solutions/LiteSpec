@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Checks.Review;
 using LiteSpec.Cli.Model.Code;
@@ -13,6 +14,7 @@ using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation;
@@ -56,6 +58,9 @@ internal sealed class UnrecordedCode
     /// <summary>Gets the file and class of each unrecorded event handler and job host.</summary>
     private HashSet<(string File, string Class)> TriggerClasses { get; }
 
+    /// <summary>The implied use case id of each file's folder, computed once per file; an empty string marks a file with none.</summary>
+    private readonly ConcurrentDictionary<string, string> folderKeyCache = new(StringComparer.Ordinal);
+
     /// <summary>
     ///     Finds every unrecorded folder, event handler and job host: an Application use-case
     ///     folder holding a handler with a message counts when its implied use case names no
@@ -70,8 +75,51 @@ internal sealed class UnrecordedCode
     internal static UnrecordedCode Find(ProjectModel model)
     {
         var folders = FindFolders(model);
-        var triggers = FindTriggers(model, model.Code.Reactions.Select(reaction => (reaction.Class, reaction.File, reaction.Line, reaction.RecordId, false)).ToList());
-        triggers.AddRange(FindTriggers(model, model.Code.Jobs.Select(job => (job.Class, job.File, job.Line, job.RecordId, true)).ToList()));
+        var elementsByTrigger = new Dictionary<(CodeKind Kind, string File, string Class), MarkedElement>();
+        var implemented = new HashSet<string>(StringComparer.Ordinal);
+        var reactionIds = new List<string>();
+        var reactionIdsByModule = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
+        {
+            elementsByTrigger.TryAdd((element.Kind, element.File, element.Class), element);
+
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb == MarkVerb.Implements)
+                {
+                    implemented.Add(mark.RecordId);
+                }
+            }
+        }
+
+        foreach (var id in model.ById.Keys)
+        {
+            if (!id.StartsWith(RecordTypes.Reaction + "/", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            reactionIds.Add(id);
+            var rest = id[(RecordTypes.Reaction.Length + 1)..];
+            var dot = rest.IndexOf('.');
+
+            if (dot > 0)
+            {
+                var module = rest[..dot];
+
+                if (!reactionIdsByModule.TryGetValue(module, out var grouped))
+                {
+                    grouped = [];
+                    reactionIdsByModule[module] = grouped;
+                }
+
+                grouped.Add(id);
+            }
+        }
+
+        var triggers = FindTriggers(model, model.Code.Reactions.Select(reaction => (reaction.Class, reaction.File, reaction.Line, reaction.RecordId, false)).ToList(), elementsByTrigger, implemented, reactionIds, reactionIdsByModule);
+        triggers.AddRange(FindTriggers(model, model.Code.Jobs.Select(job => (job.Class, job.File, job.Line, job.RecordId, true)).ToList(), elementsByTrigger, implemented, reactionIds, reactionIdsByModule));
 
         return new UnrecordedCode(model.Config, folders, triggers);
     }
@@ -81,14 +129,20 @@ internal sealed class UnrecordedCode
     /// <returns>True when an unrecorded folder or trigger covers the element.</returns>
     internal bool Covers(MarkedElement element) =>
         TriggerClasses.Contains((element.File, element.Class))
-        || (FolderKeyOf(Config, element.File) is { } key && FolderKeys.Contains(key));
+        || (FolderKeyCached(element.File) is { } key && FolderKeys.Contains(key));
 
     /// <summary>Whether the stray mark sits in an unrecorded folder or on an unrecorded trigger, so its mark finding stays silent.</summary>
     /// <param name="stray">The stray mark under test.</param>
     /// <returns>True when an unrecorded folder or trigger covers the stray mark.</returns>
     internal bool Covers(StrayMark stray) =>
         TriggerClasses.Contains((stray.File, stray.Class))
-        || (FolderKeyOf(Config, stray.File) is { } key && FolderKeys.Contains(key));
+        || (FolderKeyCached(stray.File) is { } key && FolderKeys.Contains(key));
+
+    /// <summary>The implied use case id of a file's folder, from the per-file cache shared by every covers question.</summary>
+    /// <param name="file">The file whose folder key is wanted.</param>
+    /// <returns>The implied use case id, or null when the file sits outside a use-case folder.</returns>
+    private string? FolderKeyCached(string file) =>
+        folderKeyCache.GetOrAdd(file, path => FolderKeyOf(Config, path) ?? string.Empty) is { Length: > 0 } key ? key : null;
 
     /// <summary>
     ///     Finds every Application use-case folder holding a handler with a message whose implied
@@ -102,6 +156,7 @@ internal sealed class UnrecordedCode
     {
         var folders = new List<UnrecordedFolder>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var markedKeys = MarkedUseCaseKeys(model);
 
         foreach (var handler in model.Code.Handlers)
         {
@@ -117,7 +172,7 @@ internal sealed class UnrecordedCode
                 continue;
             }
 
-            if (RecordedUseCase(model, key))
+            if (RecordedUseCase(model, key, markedKeys))
             {
                 continue;
             }
@@ -128,11 +183,40 @@ internal sealed class UnrecordedCode
         return folders;
     }
 
+    /// <summary>Every folder key whose elements or stray marks already name a written use case, collected in one pass over the marked code.</summary>
+    /// <param name="model">The loaded project model that holds every record and mark.</param>
+    /// <returns>The folder keys a mark in the folder already ties to a written use case.</returns>
+    private static HashSet<string> MarkedUseCaseKeys(ProjectModel model)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
+        {
+            if (element.Marks.Any(mark => mark.Verb == MarkVerb.Implements && NamesRecord(model, mark.RecordId, RecordTypes.UseCase))
+                && FolderKeyOf(model.Config, element.File) is { } key)
+            {
+                keys.Add(key);
+            }
+        }
+
+        foreach (var stray in model.Code.StrayMarks)
+        {
+            if (stray.Marks.Any(mark => mark.Verb == MarkVerb.Implements && NamesRecord(model, mark.RecordId, RecordTypes.UseCase))
+                && FolderKeyOf(model.Config, stray.File) is { } key)
+            {
+                keys.Add(key);
+            }
+        }
+
+        return keys;
+    }
+
     /// <summary>Whether the implied use case names a written record, by id or by name, or a mark in its folder names a written use case.</summary>
     /// <param name="model">The loaded project model that holds every record and mark.</param>
     /// <param name="key">The implied use case id of the folder.</param>
+    /// <param name="markedKeys">The folder keys a mark in the folder already ties to a written use case.</param>
     /// <returns>True when a written use case states the behavior or a mark in the folder names one.</returns>
-    private static bool RecordedUseCase(ProjectModel model, string key)
+    private static bool RecordedUseCase(ProjectModel model, string key, HashSet<string> markedKeys)
     {
         if (model.ById.TryGetValue(key, out var record) && record.Type == RecordTypes.UseCase)
         {
@@ -145,25 +229,7 @@ internal sealed class UnrecordedCode
             return true;
         }
 
-        foreach (var element in model.Code.Elements)
-        {
-            if (FolderKeyOf(model.Config, element.File) == key
-                && element.Marks.Any(mark => mark.Verb == MarkVerb.Implements && NamesRecord(model, mark.RecordId, RecordTypes.UseCase)))
-            {
-                return true;
-            }
-        }
-
-        foreach (var stray in model.Code.StrayMarks)
-        {
-            if (FolderKeyOf(model.Config, stray.File) == key
-                && stray.Marks.Any(mark => mark.Verb == MarkVerb.Implements && NamesRecord(model, mark.RecordId, RecordTypes.UseCase)))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return markedKeys.Contains(key);
     }
 
     /// <summary>The unrecorded folder of one handler: its display folder, message type, implied record id and record path.</summary>
@@ -211,8 +277,12 @@ internal sealed class UnrecordedCode
     /// </summary>
     /// <param name="model">The loaded project model that holds every record and mark.</param>
     /// <param name="rows">The recognized reactions or jobs: class, file, line, record id and whether it is a job.</param>
+    /// <param name="elementsByTrigger">The first marked element of each kind, file and class, by that key.</param>
+    /// <param name="implemented">Every record id an implements mark names.</param>
+    /// <param name="reactionIds">Every written reaction record id.</param>
+    /// <param name="reactionIdsByModule">Every written reaction record id by the module its id names.</param>
     /// <returns>The unrecorded triggers, in read order.</returns>
-    private static List<UnrecordedTrigger> FindTriggers(ProjectModel model, List<(string Class, string File, int Line, string? RecordId, bool IsJob)> rows)
+    private static List<UnrecordedTrigger> FindTriggers(ProjectModel model, List<(string Class, string File, int Line, string? RecordId, bool IsJob)> rows, Dictionary<(CodeKind Kind, string File, string Class), MarkedElement> elementsByTrigger, HashSet<string> implemented, List<string> reactionIds, Dictionary<string, List<string>> reactionIdsByModule)
     {
         var triggers = new List<UnrecordedTrigger>();
 
@@ -220,10 +290,7 @@ internal sealed class UnrecordedCode
         {
             var kind = isJob ? CodeKind.Job : CodeKind.EventHandler;
             var type = isJob ? RecordTypes.Job : RecordTypes.Reaction;
-            var element = model.Code.Elements.FirstOrDefault(candidate =>
-                candidate.Kind == kind
-                && string.Equals(candidate.File, file, StringComparison.Ordinal)
-                && string.Equals(candidate.Class, cls, StringComparison.Ordinal));
+            elementsByTrigger.TryGetValue((kind, file, cls), out var element);
 
             if (element?.InTests == true)
             {
@@ -257,7 +324,7 @@ internal sealed class UnrecordedCode
             if (!isJob
                 && element?.Marks.Any(mark => mark.Verb == MarkVerb.Implements) != true
                 && module is not null
-                && HasUnimplementedReactionToFact(model, module, name))
+                && HasUnimplementedReactionToFact(module, name, implemented, reactionIds, reactionIdsByModule))
             {
                 continue;
             }
@@ -269,11 +336,13 @@ internal sealed class UnrecordedCode
     }
 
     /// <summary>Whether the module holds a reaction to the same fact that no implements mark names.</summary>
-    /// <param name="model">The loaded project model that holds every record and mark.</param>
     /// <param name="module">The module the handler file sits in.</param>
     /// <param name="name">The record name derived from the handler class, `{act}-on-{fact}`.</param>
+    /// <param name="implemented">Every record id an implements mark names.</param>
+    /// <param name="reactionIds">Every written reaction record id.</param>
+    /// <param name="reactionIdsByModule">Every written reaction record id by the module its id names.</param>
     /// <returns>True when such a reaction exists; otherwise false.</returns>
-    private static bool HasUnimplementedReactionToFact(ProjectModel model, string module, string name)
+    private static bool HasUnimplementedReactionToFact(string module, string name, HashSet<string> implemented, List<string> reactionIds, Dictionary<string, List<string>> reactionIdsByModule)
     {
         var at = name.LastIndexOf("-on-", StringComparison.Ordinal);
         if (at < 0)
@@ -282,13 +351,14 @@ internal sealed class UnrecordedCode
         }
 
         var fact = name.Substring(at);
+
+        if (module.IndexOf('.') < 0 && reactionIdsByModule.TryGetValue(module, out var grouped))
+        {
+            return grouped.Any(id => id.EndsWith(fact, StringComparison.Ordinal) && !implemented.Contains(id));
+        }
+
         var prefix = RecordTypes.Reaction + "/" + module + ".";
-        var implemented = model.Code.Elements
-            .SelectMany(element => element.Marks)
-            .Where(mark => mark.Verb == MarkVerb.Implements)
-            .Select(mark => mark.RecordId)
-            .ToHashSet(StringComparer.Ordinal);
-        return model.ById.Keys.Any(id =>
+        return reactionIds.Any(id =>
             id.StartsWith(prefix, StringComparison.Ordinal)
             && id.EndsWith(fact, StringComparison.Ordinal)
             && !implemented.Contains(id));
@@ -474,17 +544,50 @@ internal sealed class UnrecordedCode
 
         var roots = ParityRootsOf(model);
         var trees = ReviewSources.Trees(model);
-        var byClass = new Dictionary<string, List<MarkedElement>>(StringComparer.Ordinal);
+        var markedTypesByClass = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var ruleExceptionClasses = new HashSet<string>(StringComparer.Ordinal);
+        var domainEventClasses = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var element in model.Code.Elements)
         {
-            if (!byClass.TryGetValue(element.Class, out var list))
+            if (element.Kind == CodeKind.RuleException)
             {
-                list = [];
-                byClass[element.Class] = list;
+                ruleExceptionClasses.Add(element.Class);
+            }
+            else if (element.Kind == CodeKind.DomainEvent)
+            {
+                domainEventClasses.Add(element.Class);
             }
 
-            list.Add(element);
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb != MarkVerb.Follows && model.ById.TryGetValue(mark.RecordId, out var marked))
+                {
+                    if (!markedTypesByClass.TryGetValue(element.Class, out var types))
+                    {
+                        types = new HashSet<string>(StringComparer.Ordinal);
+                        markedTypesByClass[element.Class] = types;
+                    }
+
+                    types.Add(marked.Type);
+                }
+            }
+        }
+
+        var implementedByAggregate = ImplementedTypesByAggregate(model, trees, roots);
+        var rules = model.RecordsOfType(RecordTypes.Rule)
+            .Where(record => !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal)
+            .ToList();
+        var domainEvents = model.RecordsOfType(RecordTypes.DomainEvent)
+            .Where(record => !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal)
+            .ToList();
+        var refusalsByCode = new Dictionary<string, RefusalEntry>(StringComparer.Ordinal);
+
+        foreach (var entry in model.RefusalSets)
+        {
+            refusalsByCode.TryAdd(entry.Code, entry);
         }
 
         foreach (var aggregate in aggregates)
@@ -494,10 +597,10 @@ internal sealed class UnrecordedCode
                 continue;
             }
 
-            var implemented = ImplementedTypes(model, trees, root);
-            CheckAggregateExceptions(model, aggregate, implemented, byClass, findings);
-            CheckAggregateEvents(model, aggregate, implemented, byClass, findings);
-            CheckAggregatePolicies(model, aggregate, root, implemented, byClass, findings);
+            var implemented = implementedByAggregate.TryGetValue(aggregate.Id, out var found) ? found : [];
+            CheckAggregateExceptions(aggregate, implemented, refusalsByCode, rules, ruleExceptionClasses, markedTypesByClass, findings);
+            CheckAggregateEvents(aggregate, implemented, domainEvents, domainEventClasses, markedTypesByClass, findings);
+            CheckAggregatePolicies(aggregate, root, implemented, rules, markedTypesByClass, findings);
         }
     }
 
@@ -540,56 +643,129 @@ internal sealed class UnrecordedCode
         return roots;
     }
 
-    /// <summary>Every top-level type the Domain code implements in the Exceptions, Events or Policies folder of one aggregate.</summary>
+    /// <summary>Every top-level type the Domain code implements in the Exceptions, Events or Policies folder of each aggregate, collected in one pass over the trees: a file belongs to the aggregate whose root folder is an ancestor of its path, and the folder below that root is its kind.</summary>
     /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
     /// <param name="trees">The parsed backend trees.</param>
-    /// <param name="root">The aggregate root whose folder bounds the types.</param>
-    /// <returns>Each implemented type with its folder kind, name, file and line, in file order.</returns>
-    private static List<FolderTypeFact> ImplementedTypes(ProjectModel model, IReadOnlyList<ReviewSources.ReviewSource> trees, ParityRootFact root)
+    /// <param name="roots">The aggregate root each aggregate record carries in code, by aggregate identifier.</param>
+    /// <returns>Each implemented type with its folder kind, name, file and line, by aggregate identifier, in file order.</returns>
+    private static Dictionary<string, List<FolderTypeFact>> ImplementedTypesByAggregate(ProjectModel model, IReadOnlyList<ReviewSources.ReviewSource> trees, Dictionary<string, ParityRootFact> roots)
     {
+        var implemented = new Dictionary<string, List<FolderTypeFact>>(StringComparer.Ordinal);
+
+        if (roots.Count == 0)
+        {
+            return implemented;
+        }
+
+        var byFolder = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+        foreach (var (id, root) in roots)
+        {
+            var folder = NormalizeFolder(root.Folder);
+
+            if (!byFolder.TryGetValue(folder, out var ids))
+            {
+                ids = [];
+                byFolder[folder] = ids;
+            }
+
+            ids.Add(id);
+        }
+
         var config = model.Config;
-        var implemented = new List<FolderTypeFact>();
 
         foreach (var source in trees)
         {
-            if (SourceRoots.LayerOf(config, source.File) != "Domain"
-                || !SourceRoots.IsUnder(root.Folder, source.File))
-            {
-                continue;
-            }
+            var segments = source.File.Replace('\\', '/').Split('/');
+            List<(string Id, string Kind)>? matches = null;
+            var prefix = string.Empty;
 
-            var relative = PathText.Relative(root.Folder, source.File).Split('/');
-            var kind = relative.Length > 1 ? relative[0] : string.Empty;
-
-            if (kind is not ("Exceptions" or "Events" or "Policies"))
+            for (var depth = 1; depth < segments.Length - 1; depth++)
             {
-                continue;
-            }
+                prefix = depth == 1 ? segments[0] : prefix + "/" + segments[depth - 1];
 
-            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
-            {
-                if (declared.Parent is TypeDeclarationSyntax
-                    || GeneratedCode.HasGeneratedCodeAttribute(declared)
-                    || GeneratedCode.IsMigration(declared))
+                if (!byFolder.TryGetValue(prefix, out var ids))
                 {
                     continue;
                 }
 
-                var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
-                implemented.Add(new FolderTypeFact(kind, declared.Identifier.ValueText, source.File, line));
+                var kind = segments[depth];
+
+                if (kind is not ("Exceptions" or "Events" or "Policies"))
+                {
+                    continue;
+                }
+
+                matches ??= [];
+
+                foreach (var id in ids)
+                {
+                    matches.Add((id, kind));
+                }
+            }
+
+            if (matches is null || SourceRoots.LayerOf(config, source.File) != "Domain")
+            {
+                continue;
+            }
+
+            var types = TypeFactsOf(source);
+
+            foreach (var (id, kind) in matches)
+            {
+                if (!implemented.TryGetValue(id, out var facts))
+                {
+                    facts = [];
+                    implemented[id] = facts;
+                }
+
+                foreach (var (name, line) in types)
+                {
+                    facts.Add(new FolderTypeFact(kind, name, source.File, line));
+                }
             }
         }
 
         return implemented;
     }
 
+    /// <summary>The folder path in the slash form the file segments take, with no trailing slash.</summary>
+    /// <param name="folder">The root folder as the element file states it.</param>
+    /// <returns>The normalized folder path.</returns>
+    private static string NormalizeFolder(string folder) => folder.Replace('\\', '/').TrimEnd('/');
+
+    /// <summary>Every top-level type one file declares, skipping nested, generated and migration declarations.</summary>
+    /// <param name="source">The file with its parsed tree.</param>
+    /// <returns>Each declared type name with its 1-based line, in document order.</returns>
+    private static List<(string Name, int Line)> TypeFactsOf(ReviewSources.ReviewSource source)
+    {
+        var types = new List<(string Name, int Line)>();
+
+        foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declared.Parent is TypeDeclarationSyntax
+                || GeneratedCode.HasGeneratedCodeAttribute(declared)
+                || GeneratedCode.IsMigration(declared))
+            {
+                continue;
+            }
+
+            var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
+            types.Add((declared.Identifier.ValueText, line));
+        }
+
+        return types;
+    }
+
     /// <summary>Reports each declared refusal of one aggregate with no DomainException type and each hand-written DomainException type no declared rule names.</summary>
-    /// <param name="model">The loaded project model that holds every rule record, refusal set and marked element.</param>
     /// <param name="aggregate">The aggregate record under test.</param>
     /// <param name="implemented">The types the Domain code implements under the aggregate root.</param>
-    /// <param name="byClass">The marked elements by class name.</param>
+    /// <param name="refusalsByCode">The first declared refusal entry of each code.</param>
+    /// <param name="rules">Every non-derived rule record, in identifier order.</param>
+    /// <param name="ruleExceptionClasses">The class name of every rule exception element.</param>
+    /// <param name="markedTypesByClass">The record types each class marks, by class name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckAggregateExceptions(ProjectModel model, Record aggregate, List<FolderTypeFact> implemented, Dictionary<string, List<MarkedElement>> byClass, List<Finding> findings)
+    private static void CheckAggregateExceptions(Record aggregate, List<FolderTypeFact> implemented, Dictionary<string, RefusalEntry> refusalsByCode, List<Record> rules, HashSet<string> ruleExceptionClasses, Dictionary<string, HashSet<string>> markedTypesByClass, List<Finding> findings)
     {
         var types = implemented
             .Where(type => type.Kind == "Exceptions" && type.Name.EndsWith("DomainException", StringComparison.Ordinal))
@@ -602,25 +778,16 @@ internal sealed class UnrecordedCode
         }
 
         var module = ModuleKebabOf(aggregate);
-        var refusals = new Dictionary<string, RefusalEntry>(StringComparer.Ordinal);
-
-        foreach (var entry in model.RefusalSets)
-        {
-            refusals.TryAdd(entry.Code, entry);
-        }
-
         var declared = new List<(Record Rule, string Code, string Expected)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var rule in model.RecordsOfType(RecordTypes.Rule)
-            .Where(record => !record.Derived)
-            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        foreach (var rule in rules)
         {
             var code = RefusalCode.Of(rule);
 
             if (code is null
                 || !seen.Add(code)
-                || !refusals.TryGetValue(code, out var entry)
+                || !refusalsByCode.TryGetValue(code, out var entry)
                 || entry.Aggregate is not { Length: > 0 } entryAggregate
                 || !ModuleMatches(entry.Module, module)
                 || !string.Equals(Naming.Plural(Naming.Kebab(aggName)), Naming.Kebab(entryAggregate), StringComparison.Ordinal))
@@ -639,9 +806,7 @@ internal sealed class UnrecordedCode
 
         foreach (var item in declared)
         {
-            if (names.Contains(item.Expected)
-                || model.Code.Elements.Any(element => element.Kind == CodeKind.RuleException
-                    && string.Equals(element.Class, item.Expected, StringComparison.Ordinal)))
+            if (names.Contains(item.Expected) || ruleExceptionClasses.Contains(item.Expected))
             {
                 continue;
             }
@@ -654,7 +819,7 @@ internal sealed class UnrecordedCode
 
         foreach (var type in types)
         {
-            if (!expectedNames.Contains(type.Name) && !MarksRecord(model, byClass, type.Name, RecordTypes.Rule))
+            if (!expectedNames.Contains(type.Name) && !MarksRecord(markedTypesByClass, type.Name, RecordTypes.Rule))
             {
                 findings.Add(new Finding(
                     "domain-exception-drift",
@@ -665,12 +830,13 @@ internal sealed class UnrecordedCode
     }
 
     /// <summary>Reports each declared domain event of one aggregate with no DomainEvent type and each hand-written DomainEvent type no declared domain event names.</summary>
-    /// <param name="model">The loaded project model that holds every domain-event record and marked element.</param>
     /// <param name="aggregate">The aggregate record under test.</param>
     /// <param name="implemented">The types the Domain code implements under the aggregate root.</param>
-    /// <param name="byClass">The marked elements by class name.</param>
+    /// <param name="domainEvents">Every non-derived domain event record, in identifier order.</param>
+    /// <param name="domainEventClasses">The class name of every domain event element.</param>
+    /// <param name="markedTypesByClass">The record types each class marks, by class name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckAggregateEvents(ProjectModel model, Record aggregate, List<FolderTypeFact> implemented, Dictionary<string, List<MarkedElement>> byClass, List<Finding> findings)
+    private static void CheckAggregateEvents(Record aggregate, List<FolderTypeFact> implemented, List<Record> domainEvents, HashSet<string> domainEventClasses, Dictionary<string, HashSet<string>> markedTypesByClass, List<Finding> findings)
     {
         var types = implemented
             .Where(type => type.Kind == "Events" && type.Name.EndsWith("DomainEvent", StringComparison.Ordinal))
@@ -685,9 +851,7 @@ internal sealed class UnrecordedCode
         var module = ModuleKebabOf(aggregate);
         var declared = new List<(Record DomainEvent, string Expected)>();
 
-        foreach (var domainEvent in model.RecordsOfType(RecordTypes.DomainEvent)
-            .Where(record => !record.Derived)
-            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        foreach (var domainEvent in domainEvents)
         {
             if (!Identifiers.TrySplit(domainEvent.Id, out _, out var home, out var name)
                 || home is not { Length: > 0 }
@@ -706,9 +870,7 @@ internal sealed class UnrecordedCode
 
         foreach (var item in declared)
         {
-            if (names.Contains(item.Expected)
-                || model.Code.Elements.Any(element => element.Kind == CodeKind.DomainEvent
-                    && string.Equals(element.Class, item.Expected, StringComparison.Ordinal)))
+            if (names.Contains(item.Expected) || domainEventClasses.Contains(item.Expected))
             {
                 continue;
             }
@@ -721,7 +883,7 @@ internal sealed class UnrecordedCode
 
         foreach (var type in types)
         {
-            if (!expectedNames.Contains(type.Name) && !MarksRecord(model, byClass, type.Name, RecordTypes.DomainEvent))
+            if (!expectedNames.Contains(type.Name) && !MarksRecord(markedTypesByClass, type.Name, RecordTypes.DomainEvent))
             {
                 findings.Add(new Finding(
                     "domain-event-drift",
@@ -732,13 +894,13 @@ internal sealed class UnrecordedCode
     }
 
     /// <summary>Reports each declared rule of one aggregate with no Policy type and each hand-written Policy type no declared rule names.</summary>
-    /// <param name="model">The loaded project model that holds every rule record and marked element.</param>
     /// <param name="aggregate">The aggregate record under test.</param>
     /// <param name="root">The aggregate root whose name its policies carry.</param>
     /// <param name="implemented">The types the Domain code implements under the aggregate root.</param>
-    /// <param name="byClass">The marked elements by class name.</param>
+    /// <param name="rules">Every non-derived rule record, in identifier order.</param>
+    /// <param name="markedTypesByClass">The record types each class marks, by class name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckAggregatePolicies(ProjectModel model, Record aggregate, ParityRootFact root, List<FolderTypeFact> implemented, Dictionary<string, List<MarkedElement>> byClass, List<Finding> findings)
+    private static void CheckAggregatePolicies(Record aggregate, ParityRootFact root, List<FolderTypeFact> implemented, List<Record> rules, Dictionary<string, HashSet<string>> markedTypesByClass, List<Finding> findings)
     {
         var types = implemented
             .Where(type => type.Kind == "Policies" && type.Name.EndsWith("Policy", StringComparison.Ordinal))
@@ -753,9 +915,7 @@ internal sealed class UnrecordedCode
         var module = ModuleKebabOf(aggregate);
         var declared = new List<(Record Rule, string Expected)>();
 
-        foreach (var rule in model.RecordsOfType(RecordTypes.Rule)
-            .Where(record => !record.Derived)
-            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        foreach (var rule in rules)
         {
             if (!Identifiers.TrySplit(rule.Id, out _, out var home, out var name)
                 || home is not { Length: > 0 }
@@ -779,7 +939,7 @@ internal sealed class UnrecordedCode
         {
             foreach (var item in declared)
             {
-                if (names.Contains(item.Expected) || MarksRecord(model, byClass, item.Expected, RecordTypes.Rule))
+                if (names.Contains(item.Expected) || MarksRecord(markedTypesByClass, item.Expected, RecordTypes.Rule))
                 {
                     continue;
                 }
@@ -793,7 +953,7 @@ internal sealed class UnrecordedCode
 
         foreach (var type in types)
         {
-            if (!expectedNames.Contains(type.Name) && !MarksRecord(model, byClass, type.Name, RecordTypes.Rule))
+            if (!expectedNames.Contains(type.Name) && !MarksRecord(markedTypesByClass, type.Name, RecordTypes.Rule))
             {
                 findings.Add(new Finding(
                     "domain-policy-drift",
@@ -804,33 +964,12 @@ internal sealed class UnrecordedCode
     }
 
     /// <summary>Whether any element of the class marks a written record of the type, so the type stands for a declared record under another name.</summary>
-    /// <param name="model">The loaded project model that resolves the marked record.</param>
-    /// <param name="byClass">The marked elements by class name.</param>
+    /// <param name="markedTypesByClass">The record types each class marks, by class name.</param>
     /// <param name="className">The type name under test.</param>
     /// <param name="type">The record type the mark must name.</param>
     /// <returns>True when an element of the class marks a written record of the type.</returns>
-    private static bool MarksRecord(ProjectModel model, Dictionary<string, List<MarkedElement>> byClass, string className, string type)
-    {
-        if (!byClass.TryGetValue(className, out var elements))
-        {
-            return false;
-        }
-
-        foreach (var element in elements)
-        {
-            foreach (var mark in element.Marks)
-            {
-                if (mark.Verb != MarkVerb.Follows
-                    && model.ById.TryGetValue(mark.RecordId, out var record)
-                    && record.Type == type)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
+    private static bool MarksRecord(Dictionary<string, HashSet<string>> markedTypesByClass, string className, string type) =>
+        markedTypesByClass.TryGetValue(className, out var types) && types.Contains(type);
 
     /// <summary>The kebab-case module of an aggregate record: its declared module, else the module folder its file sits in.</summary>
     /// <param name="aggregate">The aggregate record whose module is wanted.</param>
@@ -901,7 +1040,7 @@ internal sealed class UnrecordedCode
                 continue;
             }
 
-            var tree = SyntaxTreeCache.GetOrParse(model, file);
+            var tree = model.SourceTrees.TryGetValue(file, out var held) ? held : SyntaxTreeCache.GetOrParse(model, file);
 
             if (tree is null)
             {
@@ -916,7 +1055,7 @@ internal sealed class UnrecordedCode
                 continue;
             }
 
-            if (ReviewSources.HasAutoGeneratedMarker(tree.GetText().ToString()))
+            if (HasAutoGeneratedMarker(tree))
             {
                 continue;
             }
@@ -932,6 +1071,39 @@ internal sealed class UnrecordedCode
                 $"C# file '{relative}' declares no type; delete the empty file or restore its type declaration.",
                 file, 1, null));
         }
+    }
+
+    /// <summary>Whether an auto-generated marker sits on one of the first two lines of a parsed tree, reading only those two lines.</summary>
+    /// <param name="tree">The parsed tree.</param>
+    /// <returns>True when one of the first two lines carries the marker.</returns>
+    private static bool HasAutoGeneratedMarker(SyntaxTree tree)
+    {
+        var text = tree.GetText();
+        var start = 0;
+
+        for (var line = 0; line < 2; line++)
+        {
+            var end = start;
+
+            while (end < text.Length && text[end] != '\n')
+            {
+                end++;
+            }
+
+            if (text.GetSubText(new TextSpan(start, end - start)).ToString().Contains("<auto-generated", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (end >= text.Length)
+            {
+                return false;
+            }
+
+            start = end + 1;
+        }
+
+        return false;
     }
 
     /// <summary>Whether the compilation unit contains preprocessor-disabled text (such as a file wrapped in <c>#if DEBUG</c>).</summary>

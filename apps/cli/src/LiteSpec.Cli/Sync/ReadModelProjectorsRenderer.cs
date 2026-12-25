@@ -2119,7 +2119,31 @@ static class ReadModelProjectorsRenderer
     /// <returns>The first matching namespace in ordinal order, or null when none exists.</returns>
     private static string? FindDeclarationInPrefix(ProjectModel model, string typeName, string prefix, bool exact = false)
     {
+        var candidates = SyncPlan.Memoize(
+            "read-model-projectors-namespace-candidates\0" + typeName,
+            () => NamespacesDeclaringInTrees(model, typeName));
         var matches = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var ns in candidates)
+        {
+            if (exact
+                ? string.Equals(ns, prefix, StringComparison.Ordinal)
+                : string.Equals(ns, prefix, StringComparison.Ordinal) || ns.StartsWith(prefix + ".", StringComparison.Ordinal))
+            {
+                matches.Add(ns);
+            }
+        }
+
+        return matches.Count > 0 ? matches.Min : null;
+    }
+
+    /// <summary>The namespaces the source trees declaring one type name stand in, read from each tree's first namespace line, computed once per type name per build pass instead of once per lookup.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="typeName">The simple type name to look for.</param>
+    /// <returns>The declaring namespaces.</returns>
+    private static HashSet<string> NamespacesDeclaringInTrees(ProjectModel model, string typeName)
+    {
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var tree in model.SourceTrees.Values)
         {
@@ -2139,20 +2163,12 @@ static class ReadModelProjectorsRenderer
                     continue;
                 }
 
-                var ns = trimmed["namespace ".Length..].TrimEnd(';', ' ', '\r', '{');
-
-                if (exact
-                    ? string.Equals(ns, prefix, StringComparison.Ordinal)
-                    : string.Equals(ns, prefix, StringComparison.Ordinal) || ns.StartsWith(prefix + ".", StringComparison.Ordinal))
-                {
-                    matches.Add(ns);
-                }
-
+                namespaces.Add(trimmed["namespace ".Length..].TrimEnd(';', ' ', '\r', '{'));
                 break;
             }
         }
 
-        return matches.Count > 0 ? matches.Min : null;
+        return namespaces;
     }
 
     /// <summary>Returns true when a resolved namespace belongs to the same module, Platform, Kernel, or a Contracts assembly.</summary>

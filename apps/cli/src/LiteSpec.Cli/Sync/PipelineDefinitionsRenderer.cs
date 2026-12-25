@@ -1422,6 +1422,14 @@ static class PipelineDefinitionsRenderer
         _ => ("", new List<string>()),
     };
 
+    /// <summary>Whether <c>AccessPolicies.InTenant</c> is an invocable method, memoized for the build pass so each target render does not rescan every source tree.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>True when the method form should be emitted; otherwise false.</returns>
+    private static bool InTenantIsMethodOf(ProjectModel model) =>
+        SyncPlan.Memoize(
+            "pipeline-definitions-in-tenant-is-method",
+            () => InTenantIsMethodCore(model));
+
     /// <summary>
     ///     Whether <c>AccessPolicies.InTenant</c> is an invocable method in the consumer's Platform
     ///     code, read from <see cref="ProjectModel.SourceTrees" /> and from Platform source files on
@@ -1431,7 +1439,7 @@ static class PipelineDefinitionsRenderer
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <returns>True when the method form should be emitted; otherwise false.</returns>
-    private static bool InTenantIsMethodOf(ProjectModel model)
+    private static bool InTenantIsMethodCore(ProjectModel model)
     {
         var hasMethod = false;
         var hasConstantForm = false;

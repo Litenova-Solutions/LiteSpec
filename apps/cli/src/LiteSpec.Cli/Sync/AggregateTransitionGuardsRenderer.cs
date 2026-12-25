@@ -1308,18 +1308,12 @@ static partial class SyncPlan
                     continue;
                 }
 
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                if (SyncPlan.CachedCSharpRootOf(file) is not { } root)
                 {
                     continue;
                 }
 
-                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (declaration.Parent is TypeDeclarationSyntax
                         || declaration.Identifier.ValueText != pascal
@@ -1373,18 +1367,12 @@ static partial class SyncPlan
                     continue;
                 }
 
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                if (SyncPlan.CachedCSharpRootOf(file) is not { } root)
                 {
                     continue;
                 }
 
-                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (declaration.Parent is TypeDeclarationSyntax
                         || declaration.Identifier.ValueText != pascal)
@@ -1453,18 +1441,12 @@ static partial class SyncPlan
                     continue;
                 }
 
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                if (SyncPlan.CachedCSharpRootOf(file) is not { } root)
                 {
                     continue;
                 }
 
-                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (declaration.Parent is TypeDeclarationSyntax
                         || declaration.Identifier.ValueText != pascal)
