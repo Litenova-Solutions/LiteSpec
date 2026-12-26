@@ -4,13 +4,22 @@
     <Project Path="apps/analyzers/src/LiteSpec.Analyzers.CodeFixes/LiteSpec.Analyzers.CodeFixes.csproj" />
     <Project Path="apps/analyzers/tests/LiteSpec.Analyzers.Tests/LiteSpec.Analyzers.Tests.csproj" />
   </Folder>
+  <Folder Name="/apps/checks/">
+    <Project Path="apps/checks/src/LiteSpec.Checks/LiteSpec.Checks.csproj" />
+  </Folder>
   <Folder Name="/apps/cli/">
     <Project Path="apps/cli/src/LiteSpec.Cli/LiteSpec.Cli.csproj" />
     <Project Path="apps/cli/tests/LiteSpec.Cli.Tests/LiteSpec.Cli.Tests.csproj" />
   </Folder>
+  <Folder Name="/apps/codegen/">
+    <Project Path="apps/codegen/src/LiteSpec.CodeGen/LiteSpec.CodeGen.csproj" />
+  </Folder>
   <Folder Name="/apps/maintain/">
     <Project Path="apps/maintain/src/LiteSpec.Maintain/LiteSpec.Maintain.csproj" />
     <Project Path="apps/maintain/tests/LiteSpec.Maintain.Tests/LiteSpec.Maintain.Tests.csproj" />
+  </Folder>
+  <Folder Name="/apps/mcp/">
+    <Project Path="apps/mcp/src/LiteSpec.Mcp/LiteSpec.Mcp.csproj" />
   </Folder>
   <Folder Name="/apps/model/">
     <Project Path="apps/model/src/LiteSpec.Model/LiteSpec.Model.csproj" />
@@ -18,5 +27,8 @@
     <Project Path="apps/model/src/LiteSpec.CommandLine/LiteSpec.CommandLine.csproj" />
     <Project Path="apps/model/src/LiteSpec.Standards/LiteSpec.Standards.csproj" />
     <Project Path="apps/model/tests/LiteSpec.Model.Tests/LiteSpec.Model.Tests.csproj" />
+  </Folder>
+  <Folder Name="/apps/workspace/">
+    <Project Path="apps/workspace/src/LiteSpec.Workspace/LiteSpec.Workspace.csproj" />
   </Folder>
 </Solution>

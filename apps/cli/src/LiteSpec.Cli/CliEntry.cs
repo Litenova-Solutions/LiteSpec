@@ -16,6 +16,9 @@ namespace LiteSpec.Cli;
 /// <follows>litespec/core/release#report-verification-exactly</follows>
 static partial class CliEntry
 {
+    /// <summary>Initializes static members of the <see cref="CliEntry"/> class.</summary>
+    static CliEntry() => CliHost.EntryRunner = Run;
+
     /// <summary>The usage text the CLI prints for help and for a missing command.</summary>
     const string Usage = """
         Usage: litespec <command> [options]

@@ -98,19 +98,15 @@
     </Target>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-        <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <ProjectReference Include="../../../model/src/LiteSpec.Model/LiteSpec.Model.csproj" />
-        <ProjectReference Include="../../../model/src/LiteSpec.Model.Roslyn/LiteSpec.Model.Roslyn.csproj" />
-        <ProjectReference Include="../../../model/src/LiteSpec.CommandLine/LiteSpec.CommandLine.csproj" />
-        <ProjectReference Include="../../../model/src/LiteSpec.Standards/LiteSpec.Standards.csproj" />
+        <ProjectReference Include="../../../workspace/src/LiteSpec.Workspace/LiteSpec.Workspace.csproj" />
+        <ProjectReference Include="../../../codegen/src/LiteSpec.CodeGen/LiteSpec.CodeGen.csproj" />
+        <ProjectReference Include="../../../checks/src/LiteSpec.Checks/LiteSpec.Checks.csproj" />
+        <ProjectReference Include="../../../mcp/src/LiteSpec.Mcp/LiteSpec.Mcp.csproj" />
     </ItemGroup>
 
     <ItemGroup>
         <InternalsVisibleTo Include="LiteSpec.Cli.Tests" />
+        <InternalsVisibleTo Include="LiteSpec.Cli.Verification" />
     </ItemGroup>
 
     <!--

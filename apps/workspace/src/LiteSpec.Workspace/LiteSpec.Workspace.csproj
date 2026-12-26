@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <RootNamespace>LiteSpec.Workspace</RootNamespace>
+        <EnableAotAnalyzer>true</EnableAotAnalyzer>
+        <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+        <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+        <InvariantGlobalization>true</InvariantGlobalization>
+        <NoWarn>$(NoWarn);IL3000;IL2091</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+        <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../../model/src/LiteSpec.Model/LiteSpec.Model.csproj" />
+        <ProjectReference Include="../../../model/src/LiteSpec.Model.Roslyn/LiteSpec.Model.Roslyn.csproj" />
+        <ProjectReference Include="../../../model/src/LiteSpec.CommandLine/LiteSpec.CommandLine.csproj" />
+        <ProjectReference Include="../../../model/src/LiteSpec.Standards/LiteSpec.Standards.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="LiteSpec.CodeGen" />
+        <InternalsVisibleTo Include="LiteSpec.Checks" />
+        <InternalsVisibleTo Include="LiteSpec.Mcp" />
+        <InternalsVisibleTo Include="litespec" />
+        <InternalsVisibleTo Include="LiteSpec.Cli.Tests" />
+        <InternalsVisibleTo Include="LiteSpec.Workspace.Verification" />
+        <InternalsVisibleTo Include="LiteSpec.CodeGen.Verification" />
+        <InternalsVisibleTo Include="LiteSpec.Checks.Verification" />
+        <InternalsVisibleTo Include="LiteSpec.Cli.Verification" />
+    </ItemGroup>
+
+</Project>
