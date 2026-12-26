@@ -1,18 +1,12 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using LiteSpec.Cli.Audit;
-using LiteSpec.Cli.Explore;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks.Implementation;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Consumer;
 using LiteSpec.Cli.Model.Diff;
 using LiteSpec.Cli.Sync;
-using LiteSpec.Cli.Verify.Adversarial;
 using LiteSpec.Cli.Verify.Persistence;
-using LiteSpec.Cli.Verify.Probes;
 using LiteSpec.Cli.Verify.Production;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
@@ -21,17 +15,10 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Verify.Full
 {
     /// <summary>
-    ///     The <c>litespec verify --full</c> command: runs the configured backend tests, the model
-    ///     check, the sync check, the persistence compatibility check, the withheld proofs, the
-    ///     scenario probes, the adversarial probes, the UI audit and the filmstrip command in
-    ///     order, continuing through every stage, and writes one summary report. Full verification
-    ///     is factory verification by default, with or without <c>--factory</c>: no flag skips a
-    ///     stage, verify.tests, verify.persistence and verify.uiBaseUrl must be configured, a
-    ///     verify.withheld command must be configured when money-risk rules exist, and scenario
-    ///     probes must exist when HTTP endpoints exist. The model check also runs the proof drift
-    ///     findings against the merge base automatically. With --release, the command is the
-    ///     release sign-off: the full factory run, then the persistence compatibility check, the
-    ///     production smoke, and the API explore walk.
+    ///     The <c>litespec verify --full</c> command: runs the configured verification tests, the
+    ///     model check, the sync check, and the persistence compatibility check in order,
+    ///     continuing through every stage, and writes one summary report. With <c>--release</c>,
+    ///     the command also runs the production smoke check.
     /// </summary>
     /// <follows>litespec/core/release#report-verification-exactly</follows>
     /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
@@ -39,44 +26,31 @@ namespace LiteSpec.Cli.Verify.Full
     {
         /// <summary>The usage text for the full verification command, printed on help and on usage errors.</summary>
         public const string Usage = """
-            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--format json] [--help]
-                   litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--format json] [--help]
-                   litespec verify --release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json] [--help]
-                   litespec verify release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json] [--help]
+            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--allow-empty] [--format json] [--help]
+                   litespec verify full [--root <consumer>] [--base-url <url>] [--allow-empty] [--format json] [--help]
+                   litespec verify --release [--root <consumer>] [--base-url <url>] [--format json] [--help]
+                   litespec verify release [--root <consumer>] [--base-url <url>] [--format json] [--help]
 
-            Runs every verification stage in order and writes one report: the backend tests
-            when verify.tests names them, the model check, the sync check, the persistence
-            compatibility check when verify.persistence names a harness, the withheld proofs
-            when verify.withheld names them, the scenario probes, the adversarial probes, the
-            UI audit and the filmstrip command. Full verification is factory verification by
-            default: verify.tests must be configured, verify.persistence must be configured,
-            and verify.uiBaseUrl must be configured. A verify.withheld command must be
-            configured when money-risk rules exist, and scenario probes must exist when HTTP
-            endpoints exist. No flag skips a stage: every skip flag is refused as an unknown
-            option. A stage that fails does not stop the later stages.
+            Runs the verification stages in order and writes one report: the verification tests
+            when verify.tests names them, the model check, the sync check, and the persistence
+            compatibility check when verify.persistence names a harness. With --release, also
+            runs the production smoke check. A stage that fails does not stop the later stages.
 
               --root            The consumer repository to read. Defaults to the working directory.
-              --base-url        The API host address. Overrides verify.baseUrl of the project file.
-              --ui-url          The web UI host address. Overrides verify.uiBaseUrl of the project file.
-              --concurrency     Concurrent browser targets for the UI audit. Defaults to half the processor count, between four and sixteen.
-              --adversarial     Accepted beside --full. The full run already runs the adversarial stage, so this records that stage explicitly.
-              --allow-empty     Accepted beside --full. It never waives a required stage: verify.tests, verify.persistence and verify.uiBaseUrl must still be configured.
-              --factory         Accepted beside --full. Full verification is factory verification by default, so this flag changes nothing: verify.tests must be configured, verify.persistence must be configured, verify.uiBaseUrl must be configured, verify.withheld must be configured when money-risk rules exist, and scenario probes must exist when HTTP endpoints exist.
-              --release         Release sign-off. Runs the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk in order. No flag skips a stage, --allow-empty is refused when a prior release tag exists, and an unconfigured persistence harness, production block, or base address fails its stage.
+              --base-url        The API host address forwarded to production smoke. Overrides verify.baseUrl.
+              --allow-empty     Accepted beside --full; refused under --release when a prior release tag exists.
+              --release         Release sign-off. Runs full verification plus persistence compatibility and production smoke.
               --format          json prints the report as JSON; text is the default.
               --help            Print this text and exit.
 
             Exit codes: 0 every stage that ran passed, 1 a stage failed, 2 the options are invalid or the project file is missing.
             """;
 
-        /// <summary>The stage name of the backend tests.</summary>
+        /// <summary>The stage name of the backend verification tests.</summary>
         private const string BackendTestsStage = "backend-tests";
 
         /// <summary>The stage name of the persistence compatibility check.</summary>
         private const string PersistenceCompatStage = "persistence-compat";
-
-        /// <summary>The stage name of the withheld proofs.</summary>
-        private const string WithheldProofsStage = "withheld-proofs";
 
         /// <summary>The stage name of the model check.</summary>
         private const string ModelCheckStage = "model-check";
@@ -84,32 +58,11 @@ namespace LiteSpec.Cli.Verify.Full
         /// <summary>The stage name of the sync check.</summary>
         private const string SyncCheckStage = "sync-check";
 
-        /// <summary>The stage name of the scenario probes.</summary>
-        private const string ScenarioProbesStage = "scenario-probes";
-
-        /// <summary>The stage name of the adversarial probes.</summary>
-        private const string AdversarialProbesStage = "adversarial-probes";
-
-        /// <summary>The stage name of the UI audit.</summary>
-        private const string UiAuditStage = "ui-audit";
-
-        /// <summary>The stage name of the filmstrip command.</summary>
-        private const string FilmstripStage = "filmstrip";
-
         /// <summary>The stage name of the production smoke.</summary>
         private const string ProductionSmokeStage = "production-smoke";
 
-        /// <summary>The stage name of the API explore walk.</summary>
-        private const string ApiExploreStage = "api-explore";
-
-        /// <summary>The longest time the filmstrip command may run.</summary>
-        private static readonly TimeSpan FilmstripTimeout = TimeSpan.FromMinutes(10);
-
         /// <summary>The longest time the backend-tests command may run.</summary>
         private static readonly TimeSpan BackendTestsTimeout = TimeSpan.FromMinutes(10);
-
-        /// <summary>The longest time the withheld-proofs command may run.</summary>
-        private static readonly TimeSpan WithheldProofsTimeout = TimeSpan.FromMinutes(5);
 
         /// <summary>Runs the full verification command.</summary>
         /// <param name="args">The command arguments.</param>
@@ -124,13 +77,11 @@ namespace LiteSpec.Cli.Verify.Full
 
             var parsed = CliArgs.Parse(
                 args,
-                ["--full", "--release", "--adversarial", "--allow-empty", "--factory"],
-                ["--root", "--base-url", "--ui-url", "--concurrency", "--format"],
+                ["--full", "--release", "--allow-empty", "--factory"],
+                ["--root", "--base-url", "--format"],
                 maxPositionals: 1);
             var json = parsed.Json;
 
-            // A usage error exits 2 even when --help is also passed, so every usage
-            // check runs before the help text is honoured.
             if (parsed.Error is { } error)
             {
                 return CommandFailure.UsageError(error, Usage, json);
@@ -146,37 +97,19 @@ namespace LiteSpec.Cli.Verify.Full
                 return CommandFailure.UsageError(formatError, Usage, json);
             }
 
-            foreach (var option in new[] { "--base-url", "--ui-url", "--concurrency" })
+            if (parsed.Value("--base-url") is { Length: 0 })
             {
-                if (parsed.Value(option) is { Length: 0 })
-                {
-                    return CommandFailure.UsageError($"Option {option} needs a value.", Usage, json);
-                }
-            }
-
-            var (requestedConcurrency, concurrencyError) = AuditOptions.ParseConcurrency(parsed.Value("--concurrency"));
-
-            if (concurrencyError is not null)
-            {
-                return CommandFailure.UsageError(concurrencyError, Usage, json);
+                return CommandFailure.UsageError("Option --base-url needs a value.", Usage, json);
             }
 
             var release = parsed.Has("--release")
                 || (parsed.Positionals.Count > 0 && parsed.Positionals[0] == "release");
-
-            // Full verification is factory verification by default, with or without --factory.
-            // No skip flag is in the accepted list above, so the parser refuses every skip flag
-            // as an unknown option before any stage runs.
 
             if (parsed.Help)
             {
                 CliHost.Out.WriteLine(Usage);
                 return 0;
             }
-
-            var concurrency = requestedConcurrency > 0
-                ? requestedConcurrency
-                : AuditOptions.DefaultConcurrency();
 
             var config = ConsumerRoot.Open(parsed.Value("--root"), json, out var openExit);
 
@@ -200,17 +133,8 @@ namespace LiteSpec.Cli.Verify.Full
                 return CommandFailure.UsageError($"Base address '{baseUrl}' is no absolute HTTP address.", Usage, json);
             }
 
-            var uiUrl = parsed.Value("--ui-url") ?? config.Verify.UiBaseUrl;
-
-            if (!string.IsNullOrWhiteSpace(uiUrl) && !IsHttpAddress(uiUrl))
-            {
-                return CommandFailure.UsageError($"UI address '{uiUrl}' is no absolute HTTP address.", Usage, json);
-            }
-
             var stages = new List<FullVerifyReport.StageResult>();
 
-            // The backend tests run before the model builds, so the test outcomes the build
-            // reads for the model check are this run's, not an earlier run's.
             if (!string.IsNullOrWhiteSpace(config.Verify.Tests))
             {
                 stages.Add(RunStage(BackendTestsStage, () => BackendTests(config)));
@@ -219,56 +143,20 @@ namespace LiteSpec.Cli.Verify.Full
             {
                 stages.Add(new FullVerifyReport.StageResult(
                     BackendTestsStage,
-                    FullVerifyReport.Failed,
+                    FullVerifyReport.Skipped,
                     0,
-                    1,
-                    "Factory mode requires a verify.tests command in .litespec/project.yaml; none is configured."));
+                    0,
+                    "No verify.tests command is configured in .litespec/project.yaml."));
             }
 
             var model = ModelBuilder.Build(config);
-            var probes = ProbeCollector.Collect(model, null, out _);
 
-            // Start the independent offline stages while the in-process model and sync
-            // checks and the network probes run, then record their results in their exact
-            // report slots. The persistence-compat lines are captured on its own task and
-            // replayed as one block, so no stage output interleaves with another.
             var persistenceTask = config.Verify.Persistence is not null && !release
                 ? Task.Run(() => PersistenceCompatStageResult(config))
-                : null;
-            var withheldTask = !string.IsNullOrWhiteSpace(config.Verify.Withheld)
-                ? Task.Run(() => RunStage(WithheldProofsStage, () => WithheldProofs(config)))
                 : null;
 
             stages.Add(RunStage(ModelCheckStage, () => ModelCheck(model, config)));
             stages.Add(RunStage(SyncCheckStage, () => SyncCheck(model)));
-
-            // Resolve the verify values once and share them with the scenario probes and
-            // the UI audit, so verify.valuesFrom does not run again for either stage. A
-            // failed resolution stays unresolved here: the scenario probes still report
-            // it as before, and the UI audit falls back to verify.values as before.
-            IReadOnlyDictionary<string, string>? sharedValues = null;
-            string? sharedValuesBaseUrl = null;
-
-            if (!string.IsNullOrWhiteSpace(baseUrl)
-                && (config.Verify.Values.Count > 0 || !string.IsNullOrWhiteSpace(config.Verify.ValuesFrom))
-                && (probes.Count > 0 || !string.IsNullOrWhiteSpace(uiUrl)))
-            {
-                try
-                {
-                    sharedValues = VerifyValues.Of(config, baseUrl);
-                    sharedValuesBaseUrl = baseUrl;
-                }
-                catch (ProbeUnreachableException)
-                {
-                    sharedValues = null;
-                    sharedValuesBaseUrl = null;
-                }
-            }
-
-            var scenarioProbesResult = RunStage(
-                ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json, sharedValues, HasHttpEndpoints(model)));
-            var adversarialProbesResult = RunStage(
-                AdversarialProbesStage, () => AdversarialProbes(config, probes, baseUrl, json));
 
             if (persistenceTask is not null)
             {
@@ -293,38 +181,11 @@ namespace LiteSpec.Cli.Verify.Full
             {
                 stages.Add(new FullVerifyReport.StageResult(
                     PersistenceCompatStage,
-                    FullVerifyReport.Failed,
+                    FullVerifyReport.Skipped,
                     0,
-                    1,
-                    "Factory mode requires a verify.persistence harness in .litespec/project.yaml; none is configured."));
-            }
-
-            if (withheldTask is not null)
-            {
-                stages.Add(withheldTask.GetAwaiter().GetResult());
-            }
-            else if (HasMoneyRisk(model))
-            {
-                stages.Add(new FullVerifyReport.StageResult(
-                    WithheldProofsStage,
-                    FullVerifyReport.Failed,
                     0,
-                    1,
-                    "Factory mode requires a verify.withheld command in .litespec/project.yaml because money-risk rules exist; none is configured."));
+                    "No verify.persistence harness is configured in .litespec/project.yaml."));
             }
-
-            stages.Add(scenarioProbesResult);
-            stages.Add(adversarialProbesResult);
-
-            // Run the read-only filmstrip child process concurrently with the UI audit browser
-            // pool so both browser sweeps overlap on multi-core hosts, then append in order.
-            var filmstripTask = !string.IsNullOrWhiteSpace(config.Verify.Filmstrip)
-                ? Task.Run(() => RunStage(FilmstripStage, () => Filmstrip(config)))
-                : null;
-            stages.Add(RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, json, sharedValues, sharedValuesBaseUrl)));
-            stages.Add(filmstripTask is not null
-                ? filmstripTask.GetAwaiter().GetResult()
-                : RunStage(FilmstripStage, () => Filmstrip(config)));
 
             if (release)
             {
@@ -359,7 +220,6 @@ namespace LiteSpec.Cli.Verify.Full
                 }
 
                 stages.Add(RunStage(ProductionSmokeStage, () => ProductionSmoke(config, parsed.Value("--base-url"), json)));
-                stages.Add(RunStage(ApiExploreStage, () => ApiExplore(config, baseUrl, json)));
             }
 
             var reportPath = FullVerifyReport.Write(config, stages);
@@ -384,6 +244,7 @@ namespace LiteSpec.Cli.Verify.Full
 
             return FullVerifyReport.ExitCode(stages);
         }
+
         /// <summary>Runs one stage under a timer, turning a thrown failure into a failed stage so the later stages still run.</summary>
         /// <param name="name">The stage name.</param>
         /// <param name="run">The stage body: its status, blocking count and detail.</param>
@@ -424,8 +285,6 @@ namespace LiteSpec.Cli.Verify.Full
         private static (string Status, int BlockingCount, string Detail) ModelCheck(ProjectModel model, ConsumerConfig config)
         {
             var (findings, _) = ModelCommand.Collect(model, config.Root);
-
-            // Level R findings are prose quality for a person: model check reports them, never blocks on them.
             findings.RemoveAll(finding => finding.Tier == "R");
             var blocking = findings.Count(finding =>
                 ModelCommand.Decide(model, config, finding, release: false).Outcome == Outcome.Blocking);
@@ -542,43 +401,6 @@ namespace LiteSpec.Cli.Verify.Full
             };
         }
 
-        /// <summary>The API explore stage of a release sign-off: the running-API walk at the base address, or failed when none is configured.</summary>
-        /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <param name="baseUrl">The API host address, or null when none is configured.</param>
-        /// <param name="json">Whether the report goes to standard output as JSON, so the walk lines stay off it.</param>
-        /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) ApiExplore(
-            ConsumerConfig config, string? baseUrl, bool json)
-        {
-            if (string.IsNullOrWhiteSpace(baseUrl))
-            {
-                return (FullVerifyReport.Failed, 1, "Release sign-off needs a base address: pass --base-url or set verify.baseUrl in .litespec/project.yaml.");
-            }
-
-            var args = new List<string>
-            {
-                "--base-url", baseUrl,
-                "--out", Path.Combine(config.Root, ".litespec", "explore"),
-            };
-
-            if (Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && !uri.IsLoopback)
-            {
-                args.Add("--allow-remote");
-            }
-
-            var exit = RunSubcommand(
-                config.Root,
-                () => ExploreCommand.Run(args.ToArray()),
-                json);
-
-            return exit switch
-            {
-                0 => (FullVerifyReport.Passed, 0, $"API explore found no server fault at {baseUrl}."),
-                2 => (FullVerifyReport.Failed, 1, "API explore did not run: the explore command reported a usage error."),
-                _ => (FullVerifyReport.Failed, 1, $"API explore exited with {exit}."),
-            };
-        }
-
         /// <summary>The sync check stage: the sync plan and its file checks, failing on any sync drift or target error.</summary>
         /// <param name="model">The built project model holding the sync targets.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
@@ -614,13 +436,12 @@ namespace LiteSpec.Cli.Verify.Full
 
             return (FullVerifyReport.Failed, blocking, detail);
         }
+
         /// <summary>The backend-tests stage: the configured test command under a bounded timeout.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) BackendTests(ConsumerConfig config)
-        {
-            return ConfigCommandStage(config.Verify.Tests!, config.Root, BackendTestsTimeout, "Backend tests command passed.", "Backend tests");
-        }
+        private static (string Status, int BlockingCount, string Detail) BackendTests(ConsumerConfig config) =>
+            ConfigCommandStage(config.Verify.Tests!, config.Root, BackendTestsTimeout, "Backend tests command passed.", "Backend tests");
 
         /// <summary>The persistence-compat stage as a timed stage result with the output its subcommand captured.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
@@ -629,7 +450,7 @@ namespace LiteSpec.Cli.Verify.Full
             ConsumerConfig config) =>
             RunStageCaptured(PersistenceCompatStage, () => PersistenceCompatCaptured(config));
 
-        /// <summary>The persistence-compat stage: the persistence compatibility command over the configured harness. Its lines are captured, never written, so the stage can run beside the probe stages.</summary>
+        /// <summary>The persistence-compat stage: the persistence compatibility command over the configured harness.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
         /// <returns>The stage status, blocking count and detail, with the captured standard output and standard error.</returns>
         private static ((string Status, int BlockingCount, string Detail) Stage, string Stdout, string Stderr) PersistenceCompatCaptured(
@@ -674,14 +495,6 @@ namespace LiteSpec.Cli.Verify.Full
             return (new FullVerifyReport.StageResult(name, stage.Status, watch.ElapsedMilliseconds, stage.BlockingCount, stage.Detail), stdout, stderr);
         }
 
-        /// <summary>The withheld-proofs stage: the configured held-back proof command under a bounded timeout.</summary>
-        /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) WithheldProofs(ConsumerConfig config)
-        {
-            return ConfigCommandStage(config.Verify.Withheld!, config.Root, WithheldProofsTimeout, "Withheld proofs command passed.", "Withheld proofs");
-        }
-
         /// <summary>Runs one configured shell command stage under its timeout and reads its pass or failure from the run.</summary>
         /// <param name="command">The configured shell command.</param>
         /// <param name="root">The consumer root the command runs in.</param>
@@ -716,336 +529,13 @@ namespace LiteSpec.Cli.Verify.Full
             return (FullVerifyReport.Failed, 1, detail);
         }
 
-        /// <summary>The scenario probes stage: every probe against the running product, or skipped with its reason.</summary>
-        /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <param name="probes">The scenario probes the model holds.</param>
-        /// <param name="baseUrl">The API host address, or null when none is configured.</param>
-        /// <param name="json">Whether the report goes to standard output as JSON, so the probe lines stay off it.</param>
-        /// <param name="preResolvedValues">The verify values the full run already resolved, or null when the probe command resolves them itself.</param>
-        /// <param name="hasHttpEndpoints">Whether any use case declares an HTTP endpoint.</param>
-        /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) ScenarioProbes(
-            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json, IReadOnlyDictionary<string, string>? preResolvedValues, bool hasHttpEndpoints)
-        {
-            if (probes.Count == 0)
-            {
-                if (hasHttpEndpoints)
-                {
-                    return (FullVerifyReport.Failed, 1, "Factory mode requires scenario probes when HTTP endpoints exist; 0 probes were collected.");
-                }
-
-                return (FullVerifyReport.Skipped, 0, "No scenario probes exist.");
-            }
-
-            if (string.IsNullOrWhiteSpace(baseUrl))
-            {
-                return (FullVerifyReport.Skipped, 0, "No base address: pass --base-url or set verify.baseUrl in .litespec/project.yaml.");
-            }
-
-            var report = Path.Combine(config.Root, ".litespec", "verify", "report.json");
-            DeleteIfPresent(report);
-            var exit = RunSubcommand(
-                config.Root,
-                () => VerifyCommand.Run(["--root", config.Root, "--base-url", baseUrl], preResolvedValues),
-                json);
-
-            if (exit == 0)
-            {
-                return (FullVerifyReport.Passed, 0, $"All {probes.Count} scenario probes passed.");
-            }
-
-            var blocking = Math.Max(CountFindings(report), 1);
-            var detail = exit == 2
-                ? "Scenario probes did not run: the probe command reported a usage error."
-                : $"{blocking} probe findings across {probes.Count} scenario probes.";
-
-            return (FullVerifyReport.Failed, blocking, detail);
-        }
-
-        /// <summary>The adversarial probes stage: the hostile matrices over every probe, or skipped with its reason.</summary>
-        /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <param name="probes">The scenario probes the model holds.</param>
-        /// <param name="baseUrl">The API host address, or null when none is configured.</param>
-        /// <param name="json">Whether the report goes to standard output as JSON, so the replay lines stay off it.</param>
-        /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) AdversarialProbes(
-            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json)
-        {
-            if (probes.Count == 0)
-            {
-                return (FullVerifyReport.Skipped, 0, "No scenario probes exist.");
-            }
-
-            if (string.IsNullOrWhiteSpace(baseUrl))
-            {
-                return (FullVerifyReport.Skipped, 0, "No base address: pass --base-url or set verify.baseUrl in .litespec/project.yaml.");
-            }
-
-            var report = Path.Combine(config.Root, ".litespec", "verify", "adversarial.json");
-            DeleteIfPresent(report);
-            var exit = RunSubcommand(
-                config.Root,
-                () => AdversarialCommand.Run(["--adversarial", "--root", config.Root, "--base-url", baseUrl]),
-                json);
-
-            if (exit == 0)
-            {
-                return (FullVerifyReport.Passed, 0, $"All {probes.Count} probes held against the adversarial matrices.");
-            }
-
-            var blocking = Math.Max(CountFindings(report), 1);
-            var detail = exit == 2
-                ? "Adversarial probes did not run: the adversarial command reported a usage error."
-                : $"{blocking} adversarial findings across {probes.Count} probes.";
-
-            return (FullVerifyReport.Failed, blocking, detail);
-        }
-
-        /// <summary>The UI audit stage: the browser audit at the requested concurrency, or skipped with its reason.</summary>
-        /// <param name="model">The built project model holding the screen records.</param>
-        /// <param name="config">The consumer configuration of the project.</param>
-        /// <param name="uiUrl">The web UI host address, or null when none is configured.</param>
-        /// <param name="concurrency">How many browser targets the audit runs at once.</param>
-        /// <param name="json">Whether the report goes to standard output as JSON, so the audit lines stay off it.</param>
-        /// <param name="sharedValues">The verify values the full run already resolved for its base address, or null when none were resolved.</param>
-        /// <param name="sharedValuesBaseUrl">The base address the shared values were resolved for, or null when none were resolved.</param>
-        /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) UiAudit(
-            ProjectModel model, ConsumerConfig config, string? uiUrl, int concurrency, bool json,
-            IReadOnlyDictionary<string, string>? sharedValues, string? sharedValuesBaseUrl)
-        {
-            if (string.IsNullOrWhiteSpace(uiUrl))
-            {
-                return (FullVerifyReport.Failed, 1, "Factory mode requires a UI address: pass --ui-url or set verify.uiBaseUrl in .litespec/project.yaml; none is configured.");
-            }
-
-            var (routes, routeWarnings) = AuditRoutes.CollectWithWarnings(model.Records, model.Records);
-            IReadOnlyDictionary<string, string>? verifyValues = null;
-            var auditBaseUrl = config.Verify.BaseUrl ?? uiUrl;
-            var canReuseSharedValues = sharedValues is not null
-                && string.Equals(auditBaseUrl, sharedValuesBaseUrl, StringComparison.Ordinal);
-
-            if (canReuseSharedValues)
-            {
-                verifyValues = sharedValues;
-            }
-
-            if (routeWarnings.Count > 0
-                && config.Verify.Ui?.Routes is null
-                && (config.Verify.Values.Count > 0 || !string.IsNullOrWhiteSpace(config.Verify.ValuesFrom)))
-            {
-                if (!canReuseSharedValues)
-                {
-                    try
-                    {
-                        verifyValues = VerifyValues.Of(config, auditBaseUrl);
-                    }
-                    catch (ProbeUnreachableException exception)
-                    {
-                        CliHost.Error.WriteLine($"warning: {exception.Message} Falling back to verify.values for route parameters.");
-                        verifyValues = config.Verify.Values;
-                    }
-                }
-
-                (routes, routeWarnings) = AuditRoutes.CollectWithWarnings(model.Records, model.Records, verifyValues);
-            }
-
-            var warningDetail = routeWarnings.Count == 0
-                ? string.Empty
-                : $" {routeWarnings.Count} parameterized {(routeWarnings.Count == 1 ? "route was" : "routes were")} not audited; see the warnings above.";
-
-            if (routes.Count == 0 && config.Verify.Ui?.Routes is null)
-            {
-                // The audit command prints these warnings when it runs, so print them here only on the path that skips it.
-                foreach (var warning in routeWarnings)
-                {
-                    CliHost.Error.WriteLine($"warning: {warning}");
-                }
-
-                return (FullVerifyReport.Skipped, 0, $"No browser routes exist.{warningDetail}");
-            }
-
-            var auditArgs = new List<string>
-            {
-                "--root", config.Root,
-                "--base-url", uiUrl,
-                "--concurrency", concurrency.ToString(CultureInfo.InvariantCulture),
-                "--out", Path.Combine(config.Root, ".litespec", "verify", "ui-audit"),
-            };
-
-            if (config.Verify.Ui is { } ui)
-            {
-                if (ui.States.Count > 0)
-                {
-                    auditArgs.Add("--states");
-                    auditArgs.Add(string.Join(",", ui.States));
-                }
-
-                if (ui.StorageState is { Length: > 0 } storageState)
-                {
-                    auditArgs.Add("--storage-state");
-                    auditArgs.Add(ConsumerPath(config.Root, storageState));
-                }
-
-                if (ui.Widths.Count > 0)
-                {
-                    auditArgs.Add("--widths");
-                    auditArgs.Add(string.Join(",", ui.Widths.Select(width => width.ToString(CultureInfo.InvariantCulture))));
-                }
-
-                if (ui.Schemes.Count > 0)
-                {
-                    auditArgs.Add("--schemes");
-                    auditArgs.Add(string.Join(",", ui.Schemes));
-                }
-
-                if (ui.Routes is { Length: > 0 } routesFile)
-                {
-                    auditArgs.Add("--routes");
-                    auditArgs.Add(ConsumerPath(config.Root, routesFile));
-                }
-            }
-
-            var exit = RunSubcommand(
-                config.Root,
-                () => AuditCommand.Run(auditArgs.ToArray(), verifyValues),
-                json);
-
-            if (exit != 0)
-            {
-                return (FullVerifyReport.Failed, 1, $"UI audit exited with {exit}.{warningDetail}");
-            }
-
-            return routes.Count > 0
-                ? (FullVerifyReport.Passed, 0, $"UI audit passed across {routes.Count} routes.{warningDetail}")
-                : (FullVerifyReport.Passed, 0, $"UI audit passed.{warningDetail}");
-        }
-
-        /// <summary>The filmstrip stage: the consumer filmstrip command under a bounded timeout, or skipped with its reason.</summary>
-        /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) Filmstrip(ConsumerConfig config)
-        {
-            if (string.IsNullOrWhiteSpace(config.Verify.Filmstrip))
-            {
-                return (FullVerifyReport.Skipped, 0, "No verify.filmstrip command is configured in .litespec/project.yaml.");
-            }
-
-            var result = ShellCommand.Run(config.Verify.Filmstrip, config.Root, FilmstripTimeout);
-
-            if (result.Status == 0 && !result.TimedOut)
-            {
-                return (FullVerifyReport.Passed, 0, "Filmstrip command passed.");
-            }
-
-            string detail;
-
-            if (result.TimedOut)
-            {
-                detail = $"Filmstrip command did not finish within {FilmstripTimeout.TotalMinutes:0} minutes.";
-            }
-            else
-            {
-                var error = result.Error.Trim().Split('\n')[0].Trim();
-                detail = error.Length == 0
-                    ? $"Filmstrip command exited with {result.Status}."
-                    : $"Filmstrip command exited with {result.Status}: {error}";
-            }
-
-            return (FullVerifyReport.Failed, 1, detail);
-        }
-        /// <summary>Whether the model holds a money-risk rule, use case or permission, or a use case input or output of type money.</summary>
-        /// <param name="model">The built project model.</param>
-        /// <returns>True when any money-risk fact exists, so factory mode requires a verify.withheld command.</returns>
-        private static bool HasMoneyRisk(ProjectModel model)
-        {
-            foreach (var record in model.Records)
-            {
-                if (record.Derived)
-                {
-                    continue;
-                }
-
-                if ((string.Equals(record.Type, RecordTypes.Rule, StringComparison.Ordinal)
-                        || string.Equals(record.Type, RecordTypes.UseCase, StringComparison.Ordinal)
-                        || string.Equals(record.Type, RecordTypes.Permission, StringComparison.Ordinal))
-                    && string.Equals(record.Field(RecordFields.Risk), "money", StringComparison.Ordinal))
-                {
-                    return true;
-                }
-
-                if (!string.Equals(record.Type, RecordTypes.UseCase, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                foreach (var field in new[] { RecordFields.Inputs, RecordFields.Outputs })
-                {
-                    foreach (var entry in record.Objects(field))
-                    {
-                        if (entry.ValueKind == JsonValueKind.Object
-                            && entry.TryGetProperty(RecordFields.Type, out var type)
-                            && type.ValueKind == JsonValueKind.String
-                            && string.Equals(type.GetString(), "money", StringComparison.Ordinal))
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>Whether any use case declares an HTTP endpoint with a route or a method.</summary>
-        /// <param name="model">The built project model.</param>
-        /// <returns>True when one use case carries an http object naming a route or a method.</returns>
-        private static bool HasHttpEndpoints(ProjectModel model)
-        {
-            foreach (var record in model.Records)
-            {
-                if (record.Derived
-                    || !string.Equals(record.Type, RecordTypes.UseCase, StringComparison.Ordinal)
-                    || record.Raw.ValueKind != JsonValueKind.Object
-                    || !record.Raw.TryGetProperty(RecordFields.Http, out var http)
-                    || http.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                foreach (var field in new[] { RecordFields.Route, RecordFields.Method })
-                {
-                    if (http.TryGetProperty(field, out var value)
-                        && value.ValueKind == JsonValueKind.String
-                        && value.GetString() is { Length: > 0 })
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        ///     Runs one stage subcommand. In JSON output the subcommand lines stay off standard
-        ///     output: the delegate runs with captured writers, so standard output holds the one
-        ///     JSON report this command prints while preserving any pre-resolved values. In text
-        ///     output the subcommand runs as itself and its lines stand.
-        /// </summary>
+        /// <summary>Runs one stage subcommand, capturing output in JSON mode.</summary>
         /// <param name="root">The consumer root, the working directory of the captured run.</param>
         /// <param name="run">The subcommand body.</param>
         /// <param name="captureOutput">Whether to capture the subcommand output.</param>
         /// <returns>The subcommand exit code.</returns>
-        private static int RunSubcommand(string root, Func<int> run, bool captureOutput)
-        {
-            if (!captureOutput)
-            {
-                return run();
-            }
-
-            return RunSubcommandCaptured(root, run).Exit;
-        }
+        private static int RunSubcommand(string root, Func<int> run, bool captureOutput) =>
+            captureOutput ? RunSubcommandCaptured(root, run).Exit : run();
 
         /// <summary>Runs one stage subcommand with captured writers, so its output never reaches the shared console.</summary>
         /// <param name="root">The consumer root, the working directory of the captured run.</param>
@@ -1065,49 +555,12 @@ namespace LiteSpec.Cli.Verify.Full
             return (exit, stdout.ToString(), stderr.ToString());
         }
 
-        /// <summary>Resolves a <c>verify.ui</c> path against the consumer root when it is not already absolute.</summary>
-        /// <param name="root">The consumer root.</param>
-        /// <param name="path">The configured path.</param>
-        /// <returns>The absolute path.</returns>
-        private static string ConsumerPath(string root, string path) =>
-            Path.IsPathFullyQualified(path) ? path : Path.GetFullPath(Path.Combine(root, path));
-
         /// <summary>Whether the value is an absolute HTTP or HTTPS address.</summary>
         /// <param name="value">The address to read.</param>
         /// <returns>True when the value parses as an absolute HTTP or HTTPS address.</returns>
         private static bool IsHttpAddress(string value) =>
             Uri.TryCreate(value, UriKind.Absolute, out var uri)
             && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-
-        /// <summary>Deletes a report file from an earlier run, so its findings never count for this run; an absent file stays absent.</summary>
-        /// <param name="path">The absolute report path.</param>
-        private static void DeleteIfPresent(string path)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                // The run writes a fresh report over any file this delete could not remove.
-            }
-        }
-
-        /// <summary>Counts the findings of one subcommand report, or 1 when the report holds none readable.</summary>
-        /// <param name="reportPath">The absolute subcommand report path.</param>
-        /// <returns>The finding count, or 1 when the report is missing or unreadable.</returns>
-        private static int CountFindings(string reportPath)
-        {
-            try
-            {
-                var report = JsonNode.Parse(File.ReadAllText(reportPath))!.AsObject();
-                return report["findings"]?.AsArray().Count ?? 1;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or JsonException)
-            {
-                return 1;
-            }
-        }
     }
 }
 

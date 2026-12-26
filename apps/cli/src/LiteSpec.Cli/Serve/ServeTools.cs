@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LiteSpec.Cli.Design;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Links;
@@ -514,22 +513,20 @@ static partial class ServeTools
             .Select(finding => $"{PathText.Relative(state.Config.Root, finding.Path)}:{finding.Line} [{finding.Code}] {finding.Message}")
             .ToList();
 
-        return (AssembleCheckText(findings.Count, findingLines, DesignSmellLines(state, strict), ScreenGapLines(state, paths, absolute)), false);
+        return (AssembleCheckText(findings.Count, findingLines, ScreenGapLines(state, paths, absolute)), false);
     }
 
-    /// <summary>Assembles the check text with the count line and the design smells and screen gaps summary headers first, then the fitting head of the open findings, then the design and screen gap detail lines.</summary>
-    /// <remarks>The summary headers and detail lines are reserved before the findings are measured against the output cap, so a long open findings list is cut instead of hiding the design smells and screen gaps sections.</remarks>
+    /// <summary>Assembles the check text with the count line and the screen gaps summary header first, then the fitting head of the open findings, then the screen gap detail lines.</summary>
+    /// <remarks>The summary headers and detail lines are reserved before the findings are measured against the output cap, so a long open findings list is cut instead of hiding the screen gaps section.</remarks>
     /// <param name="findingCount">The total number of open findings, including any the cap hides.</param>
     /// <param name="findingLines">The open finding lines in order.</param>
-    /// <param name="designLines">The design smells lines, summary header first.</param>
     /// <param name="screenLines">The screen gaps lines, summary header first.</param>
     /// <returns>The check text inside the output cap.</returns>
-    static string AssembleCheckText(int findingCount, List<string> findingLines, List<string> designLines, List<string> screenLines)
+    static string AssembleCheckText(int findingCount, List<string> findingLines, List<string> screenLines)
     {
         var newline = Environment.NewLine.Length;
-        var headers = new List<string> { $"{findingCount} open findings", designLines[0], screenLines[0] };
+        var headers = new List<string> { $"{findingCount} open findings", screenLines[0] };
         var details = new List<string>();
-        details.AddRange(designLines.Skip(1));
         details.AddRange(screenLines.Skip(1));
 
         var reserved = headers.Sum(line => line.Length + newline) + details.Sum(line => line.Length + newline);
@@ -554,31 +551,6 @@ static partial class ServeTools
 
         lines.AddRange(details);
         return CapItems(lines);
-    }
-
-    /// <summary>The design smells lines of the warm model, summary header first: the standing findings, the split candidates, and the projected sync readiness.</summary>
-    /// <param name="state">The warm model the design checks read.</param>
-    /// <param name="strict">Whether review-level smells block as level G findings.</param>
-    /// <returns>The design smells lines.</returns>
-    static List<string> DesignSmellLines(ServeModel state, bool strict)
-    {
-        var lines = new List<string>();
-        var design = DesignChecks.Run(state.Model, new DesignChecks.Options(Strict: strict));
-        lines.Add($"Design smells ({design.Findings.Count} findings, {design.Covered.Count} covered, {design.BlockingCount} blocking):");
-
-        foreach (var finding in design.Findings)
-        {
-            var level = DesignChecks.EffectiveLevel(finding.Code, state.Config, strict);
-            lines.Add($"- {PathText.Relative(state.Config.Root, finding.Path)}:{finding.Line} [{finding.Code}] {finding.Message} (level {level})");
-        }
-
-        foreach (var candidate in design.Candidates)
-        {
-            lines.Add($"- split candidate {candidate.RecordId} ({candidate.Kind}): {candidate.Recommendation}");
-        }
-
-        lines.Add($"Projected sync readiness: {design.Readiness.OverallPercent}% ({design.Readiness.Generated} of {design.Readiness.Total})");
-        return lines;
     }
 
     /// <summary>The screen gaps lines of every screen on the kept paths, summary header first: every screen when no path is named.</summary>
@@ -740,16 +712,9 @@ static partial class ServeTools
             .OrderBy(screen => screen, StringComparer.Ordinal)
             .ToList();
 
-        var (waveText, waveError) = PlanWavesText(state, normalized, diff);
-
-        if (waveError)
-        {
-            return (waveText, true);
-        }
-
         if (normalized == "json")
         {
-            return (ImpactJson(state, record, outgoing, incoming, code, follows, tests, screens, waveText), false);
+            return (ImpactJson(state, record, outgoing, incoming, code, follows, tests, screens), false);
         }
 
         var lines = new List<string>();
@@ -795,22 +760,10 @@ static partial class ServeTools
             lines.Add($"- {screen}");
         }
 
-        lines.Add("Wave partitioning:");
-
-        foreach (var line in waveText.Split('\n'))
-        {
-            var trimmed = line.TrimEnd('\r');
-
-            if (trimmed.Length > 0)
-            {
-                lines.Add(trimmed);
-            }
-        }
-
         return (CapItems(lines), false);
     }
 
-    /// <summary>The impact of a record as one JSON object: its links, code, follows, tests and screens, with the wave partitioning under waves.</summary>
+    /// <summary>The impact of a record as one JSON object: its links, code, follows, tests and screens.</summary>
     /// <param name="state">The warm model holding the consumer root.</param>
     /// <param name="record">The impacted record.</param>
     /// <param name="outgoing">The outgoing link fields with their ordered targets.</param>
@@ -819,8 +772,7 @@ static partial class ServeTools
     /// <param name="follows">The follows entries as path and kind text.</param>
     /// <param name="tests">The proving links of the record.</param>
     /// <param name="screens">The screens calling the record.</param>
-    /// <param name="waveText">The wave partitioning as JSON text.</param>
-    /// <returns>The impact JSON text inside the output cap; an over-cap wave partitioning collapses to its counts.</returns>
+    /// <returns>The impact JSON text inside the output cap.</returns>
     static string ImpactJson(
         ServeModel state,
         Record record,
@@ -829,8 +781,7 @@ static partial class ServeTools
         List<string> code,
         List<string> follows,
         List<ProvesLink> tests,
-        List<string> screens,
-        string waveText)
+        List<string> screens)
     {
         var outgoingJson = new JsonObject();
 
@@ -863,30 +814,8 @@ static partial class ServeTools
                 ["passing"] = link.Passing is { } passing ? (JsonNode)JsonValue.Create(passing) : null,
             })]),
             ["screens"] = CliJson.Strings(screens),
-            ["waves"] = JsonNode.Parse(waveText),
         };
         var json = CliJson.Serialize(payload);
-
-        if (json.Length <= OutputCap)
-        {
-            return json;
-        }
-
-        var waveObject = payload["waves"] as JsonObject;
-
-        if (waveObject is not null)
-        {
-            payload["waves"] = new JsonObject
-            {
-                ["slices"] = (waveObject["slices"] as JsonArray)?.Count ?? 0,
-                ["waves"] = (waveObject["waves"] as JsonArray)?.Count ?? 0,
-                ["frozen"] = (waveObject["frozen"] as JsonArray)?.Count ?? 0,
-                ["truncated"] = true,
-            };
-            payload["truncated"] = true;
-            json = CliJson.Serialize(payload);
-        }
-
         return json.Length <= OutputCap ? json : Cap(json);
     }
 
@@ -974,42 +903,6 @@ static partial class ServeTools
 
         return (CapItems(lines), execError);
     }
-
-    /// <summary>The conflict-free wave partitioning text or JSON for the warm project model.</summary>
-    /// <param name="state">The warm model the wave plan reads.</param>
-    /// <param name="format">The output format: json or text.</param>
-    /// <returns>The rendered wave plan and whether rendering failed.</returns>
-    internal static (string Text, bool IsError) PlanWavesText(ServeModel state, string format) =>
-        PlanWavesText(state, format, diff: null);
-
-    /// <summary>The conflict-free wave partitioning text or JSON for the warm project model, optionally scoped to a git diff.</summary>
-    /// <param name="state">The warm model the wave plan reads.</param>
-    /// <param name="format">The output format: json or text.</param>
-    /// <param name="diff">Optional git base revision for transitive impact filtering.</param>
-    /// <returns>The rendered wave plan and whether rendering failed.</returns>
-    internal static (string Text, bool IsError) PlanWavesText(ServeModel state, string format, string? diff)
-    {
-        string? text = null;
-        var isError = false;
-        CollectPlanWavesText(state, format, diff, ref text, ref isError);
-
-        if (text is null)
-        {
-            return ("Wave partitioning is not linked.", true);
-        }
-
-        return format.Trim().Equals("json", StringComparison.OrdinalIgnoreCase)
-            ? (text, isError)
-            : (Cap(text), isError);
-    }
-
-    /// <summary>Collects the rendered wave partitioning output when linked.</summary>
-    /// <param name="state">The warm model the wave plan reads.</param>
-    /// <param name="format">The requested output format: json or text.</param>
-    /// <param name="diff">Optional git base revision for transitive impact filtering.</param>
-    /// <param name="text">The output text populated by the linked implementation.</param>
-    /// <param name="isError">Whether the call failed.</param>
-    static partial void CollectPlanWavesText(ServeModel state, string format, string? diff, ref string? text, ref bool isError);
 
     /// <summary>Appends upstream intent, owned implementation and test files, and optional JSON packet serialization when linked.</summary>
     /// <param name="state">The warm model the packet reads.</param>

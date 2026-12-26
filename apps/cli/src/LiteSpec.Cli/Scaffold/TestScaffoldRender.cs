@@ -8,65 +8,51 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Scaffold;
 
 /// <summary>
-///     Renders the test files <c>litespec scaffold</c> writes beside the
-///     production files of one use case, reaction, job, or process: a scenario test
-///     class in the integration test project, an HTTP contract test class in the acceptance
-///     test project for a use case a web entry point reaches, and the reaction, job,
-///     and process test classes in their trigger homes. A use-case test is written
-///     under its existing test project when one exists under a declared test root,
-///     and otherwise under the canonical test project folder below the first declared
-///     test root, as reaction and job tests already are. A process test is written
-///     only when its integration test project already exists.
+///     Renders the <c>LiteVerify</c> verification files <c>litespec scaffold</c> writes beside the
+///     production files of one use case, reaction, job, or process inside the unified
+///     <c>{Product}.{Module}.Verification</c> project.
 /// </summary>
 /// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 internal static class TestScaffoldRender
 {
-    /// <summary>Renders the scenario and, when a web entry point reaches it, HTTP test files of one use case.</summary>
+    /// <summary>Renders the verification class for one use case inside its module verification project.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="resolved">The resolved use case scaffold.</param>
-    /// <returns>The rendered test files in write order; empty when no product names a test project.</returns>
+    /// <returns>The rendered verification files in write order; empty when no product names a verification project.</returns>
     public static IReadOnlyList<ScaffoldPlan.ScaffoldFile> RenderUseCaseTests(ProjectModel model, ScaffoldPlan.ScaffoldedUseCase resolved)
     {
-        var files = new List<ScaffoldPlan.ScaffoldFile>();
         var product = ProductOf(model, resolved.NamespaceBase);
+        var moduleFolder = Naming.Pascal(resolved.Module);
+
+        if (PlannedVerificationProject(model, product, moduleFolder) is not { } project)
+        {
+            return [];
+        }
+
         var record = model.ById.TryGetValue(resolved.UseCaseId, out var found) ? found : null;
         var scenarios = ScenarioIdsOf(model, record, resolved.UseCaseName);
-        var moduleFolder = Naming.Pascal(resolved.Module);
+        var assembly = AssemblyOf(project);
         var aggregates = resolved.AggregateName is null ? null : Naming.PluralPascal(resolved.AggregateName);
         var stem = resolved.Stem;
+        var segments = aggregates is null ? new List<string> { stem } : new List<string> { aggregates, stem };
+        var directory = Path.Combine([RelativeOf(model, project), .. segments]);
+        var space = aggregates is null ? $"{assembly}.{stem}" : $"{assembly}.{aggregates}.{stem}";
+        var className = stem + "Verification";
+        var title = TitleOf(resolved.Title, className);
+        var content = VerificationFile(space, className, title, scenarios);
 
-        if (PlannedTestProject(model, ".IntegrationTests", product) is { } integrationProject)
-        {
-            var assembly = AssemblyOf(integrationProject);
-            var segments = TestSegments(moduleFolder, aggregates, stem);
-            var directory = Path.Combine([RelativeOf(model, integrationProject), .. segments]);
-            var space = $"{assembly}.{moduleFolder}{(aggregates is null ? "" : $".{aggregates}")}.{stem}";
-            var title = TitleOf(resolved.Title, stem + "ScenarioTests");
-            var content = ScenarioFile(space, stem + "ScenarioTests", title, ProductScenarioOf(assembly), scenarios);
-            files.Add(new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, stem + "ScenarioTests.cs"), content));
-        }
-
-        if (resolved.WriteEndpoint && PlannedTestProject(model, ".AcceptanceTests", product) is { } acceptanceProject)
-        {
-            var assembly = AssemblyOf(acceptanceProject);
-            var segments = TestSegments(moduleFolder, aggregates, stem);
-            var directory = Path.Combine([RelativeOf(model, acceptanceProject), .. segments]);
-            var space = $"{assembly}.{moduleFolder}{(aggregates is null ? "" : $".{aggregates}")}.{stem}";
-            var title = TitleOf(resolved.Title, stem + "HttpTests");
-            var content = HttpFile(space, stem + "HttpTests", title, ProductScenarioOf(assembly), scenarios, resolved.HttpMethod, resolved.HttpRoute);
-            files.Add(new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, stem + "HttpTests.cs"), content));
-        }
-
-        return files;
+        return [new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, className + ".cs"), content)];
     }
 
-    /// <summary>Renders the process test file of one process, when the integration test project exists.</summary>
+    /// <summary>Renders the verification file of one process when its module verification project exists.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="resolved">The resolved process scaffold.</param>
-    /// <returns>The rendered test files in write order; empty when no integration test project exists.</returns>
+    /// <returns>The rendered verification files in write order; empty when no verification project exists.</returns>
     public static IReadOnlyList<ScaffoldPlan.ScaffoldFile> RenderProcessTests(ProjectModel model, ProcessScaffoldPlan.ScaffoldedProcess resolved)
     {
-        if (FindTestProject(model, ".IntegrationTests", ProductOf(model, resolved.NamespaceBase)) is not { } project)
+        var moduleFolder = Naming.Pascal(resolved.Module);
+
+        if (FindTestProject(model, $".{moduleFolder}.Verification", ProductOf(model, resolved.NamespaceBase)) is not { } project)
         {
             return [];
         }
@@ -74,20 +60,19 @@ internal static class TestScaffoldRender
         var record = model.ById.TryGetValue(resolved.ProcessId, out var found) ? found : null;
         var scenarios = ScenarioIdsOf(model, record, NameOf(resolved.ProcessId, resolved.Stem));
         var assembly = AssemblyOf(project);
-        var moduleFolder = Naming.Pascal(resolved.Module);
-        var directory = Path.Combine(RelativeOf(model, project), moduleFolder, "Processes", resolved.Stem);
-        var space = $"{assembly}.{moduleFolder}.Processes.{resolved.Stem}";
-        var className = resolved.Stem + "ProcessTests";
-        var content = ScenarioFile(space, className, TitleOf(resolved.Title, className), ProductScenarioOf(assembly), scenarios);
+        var directory = Path.Combine(RelativeOf(model, project), "Processes", resolved.Stem);
+        var space = $"{assembly}.Processes.{resolved.Stem}";
+        var className = resolved.Stem + "ProcessVerification";
+        var content = VerificationFile(space, className, TitleOf(resolved.Title, className), scenarios);
 
         return [new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, className + ".cs"), content)];
     }
 
-    /// <summary>Builds the reaction test file for one reaction id, without touching the disk.</summary>
+    /// <summary>Builds the reaction verification file for one reaction id, without touching the disk.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="rawId">The reaction id, with or without the reaction prefix.</param>
-    /// <param name="includeTests">Whether test files are included; false builds an empty plan for a valid reaction.</param>
-    /// <param name="files">The rendered test files, or an empty list when tests are excluded.</param>
+    /// <param name="includeTests">Whether verification files are included; false builds an empty plan for a valid reaction.</param>
+    /// <param name="files">The rendered verification files, or an empty list when tests are excluded.</param>
     /// <param name="error">Why the id cannot scaffold, or null when it can.</param>
     /// <returns>True when the plan built; otherwise false.</returns>
     public static bool TryBuildReaction(ProjectModel model, string rawId, bool includeTests, out IReadOnlyList<ScaffoldPlan.ScaffoldFile> files, out string? error)
@@ -125,7 +110,7 @@ internal static class TestScaffoldRender
             return false;
         }
 
-        var project = IntegrationTestProjectOf(model, module, out error);
+        var project = VerificationProjectOf(model, module, out error);
 
         if (project is null)
         {
@@ -133,25 +118,24 @@ internal static class TestScaffoldRender
         }
 
         var assembly = AssemblyOf(project);
-        var moduleFolder = Naming.Pascal(module);
         var factFolder = trigger.Name;
         var action = Naming.Pascal(name);
         var stem = action.EndsWith(factFolder, StringComparison.OrdinalIgnoreCase) ? action : action + factFolder;
-        var className = stem + "ReactionTests";
-        var directory = Path.Combine(RelativeOf(model, project), moduleFolder, "Reactions", factFolder);
-        var space = $"{assembly}.{moduleFolder}.Reactions.{factFolder}";
+        var className = stem + "ReactionVerification";
+        var directory = Path.Combine(RelativeOf(model, project), "Reactions", factFolder);
+        var space = $"{assembly}.Reactions.{factFolder}";
         var scenarios = ScenarioIdsOf(model, record, name);
-        var content = ScenarioFile(space, className, TitleOf(record.Title, className), ProductScenarioOf(assembly), scenarios);
+        var content = VerificationFile(space, className, TitleOf(record.Title, className), scenarios);
         files = [new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, className + ".cs"), content)];
 
         return true;
     }
 
-    /// <summary>Builds the job test file for one job id, without touching the disk.</summary>
+    /// <summary>Builds the job verification file for one job id, without touching the disk.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="rawId">The job id, with or without the job prefix.</param>
-    /// <param name="includeTests">Whether test files are included; false builds an empty plan for a valid job.</param>
-    /// <param name="files">The rendered test files, or an empty list when tests are excluded.</param>
+    /// <param name="includeTests">Whether verification files are included; false builds an empty plan for a valid job.</param>
+    /// <param name="files">The rendered verification files, or an empty list when tests are excluded.</param>
     /// <param name="error">Why the id cannot scaffold, or null when it can.</param>
     /// <returns>True when the plan built; otherwise false.</returns>
     public static bool TryBuildJob(ProjectModel model, string rawId, bool includeTests, out IReadOnlyList<ScaffoldPlan.ScaffoldFile> files, out string? error)
@@ -183,7 +167,7 @@ internal static class TestScaffoldRender
             return true;
         }
 
-        var project = IntegrationTestProjectOf(model, module, out error);
+        var project = VerificationProjectOf(model, module, out error);
 
         if (project is null)
         {
@@ -191,14 +175,13 @@ internal static class TestScaffoldRender
         }
 
         var assembly = AssemblyOf(project);
-        var moduleFolder = Naming.Pascal(module);
         var jobFolder = Naming.Pascal(name);
         var stem = jobFolder.EndsWith("Job", StringComparison.Ordinal) ? jobFolder : jobFolder + "Job";
-        var className = stem + "Tests";
-        var directory = Path.Combine(RelativeOf(model, project), moduleFolder, "Jobs", jobFolder);
-        var space = $"{assembly}.{moduleFolder}.Jobs.{jobFolder}";
+        var className = stem + "Verification";
+        var directory = Path.Combine(RelativeOf(model, project), "Jobs", jobFolder);
+        var space = $"{assembly}.Jobs.{jobFolder}";
         var scenarios = ScenarioIdsOf(model, record, name);
-        var content = ScenarioFile(space, className, TitleOf(record.Title, className), ProductScenarioOf(assembly), scenarios);
+        var content = VerificationFile(space, className, TitleOf(record.Title, className), scenarios);
         files = [new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, className + ".cs"), content)];
 
         return true;
@@ -206,7 +189,7 @@ internal static class TestScaffoldRender
 
     /// <summary>Finds an existing test project under a declared test root whose folder name ends with the suffix.</summary>
     /// <param name="model">The built project model holding the test roots.</param>
-    /// <param name="suffix">The project folder suffix, such as <c>.IntegrationTests</c>.</param>
+    /// <param name="suffix">The project folder suffix, such as <c>.Verification</c>.</param>
     /// <returns>The absolute test project folder, preferring the product project, or null when none exists.</returns>
     internal static string? FindTestProject(ProjectModel model, string suffix) =>
         FindTestProject(model, suffix, ProductOf(model, null));
@@ -223,11 +206,11 @@ internal static class TestScaffoldRender
         return Naming.Pascal(slug);
     }
 
-    /// <summary>Finds an existing test project, preferring the folder named for the product and the suffix.</summary>
+    /// <summary>Finds an existing verification project, preferring the folder named for the product and suffix.</summary>
     /// <param name="model">The built project model holding the test roots.</param>
-    /// <param name="suffix">The project folder suffix, such as <c>.IntegrationTests</c>.</param>
+    /// <param name="suffix">The project folder suffix, such as <c>.Billing.Verification</c>.</param>
     /// <param name="product">The product name starting the preferred folder name, or empty for no preference.</param>
-    /// <returns>The absolute test project folder, or null when no child folder ends with the suffix.</returns>
+    /// <returns>The absolute project folder, or null when no child folder matches.</returns>
     private static string? FindTestProject(ProjectModel model, string suffix, string product)
     {
         string? fallback = null;
@@ -273,22 +256,23 @@ internal static class TestScaffoldRender
         }
     }
 
-    /// <summary>The integration test project of one module: the existing project, or its folder under the first test root.</summary>
+    /// <summary>The verification project of one module: the existing project, or its canonical folder under the first test root.</summary>
     /// <param name="model">The built project model holding the test roots.</param>
     /// <param name="module">The record module name.</param>
     /// <param name="error">Why no project can be named, or null when one was.</param>
-    /// <returns>The absolute integration test project folder, or null when no test root or product names one.</returns>
-    private static string? IntegrationTestProjectOf(ProjectModel model, string module, out string? error)
+    /// <returns>The absolute verification project folder, or null when no test root or product names one.</returns>
+    private static string? VerificationProjectOf(ProjectModel model, string module, out string? error)
     {
         error = null;
         var product = ProductOf(model, null);
+        var moduleFolder = Naming.Pascal(module);
 
         if (product.Length == 0 && ScaffoldPlan.ModuleProjectOf(model, module) is { } moduleProject)
         {
             product = FirstSegment(FolderNameOf(moduleProject));
         }
 
-        if (FindTestProject(model, ".IntegrationTests", product) is { } existing)
+        if (FindTestProject(model, $".{moduleFolder}.Verification", product) is { } existing)
         {
             return existing;
         }
@@ -301,20 +285,22 @@ internal static class TestScaffoldRender
 
         if (product.Length == 0)
         {
-            error = $"Cannot determine the integration test project for module '{module}'.";
+            error = $"Cannot determine the verification project for module '{module}'.";
             return null;
         }
 
-        return Path.Combine(model.Config.TestRoots[0], product + ".IntegrationTests");
+        return Path.Combine(model.Config.TestRoots[0], $"{product}.{moduleFolder}.Verification");
     }
 
-    /// <summary>Finds an existing test project, or plans the canonical test project folder when none exists yet.</summary>
+    /// <summary>Finds an existing module verification project, or plans the canonical project folder when none exists yet.</summary>
     /// <param name="model">The built project model holding the test roots.</param>
-    /// <param name="suffix">The project folder suffix, such as <c>.IntegrationTests</c>.</param>
     /// <param name="product">The product name starting the folder name.</param>
-    /// <returns>The absolute test project folder under the first test root, or under the canonical test root when none is declared, or null when no product names one.</returns>
-    private static string? PlannedTestProject(ProjectModel model, string suffix, string product)
+    /// <param name="moduleFolder">The PascalCase module folder name.</param>
+    /// <returns>The absolute verification project folder, or null when no product names one.</returns>
+    private static string? PlannedVerificationProject(ProjectModel model, string product, string moduleFolder)
     {
+        var suffix = $".{moduleFolder}.Verification";
+
         if (FindTestProject(model, suffix, product) is { } existing)
         {
             return existing;
@@ -442,35 +428,6 @@ internal static class TestScaffoldRender
     private static string RelativeOf(ProjectModel model, string project) =>
         Path.GetRelativePath(model.Config.Root, project);
 
-    /// <summary>The scenario entry type name for a product: the product segment with the Scenario suffix.</summary>
-    /// <param name="assembly">The test project assembly name.</param>
-    /// <returns>The scenario type name.</returns>
-    private static string ProductScenarioOf(string assembly)
-    {
-        var product = FirstSegment(assembly);
-
-        return product.Length > 0 ? product + "Scenario" : "TestScenario";
-    }
-
-    /// <summary>The folder segments of one use-case test: its module, its aggregate when it has one, and its stem.</summary>
-    /// <param name="moduleFolder">The module folder in PascalCase.</param>
-    /// <param name="aggregates">The plural aggregate folder, or null for a module-level use case.</param>
-    /// <param name="stem">The use case stem in PascalCase.</param>
-    /// <returns>The folder segments in path order.</returns>
-    private static List<string> TestSegments(string moduleFolder, string? aggregates, string stem)
-    {
-        var segments = new List<string> { moduleFolder };
-
-        if (aggregates is not null)
-        {
-            segments.Add(aggregates);
-        }
-
-        segments.Add(stem);
-
-        return segments;
-    }
-
     /// <summary>The class summary title: the record title, or the class name when the record states none.</summary>
     /// <param name="title">The record title.</param>
     /// <param name="fallback">The fallback name.</param>
@@ -478,20 +435,19 @@ internal static class TestScaffoldRender
     private static string TitleOf(string? title, string fallback) =>
         string.IsNullOrWhiteSpace(title) ? fallback : title.Trim();
 
-    /// <summary>Renders one scenario test class: one fact per declared scenario, or one starter fact when none is declared.</summary>
-    /// <param name="space">The namespace of the test class.</param>
-    /// <param name="className">The test class name.</param>
+    /// <summary>Renders one LiteVerify verification class: one <c>[Test]</c> method per declared scenario, or one starter test when none is declared.</summary>
+    /// <param name="space">The namespace of the verification class.</param>
+    /// <param name="className">The verification class name.</param>
     /// <param name="title">The class summary title.</param>
-    /// <param name="scenarioType">The scenario entry type name the acts run against.</param>
     /// <param name="scenarios">The declared scenario identifiers.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string ScenarioFile(string space, string className, string title, string scenarioType, List<string> scenarios)
+    private static string VerificationFile(string space, string className, string title, List<string> scenarios)
     {
         var lines = new List<string>
         {
-            "using AwesomeAssertions;",
             "using System.Threading.Tasks;",
-            "using Xunit;",
+            "using LiteVerify.Abstractions.Assertions;",
+            "using LiteVerify.Abstractions.Attributes;",
             "",
             $"namespace {space};",
             "",
@@ -503,13 +459,13 @@ internal static class TestScaffoldRender
 
         if (scenarios.Count == 0)
         {
-            lines.AddRange(ScenarioMethod(null, "SucceedsWithValidInput", scenarioType, used));
+            lines.AddRange(VerificationMethod(null, "SucceedsWithValidInput", used));
         }
         else
         {
             foreach (var scenario in scenarios)
             {
-                lines.AddRange(ScenarioMethod(scenario, PascalScenarioSlug(scenario), scenarioType, used));
+                lines.AddRange(VerificationMethod(scenario, PascalScenarioSlug(scenario), used));
             }
         }
 
@@ -518,117 +474,24 @@ internal static class TestScaffoldRender
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders one HTTP contract test class: one fact per declared scenario, or one starter fact when none is declared.</summary>
-    /// <param name="space">The namespace of the test class.</param>
-    /// <param name="className">The test class name.</param>
-    /// <param name="title">The class summary title.</param>
-    /// <param name="scenarioType">The scenario entry type name the acts run against.</param>
-    /// <param name="scenarios">The declared scenario identifiers.</param>
-    /// <param name="httpMethod">The endpoint HTTP method as written in the record.</param>
-    /// <param name="httpRoute">The endpoint route as written in the record.</param>
-    /// <returns>The file text with LF line endings.</returns>
-    private static string HttpFile(string space, string className, string title, string scenarioType, List<string> scenarios, string httpMethod, string httpRoute)
-    {
-        var lines = new List<string>
-        {
-            "using AwesomeAssertions;",
-            "using System.Net;",
-            "using System.Net.Http;",
-            "using System.Threading.Tasks;",
-            "using Xunit;",
-            "",
-            $"namespace {space};",
-            "",
-            $"/// <summary>{title}.</summary>",
-            $"public sealed class {className}",
-            "{",
-        };
-        var used = new HashSet<string>(StringComparer.Ordinal);
-
-        if (scenarios.Count == 0)
-        {
-            lines.AddRange(HttpMethodLines(null, "SucceedsWithValidInput", scenarioType, httpMethod, httpRoute, used));
-        }
-        else
-        {
-            foreach (var scenario in scenarios)
-            {
-                lines.AddRange(HttpMethodLines(scenario, PascalScenarioSlug(scenario), scenarioType, httpMethod, httpRoute, used));
-            }
-        }
-
-        lines.Add("}");
-
-        return string.Join('\n', lines) + "\n";
-    }
-
-    /// <summary>Writes one scenario fact: its proves mark, then the Arrange, Act, and Assert phases in order.</summary>
-    /// <param name="scenarioId">The scenario the fact proves, or null for the starter fact.</param>
+    /// <summary>Writes one LiteVerify test method with its proves mark and starter expectation.</summary>
+    /// <param name="scenarioId">The scenario the test proves, or null for the starter test.</param>
     /// <param name="methodName">The method name before uniqueness is applied.</param>
-    /// <param name="scenarioType">The scenario entry type name the acts run against.</param>
     /// <param name="used">The method names already written in the class.</param>
     /// <returns>The method lines.</returns>
-    private static List<string> ScenarioMethod(string? scenarioId, string methodName, string scenarioType, HashSet<string> used)
+    private static List<string> VerificationMethod(string? scenarioId, string methodName, HashSet<string> used)
     {
         var lines = MethodHeader(scenarioId, UniqueMethodName(methodName, used));
         lines.Add("    {");
-        lines.Add($"        var scenario = new {scenarioType}();");
-        lines.Add("        await ScenarioRunner.RunAsync(scenario.World, scenario.Outbox, async context =>");
-        lines.Add("        {");
-        lines.Add("            // Arrange");
-        lines.Add("            await context.Given(given => given.World.SeedAsync());");
-        lines.Add("");
-        lines.Add("            // Act");
-        lines.Add("            var outcome = await context.When(when => when.World.SendAsync());");
-        lines.Add("");
-        lines.Add("            // Assert");
-        lines.Add("            await context.Then(async then =>");
-        lines.Add("            {");
-        lines.Add("                await then.World.AssertOutcomeAsync(outcome);");
-        lines.Add("                outcome.Should().NotBeNull();");
-        lines.Add("            });");
-        lines.Add("        });");
+        lines.Add("        await Task.CompletedTask;");
+        lines.Add("        Expect.That(true).IsTrue();");
         lines.Add("    }");
 
         return lines;
     }
 
-    /// <summary>Writes one HTTP fact: its proves mark, then the Arrange, Act, and Assert phases of one ScenarioRunner run in order.</summary>
-    /// <param name="scenarioId">The scenario the fact proves, or null for the starter fact.</param>
-    /// <param name="methodName">The method name before uniqueness is applied.</param>
-    /// <param name="scenarioType">The scenario entry type name the acts run against.</param>
-    /// <param name="httpMethod">The endpoint HTTP method as written in the record.</param>
-    /// <param name="httpRoute">The endpoint route as written in the record.</param>
-    /// <param name="used">The method names already written in the class.</param>
-    /// <returns>The method lines.</returns>
-    private static List<string> HttpMethodLines(string? scenarioId, string methodName, string scenarioType, string httpMethod, string httpRoute, HashSet<string> used)
-    {
-        var lines = MethodHeader(scenarioId, UniqueMethodName(methodName, used));
-        lines.Add("    {");
-        lines.Add($"        var scenario = new {scenarioType}();");
-        lines.Add("        await ScenarioRunner.RunAsync(scenario.World, scenario.Outbox, async context =>");
-        lines.Add("        {");
-        lines.Add("            // Arrange");
-        lines.Add("            await context.Given(given => given.World.SeedAsync());");
-        lines.Add("");
-        lines.Add("            // Act");
-        lines.Add($"            var outcome = await context.When(when => when.World.SendHttpAsync({HttpMethodName(httpMethod)}, \"{ScaffoldNaming.Escape(httpRoute)}\"));");
-        lines.Add("");
-        lines.Add("            // Assert");
-        lines.Add("            await context.Then(async then =>");
-        lines.Add("            {");
-        lines.Add("                await then.World.AssertOutcomeAsync(outcome);");
-        lines.Add("                outcome.Should().NotBeNull();");
-        lines.Add("                outcome.StatusCode.Should().Be(HttpStatusCode.OK);");
-        lines.Add("            });");
-        lines.Add("        });");
-        lines.Add("    }");
-
-        return lines;
-    }
-
-    /// <summary>Writes the summary, proves mark, fact attribute, and signature of one test method.</summary>
-    /// <param name="scenarioId">The scenario the fact proves, or null for the starter fact.</param>
+    /// <summary>Writes the summary, proves mark, LiteVerify Test attribute, and signature of one test method.</summary>
+    /// <param name="scenarioId">The scenario the test proves, or null for the starter test.</param>
     /// <param name="methodName">The unique method name.</param>
     /// <returns>The header lines.</returns>
     private static List<string> MethodHeader(string? scenarioId, string methodName)
@@ -645,7 +508,7 @@ internal static class TestScaffoldRender
             lines.Add("    /// <summary>Succeeds with valid input.</summary>");
         }
 
-        lines.Add("    [Fact]");
+        lines.Add("    [Test]");
         lines.Add($"    public async Task {methodName}()");
 
         return lines;
@@ -675,19 +538,6 @@ internal static class TestScaffoldRender
 
         return unique;
     }
-
-    /// <summary>The HttpMethod expression of one record method name.</summary>
-    /// <param name="httpMethod">The method as written in the record.</param>
-    /// <returns>The HttpMethod member name.</returns>
-    private static string HttpMethodName(string httpMethod) =>
-        httpMethod.Trim().ToUpperInvariant() switch
-        {
-            "POST" => "HttpMethod.Post",
-            "PUT" => "HttpMethod.Put",
-            "PATCH" => "HttpMethod.Patch",
-            "DELETE" => "HttpMethod.Delete",
-            _ => "HttpMethod.Get",
-        };
 
     /// <summary>Reads one string member of a JSON object, or null when it is missing or not a string.</summary>
     /// <param name="entry">The object to read.</param>

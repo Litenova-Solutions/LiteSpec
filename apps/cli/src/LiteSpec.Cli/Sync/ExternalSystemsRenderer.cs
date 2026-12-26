@@ -1269,14 +1269,14 @@ static class ExternalSystemsRenderer
         return @namespace + ".Ports." + portName;
     }
 
-    /// <summary>The namespace of the generated port stub of one system: the module unit-test project Support/Ports namespace of the port.</summary>
+    /// <summary>The namespace of the generated port stub of one system: the module verification project Support/Ports namespace of the port.</summary>
     /// <param name="moduleNamespace">The C# namespace of the owning module.</param>
     /// <param name="portName">The closed port name of the system.</param>
     /// <returns>The stub namespace.</returns>
     private static string StubNamespaceOf(string moduleNamespace, string portName) =>
-        $"{moduleNamespace}.UnitTests.Support.Ports.{portName}";
+        $"{moduleNamespace}.Verification.Support.Ports.{portName}";
 
-    /// <summary>The folder of the generated port stub of one system: the Support/Ports folder of the module unit-test project beside the module source folder.</summary>
+    /// <summary>The folder of the generated port stub of one system: the Support/Ports folder of the module verification project beside the module source folder.</summary>
     /// <param name="root">The consumer root.</param>
     /// <param name="moduleFolder">The resolved folder of the system's module.</param>
     /// <param name="portName">The closed port name of the system.</param>
@@ -1291,10 +1291,10 @@ static class ExternalSystemsRenderer
             && Directory.GetParent(trimmed)?.Parent is { } sourceFolder
             && Directory.GetParent(sourceFolder.FullName) is { } apiFolder)
         {
-            return Path.Combine(apiFolder.FullName, "tests", folderName + ".UnitTests", "Support", "Ports", portName);
+            return Path.Combine(apiFolder.FullName, "tests", folderName + ".Verification", "Support", "Ports", portName);
         }
 
-        return Path.Combine(root, "apps", "api", "tests", folderName + ".UnitTests", "Support", "Ports", portName);
+        return Path.Combine(root, "apps", "api", "tests", folderName + ".Verification", "Support", "Ports", portName);
     }
 
     /// <summary>The capability stem of one closed port name: the name without its closed singular role suffix, such as Text for TextGateway.</summary>

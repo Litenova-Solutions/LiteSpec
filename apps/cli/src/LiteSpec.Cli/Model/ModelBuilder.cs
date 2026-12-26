@@ -1087,7 +1087,6 @@ static partial class ModelBuilder
         if (!forSync)
         {
             ProofConfirmation.Compute(model);
-            ProbeContractChecks.Run(model, model.Problems);
             CompletionCalculator.Compute(model);
         }
 

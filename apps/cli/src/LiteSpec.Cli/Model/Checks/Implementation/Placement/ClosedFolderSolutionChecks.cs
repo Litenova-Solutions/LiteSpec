@@ -484,7 +484,8 @@ internal static partial class ClosedFolderChecks
 
         if (parts.Length == 2)
         {
-            return Segment(1, "WithheldTests")
+            return Segment(1, "Verification")
+                || Segment(1, "WithheldTests")
                 || Segment(1, "IntegrationTests")
                 || Segment(1, "AcceptanceTests")
                 || Segment(1, "ArchitectureTests")
@@ -494,6 +495,16 @@ internal static partial class ClosedFolderChecks
         if (parts.Length != 3)
         {
             return false;
+        }
+
+        if (Segment(2, "Verification"))
+        {
+            return Segment(1, "Kernel")
+                || Segment(1, "CrossModule")
+                || Segment(1, "Flows")
+                || modules.Count == 0
+                || modules.Any(declared => SameName(parts[1], declared))
+                || IsRulebookSegmentName(parts[1], rulebookModels);
         }
 
         if (Segment(1, "Kernel") && Segment(2, "UnitTests"))

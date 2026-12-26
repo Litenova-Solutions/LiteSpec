@@ -58,10 +58,14 @@ public static class KindReader
     /// <summary>The attribute names that mark a test method.</summary>
     private static readonly HashSet<string> TestAttributeNames = new HashSet<string>(StringComparer.Ordinal)
     {
+        "Test",
+        "Case",
+        "Property",
+        "Simulation",
+        "Theorem",
         "Fact",
         "Theory",
         "Scenario",
-        "Test",
         "TestCase",
         "TestCaseSource",
         "TestMethod",

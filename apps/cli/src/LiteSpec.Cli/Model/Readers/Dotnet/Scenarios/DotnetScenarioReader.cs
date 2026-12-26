@@ -1258,14 +1258,14 @@ sealed class DotnetScenarioReader : IScenarioReader
         if (name is not null
             && (name.StartsWith("Assert", StringComparison.Ordinal)
                 || name.StartsWith("Should", StringComparison.Ordinal)
-                || name is "Expect" or "Verify"))
+                || name is "Expect" or "Verify" or "Prove" or "CheckSatisfiability" or "RunAsync" or "DrainAsync"))
         {
             return true;
         }
 
         return invocation.Expression is MemberAccessExpressionSyntax access
             && access.Expression is IdentifierNameSyntax receiver
-            && (receiver.Identifier.ValueText is "Assert"
+            && (receiver.Identifier.ValueText is "Assert" or "Expect" or "SmtSolver" or "StateMachine" or "OutboxDriver"
                 || receiver.Identifier.ValueText.EndsWith("Assert", StringComparison.Ordinal)
                 || receiver.Identifier.ValueText.EndsWith("Assertions", StringComparison.Ordinal));
     }

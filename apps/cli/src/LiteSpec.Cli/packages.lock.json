@@ -69,13 +69,13 @@
       "litespec.model.roslyn": {
         "type": "Project",
         "dependencies": {
-          "LiteSpec.Model": "[7.0.0-dev.20261225021000, )"
+          "LiteSpec.Model": "[7.0.0-dev.20261226183500, )"
         }
       },
       "litespec.standards": {
         "type": "Project",
         "dependencies": {
-          "LiteSpec.Model": "[7.0.0-dev.20261225021000, )",
+          "LiteSpec.Model": "[7.0.0-dev.20261226183500, )",
           "Markdig": "[1.4.0, )"
         }
       },

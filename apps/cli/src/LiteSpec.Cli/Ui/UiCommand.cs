@@ -1,4 +1,4 @@
-namespace LiteSpec.Cli.Audit;
+namespace LiteSpec.Cli.Ui;
 
 /// <summary>The <c>litespec ui</c> command: manages controlled UI registry items.</summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>

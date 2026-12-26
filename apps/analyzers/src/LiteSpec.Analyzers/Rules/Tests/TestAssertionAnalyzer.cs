@@ -90,7 +90,7 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
             name = name.Substring(0, name.Length - suffix.Length);
         }
 
-        return name is "Fact" or "Theory" or "Scenario" or "Test" or "TestCase" or "TestCaseSource" or "TestMethod" or "DataTestMethod";
+        return name is "Fact" or "Theory" or "Scenario" or "Test" or "Case" or "Property" or "Simulation" or "Theorem" or "TestCase" or "TestCaseSource" or "TestMethod" or "DataTestMethod";
     }
 
     /// <summary>
@@ -271,7 +271,8 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     /// <param name="typeName">The name of the containing type, or null when the target has none.</param>
     /// <returns>True when the type name is an assertion library type; otherwise false.</returns>
     private static bool IsAssertionLibraryType(string? typeName) =>
-        typeName == "Assert" || (typeName?.EndsWith("Assertions", StringComparison.Ordinal) ?? false);
+        typeName is "Assert" or "Expect" or "SmtSolver" or "StateMachine" or "OutboxDriver"
+        || (typeName?.EndsWith("Assertions", StringComparison.Ordinal) ?? false);
 
     /// <summary>Returns true when the type is an assertion library type by name or by AwesomeAssertions or FluentAssertions namespace; otherwise false.</summary>
     /// <param name="type">The containing type under inspection, or null when the target has none.</param>
@@ -287,7 +288,7 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     {
         for (var current = namespaceSymbol; current is { IsGlobalNamespace: false }; current = current.ContainingNamespace)
         {
-            if (current.Name is "AwesomeAssertions" or "FluentAssertions")
+            if (current.Name is "LiteVerify" or "AwesomeAssertions" or "FluentAssertions")
             {
                 return true;
             }

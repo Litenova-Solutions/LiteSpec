@@ -1,19 +1,12 @@
-using LiteSpec.Cli.Audit;
-using LiteSpec.Cli.Audit.Semantic;
-using LiteSpec.Cli.Book;
-using LiteSpec.Cli.Design;
-using LiteSpec.Cli.Explore;
 using LiteSpec.Cli.Hook;
 using LiteSpec.Cli.Init;
 using LiteSpec.Cli.Model;
-using LiteSpec.Cli.PlanWaves;
 using LiteSpec.Cli.RecordEditing;
 using LiteSpec.Cli.Rules;
 using LiteSpec.Cli.Serve;
 using LiteSpec.Cli.Sync;
-using LiteSpec.Cli.Verify.Adversarial;
+using LiteSpec.Cli.Ui;
 using LiteSpec.Cli.Verify.Persistence;
-using LiteSpec.Cli.Verify.Probes;
 using LiteSpec.Cli.Verify.Production;
 using LiteSpec.Standards;
 
@@ -31,11 +24,9 @@ static partial class CliEntry
           init      Write .litespec/project.yaml and optional starter from a preset.
           record    Create, rename, query, inspect edges, or list rules for records (new|rename|query|edges|rules).
           sync      Format records, render derived files, generate sealed code, write AGENTS.md and .agents/rules/, or scaffold a slice (--check, --clients, --module <module>, --kind <kind>, --scaffold <id>).
-          check     Run the closed-world static gate: schema, graph, placement, design smells, sync freshness, waivers, and prose review (--since <ref>, --review).
-          plan      Generate a disjoint plan-compile wave ledger from the model graph, findings, or diff (--format ledger, --from-findings <path>, --since <ref>).
-          verify    Run full factory verification by default, or one lane (--probes, --adversarial, --persistence, --production, --ui, --explore).
+          check     Run the closed-world static gate: schema, graph, placement, sync freshness, waivers, and prose review (--since <ref>, --review).
+          verify    Run factory verification via LiteVerify/dotnet test, or one lane (--persistence, --production).
           ui        Manage UI registry items (registry list|show|add|diff|upgrade).
-          book      Generate the project book from the records.
           serve     Serve the warm project model over MCP or call a warm tool (serve call).
 
         Harness callback:
@@ -61,12 +52,10 @@ static partial class CliEntry
 
     /// <summary>The usage text printed for <c>litespec check</c>.</summary>
     const string CheckUsage = """
-        Usage: litespec check [--root <consumer>] [--format json] [--release] [--since <ref>] [--changed [<ref>]] [--module <module>] [--only-paths <paths...>] [--record-proof] [--review] [--intent] [--design] [--strict] [--semantic] [--verbose] [--help]
+        Usage: litespec check [--root <consumer>] [--format json] [--release] [--since <ref>] [--changed [<ref>]] [--module <module>] [--only-paths <paths...>] [--record-proof] [--review] [--intent] [--strict] [--verbose] [--help]
 
-        Runs the closed-world static gate: schema, graph, placement whitelists, sync freshness, waivers, and code traceability.
+        Runs the closed-world static gate: schema, graph, placement, sync freshness, waivers, and code traceability.
         With --review it reports prose quality findings (level R) and intent provenance advisories.
-        With --design it runs the pre-code specification-smell gate and projected sync readiness.
-        With --semantic it writes the semantic review packets for changed use cases since --since <ref>.
 
         Exit codes: 0 no open blocking finding, 1 an open blocking finding, 2 usage error or unreadable record, 3 no blocking finding but incomplete inspection.
         """;
@@ -93,10 +82,8 @@ static partial class CliEntry
                 "record" => Record(rest),
                 "sync" => SyncCommand.Run(rest),
                 "check" => Check(rest),
-                "plan" => PlanCommand.Run(rest),
                 "verify" => Verify(rest),
                 "ui" => UiCommand.Run(rest),
-                "book" => BookCommand.Run(rest),
                 "serve" => ServeCommand.Run(rest),
                 "hook" => HookCommand.Run(rest),
                 _ => Unknown(args[0]),
@@ -134,7 +121,7 @@ static partial class CliEntry
         };
     }
 
-    /// <summary>Runs <c>litespec check</c>, dispatching --review, --design, --semantic, or the full closed-world static check.</summary>
+    /// <summary>Runs <c>litespec check</c>, dispatching --review or the full closed-world static check.</summary>
     /// <param name="args">The arguments after <c>check</c>.</param>
     /// <returns>The check exit code.</returns>
     static int Check(string[] args)
@@ -150,33 +137,16 @@ static partial class CliEntry
             return ModelCommand.Run(["review", .. WithoutFlag(args, "--review")]);
         }
 
-        if (args.Contains("--design", StringComparer.Ordinal))
-        {
-            return DesignCheckCommand.Run(["check", .. WithoutFlag(args, "--design")]);
-        }
-
-        if (args.Contains("--semantic", StringComparer.Ordinal))
-        {
-            return SemanticCommand.Run(WithoutFlag(args, "--semantic"));
-        }
-
         return ModelCommand.Run(["check", .. args]);
     }
 
-    /// <summary>
-    ///     Runs <c>litespec verify</c>: full factory verification by default, or one named lane
-    ///     (--probes, --adversarial, --persistence, --production, --ui, or --explore).
-    /// </summary>
+    /// <summary>Runs <c>litespec verify</c>: factory verification by default, or one named lane (--persistence or --production).</summary>
     /// <param name="args">The arguments after <c>verify</c>.</param>
     /// <returns>The command's exit code.</returns>
     static int Verify(string[] args) => args switch
     {
-        _ when args.Contains("--probes", StringComparer.Ordinal) => VerifyCommand.Run(WithoutFlag(args, "--probes")),
-        _ when args.Contains("--adversarial", StringComparer.Ordinal) => AdversarialCommand.Run(args),
         _ when args.Contains("--persistence", StringComparer.Ordinal) => PersistenceCompatCommand.Run(WithoutFlag(args, "--persistence")),
         _ when args.Contains("--production", StringComparer.Ordinal) => ProductionSmokeCommand.Run(WithoutFlag(args, "--production")),
-        _ when args.Contains("--ui", StringComparer.Ordinal) => AuditCommand.Run(WithoutFlag(args, "--ui")),
-        _ when args.Contains("--explore", StringComparer.Ordinal) => ExploreCommand.Run(WithoutFlag(args, "--explore")),
         _ => DispatchFullVerify(args),
     };
 

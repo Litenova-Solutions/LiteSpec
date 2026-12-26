@@ -273,16 +273,8 @@ static partial class SyncPlan
             AddModule("notifications");
             AddModule("settings-accessors");
 
-            if (dialect == "efcore")
-            {
-                AddModule("efcore-repositories");
-                AddModule("efcore-configurations");
-            }
-            else
-            {
-                AddModule("marten-repositories");
-                AddModule("marten-configurations");
-            }
+            AddModule("efcore-repositories");
+            AddModule("efcore-configurations");
 
             AddModule("read-models");
             AddModule("read-model-projectors");
@@ -303,12 +295,7 @@ static partial class SyncPlan
             }
 
             targets.Add(new SyncTarget("cast", "dotnet", $"apps/api/src/{product}.Platform/Http", $"{product}.Platform.Http", dialect));
-            targets.Add(new SyncTarget("calculation-examples", "dotnet", $"apps/api/tests/{product}.{{Module}}.UnitTests/Calculations", $"{product}.{{Module}}.UnitTests.Calculations", dialect));
-            targets.Add(new SyncTarget("scenario-harness", "dotnet", $"apps/api/tests/{product}.IntegrationTests/Support", $"{product}.IntegrationTests.Support", dialect));
-            targets.Add(new SyncTarget("scenario-tests", "dotnet", $"apps/api/tests/{product}.IntegrationTests/{{Module}}/Scenarios", $"{product}.IntegrationTests.{{Module}}.Scenarios", dialect));
-            targets.Add(ResolveWithheldTarget(
-                config.Root,
-                new SyncTarget("withheld-tests", "dotnet", $".litespec/proof/withheld/{product}.WithheldTests", $"{product}.WithheldTests", dialect)));
+            targets.Add(new SyncTarget("calculation-examples", "dotnet", $"apps/api/tests/{product}.{{Module}}.Verification/Calculations", $"{product}.{{Module}}.Verification.Calculations", dialect));
         }
 
         if (config.Stacks.Contains("svelte", StringComparer.OrdinalIgnoreCase))
@@ -320,7 +307,6 @@ static partial class SyncPlan
                 targets.Add(new SyncTarget("screen-data-slices", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
                 targets.Add(new SyncTarget("screen-forms", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
                 targets.Add(new SyncTarget("screen-shells", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
-                targets.Add(new SyncTarget("browser-scenario-harness", "svelte", "apps/web/tests/scenarios", "", ""));
                 targets.Add(new SyncTarget("cast", "svelte", "apps/web/src/lib/app/dev", "", ""));
             }
             else
@@ -338,7 +324,6 @@ static partial class SyncPlan
                     targets.Add(new SyncTarget("screen-data-slices", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
                     targets.Add(new SyncTarget("screen-forms", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
                     targets.Add(new SyncTarget("screen-shells", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
-                    targets.Add(new SyncTarget("browser-scenario-harness", "svelte", $"{rel}/tests/scenarios", "", ""));
                     targets.Add(new SyncTarget("cast", "svelte", $"{rel}/src/lib/app/dev", "", ""));
                 }
             }
@@ -672,9 +657,7 @@ static partial class SyncPlan
 
                     try
                     {
-                        var effectiveTarget = string.Equals(target.Kind, "withheld-tests", StringComparison.OrdinalIgnoreCase)
-                            ? ResolveWithheldTarget(model.Config.Root, target)
-                            : target;
+                        var effectiveTarget = target;
                         slot.EffectiveTarget = effectiveTarget;
 
                         if (Validate(model.Config, effectiveTarget, out var error) is false)
@@ -1008,12 +991,6 @@ static partial class SyncPlan
                 CollectDomainExceptions(model, target, files);
                 return files;
             }
-            case "marten-repositories":
-            {
-                var files = new List<SyncedFile>();
-                CollectMartenRepositories(model, target, files);
-                return files;
-            }
             case "efcore-repositories":
             {
                 var files = new List<SyncedFile>();
@@ -1056,22 +1033,10 @@ static partial class SyncPlan
                 CollectAggregateTransitions(model, target, files);
                 return files;
             }
-            case "scenario-harness":
-            {
-                var files = new List<SyncedFile>();
-                CollectScenarioHarness(model, target, files);
-                return files;
-            }
             case "efcore-configurations":
             {
                 var files = new List<SyncedFile>();
                 CollectEfCoreConfigurations(model, target, files);
-                return files;
-            }
-            case "marten-configurations":
-            {
-                var files = new List<SyncedFile>();
-                CollectMartenConfigurations(model, target, files);
                 return files;
             }
             case "read-models":
@@ -1182,18 +1147,6 @@ static partial class SyncPlan
                 CollectTelemetryWiring(model, target, files, errors);
                 return files;
             }
-            case "scenario-tests":
-            {
-                var files = new List<SyncedFile>();
-                CollectScenarioTests(model, target, files, errors);
-                return files;
-            }
-            case "browser-scenario-harness":
-            {
-                var files = new List<SyncedFile>();
-                CollectBrowserScenarioHarness(model, target, files, errors);
-                return files;
-            }
             case "command-handlers":
             {
                 var files = new List<SyncedFile>();
@@ -1244,12 +1197,6 @@ static partial class SyncPlan
             }
             case "closed-sets":
                 return RenderClosedSets(model, target);
-            case "withheld-tests":
-            {
-                var files = new List<SyncedFile>();
-                CollectWithheldTests(model, target, files, errors);
-                return files;
-            }
             case "stored-contracts":
             {
                 var files = new List<SyncedFile>();
@@ -3273,7 +3220,6 @@ static partial class SyncPlan
         HashSet<string> deleted,
         List<DeletedFile> deletions)
     {
-        CollectLegacyWithheldDeletions(model, produced, deleted, deletions);
         CollectLegacyGeneratedFolderDeletions(model, produced, deleted, deletions);
         CollectLegacyProjectorDeletions(model, produced, deleted, deletions);
         CollectLegacyUnprefixedStemDeletions(model, produced, deleted, deletions);

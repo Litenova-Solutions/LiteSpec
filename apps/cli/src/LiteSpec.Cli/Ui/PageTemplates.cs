@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using LiteSpec.Cli.Audit;
 
 namespace LiteSpec.Cli.Ui;
 

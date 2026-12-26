@@ -106,6 +106,7 @@ public static class ArchitectureLayerResolver
             case "WORKER": return ArchitectureLayer.Worker;
             case "TEST": return ArchitectureLayer.Test;
             case "TESTS": return ArchitectureLayer.Test;
+            case "VERIFICATION": return ArchitectureLayer.Test;
             case "UNKNOWN": return ArchitectureLayer.Unknown;
             default: return ArchitectureLayer.Unknown;
         }
@@ -121,7 +122,8 @@ public static class ArchitectureLayerResolver
     /// <returns>The layer named by the last assembly name segments, or None when none names one.</returns>
     public static ArchitectureLayer FromAssemblyName(string assemblyName)
     {
-        if (EndsWithSegment(assemblyName, "Tests")
+        if (EndsWithSegment(assemblyName, "Verification")
+            || EndsWithSegment(assemblyName, "Tests")
             || EndsWithSegment(assemblyName, "Test")
             || EndsWithSegment(assemblyName, "UnitTests")
             || EndsWithSegment(assemblyName, "IntegrationTests")

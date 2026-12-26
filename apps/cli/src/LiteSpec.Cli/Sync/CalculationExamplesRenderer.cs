@@ -13,7 +13,7 @@ namespace LiteSpec.Cli.Sync;
 ///     in its own file, and one top-level static examples class in a sibling file
 ///     holding the scenario identifier constant and one method that returns every
 ///     example row verbatim as a plain row list. The sync plan writes these files
-///     into the <c>{Product}.{Module}.UnitTests</c> Calculations folder, beside the
+///     into the <c>{Product}.{Module}.Verification</c> Calculations folder, beside the
 ///     hand-written calculation examples tests that read these rows. Numeric
 ///     columns render as decimal literals, so expected money outputs never pass
 ///     through binary floats.
@@ -542,6 +542,15 @@ static partial class SyncPlan
         {
             var module = group.Key;
             var folder = ResolveDotnetFolder(model.Config.Root, target, module);
+            var projectFolder = Directory.GetParent(folder)?.FullName;
+
+            if (projectFolder is null
+                || !Directory.Exists(projectFolder)
+                || !Directory.EnumerateFiles(projectFolder, "*.csproj", SearchOption.TopDirectoryOnly).Any())
+            {
+                continue;
+            }
+
             var examplesNamespace = SyncNaming.ResolveModule(target.Namespace, module);
 
             foreach (var rendered in CalculationExamplesRenderer.RenderDotnetFiles(

@@ -4,7 +4,7 @@ using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 
-namespace LiteSpec.Cli.Audit;
+namespace LiteSpec.Cli.Ui;
 
 /// <summary>The <c>litespec ui registry</c> command: list, add, diff and upgrade the UI Registry items of this release, offline.</summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>

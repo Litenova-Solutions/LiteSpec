@@ -531,12 +531,6 @@ internal static class Descriptors
         "'{0}' is a collection of typed identifier '{1}'; compare the underlying value in the query instead",
         "A Contains inside a queryable expression compares the underlying value of each typed identifier, never the identifier itself, because the database driver cannot send a typed identifier collection as a parameter.");
 
-    /// <summary>The LS2033 descriptor: LoadMany on a typed-identifier document.</summary>
-    public static readonly DiagnosticDescriptor LS2033 = Create("LS2033", LayersCategory, TypedIdentifierDocumentLoads,
-        "LoadMany on a typed-identifier document",
-        "'{0}' cannot load many '{1}' documents identified by a typed identifier; load one at a time or query by the underlying value",
-        "Marten refuses a multi-load of documents whose id member is a typed identifier, so the read loads one document at a time or queries by the underlying value.");
-
     /// <summary>The LS2034 descriptor: Mediator call without explicit mediation settings.</summary>
     public static readonly DiagnosticDescriptor LS2034 = Create("LS2034", LayersCategory, HandlerMediationSettings,
         "Mediator call without explicit mediation settings",
@@ -752,15 +746,6 @@ internal static class Descriptors
         "Development seed type compiled without DEBUG",
         "Seed type '{0}' must compile only inside #if DEBUG",
         "Every type carrying a seeds mark compiles only in DEBUG builds so development seed code cannot ship in release binaries.");
-
-    /// <summary>The LS2070 descriptor: Document load keyed by the underlying value instead of the typed identifier.</summary>
-    public static readonly DiagnosticDescriptor LS2070 = Create("LS2070", LayersCategory, TypedIdentifierDocumentLoads,
-        "Document load passes the underlying value instead of the typed identifier",
-        "'{0}' passes '{1}' as the identifier of '{2}', whose identifier is '{3}'; pass the typed identifier '{3}'",
-        "A Marten load, delete, or exists check on a document whose id member is a typed identifier passes that typed identifier, never its underlying Guid, string, or integer value and never a different typed identifier, because Marten keys the document by the typed identifier.");
-
-    /// <summary>The LS2070 descriptor under its semantic name: Document load keyed by the underlying value instead of the typed identifier.</summary>
-    public static readonly DiagnosticDescriptor TypedIdentifierLoadMismatch = LS2070;
 
     /// <summary>The LS2071 descriptor: Tenantless system identity dispatches a tenant-required message.</summary>
     public static readonly DiagnosticDescriptor LS2071 = Create("LS2071", LayersCategory, HandlerMediationSettings,
@@ -1003,65 +988,11 @@ internal static class Descriptors
         "Test '{0}' contains no assertion",
         "A test calls the behavior it proves and asserts the result, so a passing test proves something.");
 
-    /// <summary>The LS4002 descriptor: Scenario phase violates its role.</summary>
-    public static readonly DiagnosticDescriptor LS4002 = Create("LS4002", TestsCategory, ScenarioProof,
-        "Scenario phase violates its role",
-        "Test '{0}' performs '{1}' inside the '{2}' phase",
-        "Given sets up state without assertions, When executes one proved act without assertions, and Then observes state and events without sending commands.");
-
-    /// <summary>The LS4003 descriptor: Scenario When phase executes more than one proved act.</summary>
-    public static readonly DiagnosticDescriptor LS4003 = Create("LS4003", TestsCategory, ScenarioProof,
-        "Scenario When phase executes more than one proved act",
-        "Test '{0}' executes {1} proved acts inside one When block",
-        "A single-use-case scenario drives one act in When; move prerequisites to Given or split a second scenario.");
-
-    /// <summary>The LS4004 descriptor: Test constructs or resolves a handler or repository directly.</summary>
-    public static readonly DiagnosticDescriptor LS4004 = Create("LS4004", TestsCategory, ScenarioProof,
-        "Test constructs or resolves a handler or repository directly",
-        "Test '{0}' directly accesses '{1}' outside the test harness",
-        "Drive behavior through the mediator, endpoint, or Domain entry point and observe state through public queries or the test harness; do not construct or resolve handlers, mediators, or repositories directly, access persistence contexts such as DbContext or DocumentSession directly, use outbox contracts directly, resolve own-module ports directly, or use Substitute.For mocks of handlers, mediators, repositories, outbox contracts, own-module ports, or persistence contexts.");
-
-    /// <summary>The LS4005 descriptor: Scenario test accesses persistence context directly.</summary>
-    public static readonly DiagnosticDescriptor LS4005 = Create("LS4005", TestsCategory, ScenarioProof,
-        "Scenario test accesses persistence context directly",
-        "Test '{0}' directly accesses persistence type or call '{1}' outside Support or plumbing tests",
-        "Keep DbContext, document sessions, and raw SQL inside test harness Support types or dedicated persistence plumbing tests.");
-
-    /// <summary>The LS4006 descriptor: Test uses polling or sleep wait instead of deterministic drain.</summary>
-    public static readonly DiagnosticDescriptor LS4006 = Create("LS4006", TestsCategory, ScenarioProof,
-        "Test uses polling or sleep wait instead of deterministic drain",
-        "Test '{0}' calls '{1}'; use a deterministic outbox drain or manual clock instead",
-        "Disable background processors in tests and advance time or drain the outbox synchronously instead of sleeping or polling.");
-
     /// <summary>The LS4007 descriptor: Test contains a tautological or negated refusal assertion.</summary>
     public static readonly DiagnosticDescriptor LS4007 = Create("LS4007", TestsCategory, ScenarioProof,
         "Test contains a tautological or negated refusal assertion",
         "Test '{0}' uses a tautological or negated refusal assertion '{1}'",
         "Assert real observable outputs and assert refusal codes positively rather than with constant tautologies or negated refusal comparisons.");
-
-    /// <summary>The LS4008 descriptor: Test method declared inside a Support folder.</summary>
-    public static readonly DiagnosticDescriptor LS4008 = Create("LS4008", TestsCategory, TestSupportNoTests,
-        "Test method declared inside a Support folder",
-        "Test '{0}' is declared inside a Support folder; move tests into their mirrored feature or plumbing folder",
-        "Keep Support folders strictly for fixtures, harnesses, builders, drivers, and stubs with zero Fact, Theory, or Scenario test methods.");
-
-    /// <summary>The LS4009 descriptor: Test or support type violates naming conventions.</summary>
-    public static readonly DiagnosticDescriptor LS4009 = Create("LS4009", TestsCategory, TestNamingConventions,
-        "Test or support type violates naming conventions",
-        "Type '{0}' violates test naming conventions: {1}",
-        "Every test and support type uses a closed role suffix, avoids banned batch or vague fragments, and matches its file name.");
-
-    /// <summary>The LS4010 descriptor: Test method is missing Arrange, Act, or Assert phase comment.</summary>
-    public static readonly DiagnosticDescriptor LS4010 = Create("LS4010", TestsCategory, TestArrangeActAssert,
-        "Test method is missing Arrange, Act, or Assert phase comment",
-        "Test '{0}' {1}",
-        "Every non-generated Fact or Theory method marks its three phases with // Arrange, // Act, and // Assert comments in ascending order.");
-
-    /// <summary>The LS4011 descriptor: Acceptance test sends an unjustified raw HTTP request outside Support.</summary>
-    public static readonly DiagnosticDescriptor LS4011 = Create("LS4011", TestsCategory, ScenarioProof,
-        "Acceptance test sends an unjustified raw HTTP request",
-        "Call '{0}' bypasses the generated contract client without a justifying comment directly above it",
-        "Acceptance tests outside Support/ call typed HTTP drivers or the generated OpenAPI client; deliberate raw requests carry a justifying comment on the line directly above.");
 
     /// <summary>The LS5003 descriptor: Code element carries the wrong number of marks.</summary>
     public static readonly DiagnosticDescriptor LS5003 = Create("LS5003", TraceabilityCategory, PointToRecords,

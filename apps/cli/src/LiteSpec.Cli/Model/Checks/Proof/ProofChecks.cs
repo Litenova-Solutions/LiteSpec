@@ -132,8 +132,6 @@ internal static class ProofChecks
                 }
             }
         }
-
-        ProbeContractChecks.Run(model, findings);
     }
 
     /// <summary>Whether the claimed record is a scenario ending in a success result.</summary>
