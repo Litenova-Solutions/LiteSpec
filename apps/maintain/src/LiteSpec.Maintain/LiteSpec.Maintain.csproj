@@ -19,7 +19,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <InternalsVisibleTo Include="LiteSpec.Maintain.Tests" />
+        <InternalsVisibleTo Include="LiteSpec.Maintain.Verification" />
     </ItemGroup>
 
 </Project>

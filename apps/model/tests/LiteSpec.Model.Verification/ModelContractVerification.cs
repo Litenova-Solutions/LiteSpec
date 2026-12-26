@@ -1,0 +1,80 @@
+using LiteSpec.CommandLine;
+using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace LiteSpec.Model.Verification;
+
+/// <summary>Verifies core LiteSpec model layer resolution, naming, identifiers, and Roslyn test-kind recognition.</summary>
+public sealed class ModelContractVerification
+{
+    /// <summary>Verifies that <c>*.Verification</c> assemblies resolve natively to the Test architecture layer.</summary>
+    [Test]
+    public static void VerificationAssembliesResolveToTestLayer()
+    {
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("NightHall.Billing.Verification")).IsEqualTo(ArchitectureLayer.Test);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("LiteSpec.Cli.Verification")).IsEqualTo(ArchitectureLayer.Test);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Shop.Verification")).IsEqualTo(ArchitectureLayer.Test);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("NightHall.WebApi")).IsEqualTo(ArchitectureLayer.WebApi);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("NightHall.Worker")).IsEqualTo(ArchitectureLayer.Worker);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("NightHall.Billing")).IsEqualTo(ArchitectureLayer.None);
+    }
+
+    /// <summary>Verifies that <see cref="KindReader"/> classifies every LiteVerify attribute kind as <see cref="CodeKind.Test"/>.</summary>
+    [Test]
+    public static void KindReaderRecognizesAllLiteVerifyAttributes()
+    {
+        const string source = """
+            public sealed class SampleVerification
+            {
+                [Test] public void PlainTest() { }
+                [Case(1)] public void CaseTest(int value) { }
+                [Property] public void PropertyTest() { }
+                [Simulation] public void SimulationTest() { }
+                [Theorem] public void TheoremTest() { }
+                public void HelperMethod() { }
+            }
+            """;
+
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToDictionary(m => m.Identifier.ValueText);
+
+        Expect.That(KindReader.KindOf(methods["PlainTest"], KindContext.Empty)).IsEqualTo(CodeKind.Test);
+        Expect.That(KindReader.KindOf(methods["CaseTest"], KindContext.Empty)).IsEqualTo(CodeKind.Test);
+        Expect.That(KindReader.KindOf(methods["PropertyTest"], KindContext.Empty)).IsEqualTo(CodeKind.Test);
+        Expect.That(KindReader.KindOf(methods["SimulationTest"], KindContext.Empty)).IsEqualTo(CodeKind.Test);
+        Expect.That(KindReader.KindOf(methods["TheoremTest"], KindContext.Empty)).IsEqualTo(CodeKind.Test);
+        Expect.That(KindReader.KindOf(methods["HelperMethod"], KindContext.Empty)).IsNull();
+    }
+
+    /// <summary>Verifies identifier splitting and naming conversions.</summary>
+    [Test]
+    public static void IdentifiersAndNamingRoundTripCleanly()
+    {
+        var ok = Identifiers.TrySplit("scenario/draft-plan.valid-input-creates-draft", out var type, out var home, out var name);
+
+        Expect.That(ok).IsTrue();
+        Expect.That(type).IsEqualTo("scenario");
+        Expect.That(home).IsEqualTo("draft-plan");
+        Expect.That(name).IsEqualTo("valid-input-creates-draft");
+        Expect.That(Naming.Pascal("fee-concession")).IsEqualTo("FeeConcession");
+        Expect.That(Naming.Kebab("FeeConcession")).IsEqualTo("fee-concession");
+    }
+
+    /// <summary>Verifies CLI argument parsing splits flags, valued options, and positionals.</summary>
+    [Test]
+    public static void CliArgsParsesFlagsAndValuedOptions()
+    {
+        var parsed = CliArgs.Parse(
+            ["--check", "--module", "billing", "--format", "json"],
+            ["--check"],
+            ["--module", "--format"],
+            maxPositionals: 0);
+
+        Expect.That(parsed.Error).IsNull();
+        Expect.That(parsed.Has("--check")).IsTrue();
+        Expect.That(parsed.Value("--module")).IsEqualTo("billing");
+        Expect.That(parsed.Json).IsTrue();
+    }
+}

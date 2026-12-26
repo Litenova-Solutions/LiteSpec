@@ -1,6 +1,0 @@
-type: permission-set
-title: Permissions
-permissions:
-- id: permission/borrow-copy
-  title: Borrow copy
-  meaning: Borrow an available copy.

@@ -1,8 +1,0 @@
-type: role
-id: role/reader
-title: Reader
-summary: Readers act on their own loans and holds.
-scope: self
-excludes:
-- The reader acts on their own loans and holds only.
-- The reader manages no copy in the catalog.

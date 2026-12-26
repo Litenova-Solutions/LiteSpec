@@ -51,7 +51,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <InternalsVisibleTo Include="LiteSpec.Analyzers.Tests" />
+        <InternalsVisibleTo Include="LiteSpec.Analyzers.Verification" />
     </ItemGroup>
 
     <ItemGroup>

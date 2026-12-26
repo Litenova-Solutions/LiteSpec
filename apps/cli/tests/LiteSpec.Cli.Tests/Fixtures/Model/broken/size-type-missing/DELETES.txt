@@ -1,4 +1,0 @@
-.litespec/intent/problems/overdue-loans-pile-up/features/hold-queue/hold-queue.yaml
-.litespec/intent/problems/overdue-loans-pile-up/features/hold-queue/hold-queue.md
-.litespec/intent/problems/overdue-loans-pile-up/features/borrowing/borrowing.yaml
-.litespec/intent/problems/overdue-loans-pile-up/features/borrowing/borrowing.md

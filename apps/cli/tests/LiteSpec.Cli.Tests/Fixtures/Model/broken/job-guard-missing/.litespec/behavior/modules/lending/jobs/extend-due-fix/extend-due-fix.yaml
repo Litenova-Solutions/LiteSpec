@@ -1,8 +1,0 @@
-type: job
-id: job/lending.extend-due-fix
-title: Manual due fix
-kind: manual
-effects:
-  - sends: notification/lending.loan-due
-fulfills:
-  - requirement/borrowing.loan-period-days
