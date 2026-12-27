@@ -53,6 +53,15 @@ Mark domain concepts with their kernel role interfaces so any reader can disting
 - Value objects and closed value hierarchies implement `IValueObject`.
 - Lifecycle state hierarchies implement `IDomainState`.
 
+## Group Cohesive Properties into Value Objects and Entities
+
+Do not wait for nullability to introduce a Value Object or Child Entity. Group properties whenever they belong together by domain concept, context, or invariant:
+
+1. **Shared invariant:** Properties that are always validated, computed, or changed together belong in one immutable `IValueObject` (for example `Year` + `Month` -> `BillingPeriod`; `Amount` + `Currency` -> `Money`; `LegalName` + `AddressLines` + `Country` + `VatRegistration` -> `InvoiceParty`).
+2. **Conceptual cohesion:** When an aggregate root accumulates flat primitives that answer one distinct business question, extract a named `IValueObject` even when every field is required and non-nullable (for example `PlanPricing`, `PlanAllowance`, `VatBreakdown`, `PlanReference`, `ExternalSubscriptionReference`). The aggregate root should read as a small composition of domain concepts rather than a 15-field property bag.
+3. **Value Object vs Child Entity:** If the grouped concept has no identity of its own and is replaced wholesale when changed, model it as an immutable `IValueObject` under `ValueObjects/`. If it keeps a stable identity across mutations over time (for example an event session or ticket item inside an order), model it as a child `IEntity` under `Entities/`.
+4. **Avoid over-fragmentation:** Wrap a single primitive only when it enforces a typed identity, a closed set, or a format/domain invariant (`PlanId`, `PlanCode`, `EuVatNumber`, `InvoiceNumber`). Leave plain counts, booleans, and timestamps unwrapped when they have no standalone invariant.
+
 ## Eliminate Nullability and Primitive Obsession
 
 Nullability in `Domain/` hides missing concepts and forces defensive null checks everywhere.
