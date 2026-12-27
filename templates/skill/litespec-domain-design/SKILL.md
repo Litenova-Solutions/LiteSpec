@@ -1,149 +1,132 @@
 ---
 name: litespec-domain-design
-description: Design a Domain aggregate, value object hierarchy, domain service, or rulebook in a LiteSpec .NET backend. Load before adding or restructuring Domain types.
+description: Design a Domain aggregate, entity, value object hierarchy, closed state union, policy, or rulebook in a LiteSpec .NET backend. Load before adding or restructuring Domain types.
 metadata:
   generated-by: litespec
-__LITESPEC_RELEASE_METADATA__
+  litespec-release: 7.0.0
 ---
 
 # Domain Design Skill
 
-This skill designs the Domain layer of a LiteSpec .NET backend, using the spending module of Claimwick, the expense product, in every example.
-
-It is version-locked to the LiteSpec release that synced it into `.agents/skills/`. When the copy drifts, `litespec sync --check` reports it.
-
-Hand-written Domain code lives only in the eight hand-written slots: the hand-written root file of slot 1, and the pure slots 5 to 8. Every other Domain file is sealed generated code that `litespec sync` owns; never hand-edit a `.generated.cs` file.
+This skill governs the Domain layer of a LiteSpec .NET backend. Domain code is pure, language-agnostic, type-safe C# with zero persistence, HTTP, or UI dependencies.
 
 ## Place New Behavior with Four Questions
 
-Ask these questions in order. The first question answered with yes names the home.
+Ask these questions in order. The first yes names the home.
 
-1. Does one aggregate act on it? Place the behavior in a use-case folder: `Domain/Expenses/UseCases/ApproveExpense/Expense.ApproveExpense.cs`.
-2. Does it guard one value or one collection? Place the invariant on that value object in `Domain/Expenses/Values/`.
-3. Does it compute across aggregates with no natural owner and no stored state, rarely? Place the pure calculation in `Domain/Services/` under the domain service discipline below.
-4. Is it a dated constant with no behavior, such as a rate or a deadline? Place the data in `Rulebooks/` as concrete data with zero interfaces and zero dependency injection.
+1. Does one aggregate own the invariant or state transition? Place the method directly on the aggregate root in `Domain/<Aggregate>/<Aggregate>.cs`.
+2. Does it validate, parse, or compute on a single value or value hierarchy? Place it on a value object in `Domain/<Aggregate>/ValueObjects/`.
+3. Does a stateless business rule or calculation span multiple values with no single owner? Place it in `Domain/<Aggregate>/Policies/` (or rarely `Domain/Services/`).
+4. Is it a dated statutory constant (tax rate, threshold, legal calendar) with no behavior? Place it in `Rulebooks/` as plain concrete data with zero interfaces and zero dependency injection.
 
-A behavior that answers no to every question is missing its concept. Stop and name the concept before writing code.
+If none fits, stop and name the missing domain concept before writing code.
 
-## Shape the Root Files
+## Organize Each Aggregate Folder Cleanly
 
-The generated root file declares one `partial void {Act}Body(...)` per act. The hand-written root file `Domain/Expenses/Expense.cs` is slot 1: it holds the lifecycle, the transitions, and the implementations of those partial hooks, and nothing else.
+Keep the aggregate root folder strictly to the aggregate root and its single repository interface. Move every supporting concept into its own concept folder:
 
-Partial root files named `Expense.*.cs` appear only inside `UseCases/{UseCase}/` once `UseCases/` exists, never beside the root.
+```text
+Domain/<Aggregate>/
+  <Aggregate>.cs                # Aggregate root (single file, no UseCases/ partial splits)
+  I<Aggregate>Repository.cs     # Single repository port per aggregate root
+  Events/                       # Immutable past-tense domain event classes
+  Exceptions/                   # One DomainException subclass per violated rule
+  States/                       # Abstract state base (: IDomainState) + sealed derived states
+  ValueObjects/                 # Immutable value objects (: IValueObject) and closed value unions
+  Entities/                     # Child entities (: IEntity), omitted when the aggregate has none
+  Policies/                     # Pure stateless rule/calculation policies, omitted when unused
+```
 
-The identifier file is sealed generated code at `Identifiers/ExpenseId.generated.cs`: a small struct over one version 7 `Guid` that turns away empty values and parses route text through `IParsable<ExpenseId>`.
+Rules for aggregate organization:
 
-The repository is sealed generated code at `Infrastructure/Persistence/Expenses/ExpenseRepository.generated.cs`. It loads and stages one aggregate with throwing `GetByIdAsync`, nullable `FindBy...Async` where absence is normal, `Store`, and `Remove`. No hand-written companion file may stand beside it.
+- Keep **one aggregate root** and **one repository interface** per aggregate folder. Never add a second query-only or shadow repository beside it.
+- Keep all aggregate methods in the root file `<Aggregate>.cs` so every field, property, and transition is visible together. Do not split aggregate methods into `UseCases/` partial classes, which hide state and invite wide-parameter bags.
+- Use `ValueObjects/` (never `Values/`). Omit empty concept folders.
+- Never create `Snapshots/`, `Events/Models/`, `*Facts`, `*Spec`, `*Helper`, `*Manager`, `*Util`, `*Common`, or `*Shared` inside `Domain/`.
 
-## Model Values and Closed Sets
+## Mark Every Domain Role Explicitly
 
-A value object is an immutable record with no base type, no setter, and one named creation method that runs every check the type declares. Value objects are pure slot 5 hand-written code in `Domain/Expenses/Values/`.
+Mark domain concepts with their kernel role interfaces so any reader can distinguish an entity, a value object, and a lifecycle state at a glance:
 
-A closed set is an abstract record with one sealed case per value, and each case carries its own data instead of sharing nullable fields on the base.
+- Aggregate roots inherit `AggregateRoot<TId>` (which implements `IEntity`).
+- Child entities implement `IEntity` (with their own typed ID).
+- Value objects and closed value hierarchies implement `IValueObject`.
+- Lifecycle state hierarchies implement `IDomainState`.
 
-A boundary turns a label into a case through `FromCode`, and an unrecognized label becomes a validation failure, never a default case.
+## Eliminate Nullability and Primitive Obsession
 
-## Raise Events and Refusals
+Nullability in `Domain/` hides missing concepts and forces defensive null checks everywhere.
 
-A domain event is sealed generated code in `Events/`, named for the aggregate and the fact, such as `Events/ExpenseApprovedDomainEvent.generated.cs`.
+- **Zero nullable properties on domain aggregates and value objects.** When a concept can be absent or take distinct shapes, model a closed polymorphic union (`abstract class` implementing `IValueObject` or `IDomainState` with sealed concrete cases):
+  - Example: `VatRegistration` -> `NoVatRegistration`, `UnverifiedVatRegistration(EuVatNumber Number)`, `VerifiedVatRegistration(EuVatNumber Number, DateTimeOffset VerifiedAt)`.
+  - Example: `PlanState` -> `PlanDraftState`, `PlanPublishedState(DateTimeOffset EffectiveFrom)`, `PlanRetiredState(DateTimeOffset EffectiveFrom, DateTimeOffset RetiredAt)`.
+- **Consistent constructors across all state and union cases.** Never add `.Instance` static singletons to zero-field states (`new PlanDraftState()`, never `PlanDraftState.Instance`).
+- **No `"Placeholder"` or dummy default constructors.** Domain objects are only created in a valid state through named factory methods (`Create`, `Draft`, `Issue`, `FromCode`, `FromStored`, `Format`). Persistence (`LitePersist`) hydrates private constructors/fields via compile-time `[UnsafeAccessor]` with zero reflection and zero public parameterless constructors.
+- **Strongly-typed identities and closed codes.** Typed IDs (`PlanId`, `SubscriptionId`) wrap `Guid` (`Guid.CreateVersion7()`) via `readonly record struct` in `<Module>.Contracts/<Aggregate>/`. Closed codes (`VatTreatment`, `InvoiceLineKind`, `BillingInterval`) validate against a closed set in `FromCode(...)` and reject unknown strings with a domain exception.
 
-A refused Domain rule gets its own sealed generated exception type with a stable refusal code, such as `Exceptions/ExpenseTitleRequiredDomainException.generated.cs`. The root throws it; no hand-written partial companion stands beside it.
+## Keep the Domain Language-Agnostic
 
-## Expose the Lifecycle Through One State
+Domain aggregates, value objects, and events must never hardcode English prose, formatted sentences, or UI copy.
 
-The aggregate exposes its lifecycle through one `State` property backed by the sealed generated state record at `States/ExpenseState.generated.cs`, an abstract record with one sealed record per state.
+- Emit semantic codes (`InvoiceLineKind.PaidTickets`, `VatTreatment.EuReverseCharge`) and structured data (`Quantity`, `UnitAmount`, `NetAmount`, `RequiresStatutoryVatNote`).
+- Localization, invoice wording, and display labels belong strictly at the outer consumer edge (frontends, PDF renderers, email templates).
 
-Each state record carries only its own data, such as the approver and the decided time on the approved state.
+## Raise Immutable Facts and Specific Domain Exceptions
 
-The root methods own the transitions between states, and kind-specific facts sit on sealed closed-set cases instead of parallel nullable fields on the root.
-
-## Keep Children Inside the Aggregate
-
-A child entity lives in `Entities/` as a sealed class with its own typed identity, and the folder is omitted when the aggregate has no children. Entities are pure slot 5 hand-written code.
-
-The root creates, finds, and changes its children through business methods, with construction and mutation internal or private.
-
-## Keep Domain Services Rare and Stateless
-
-A rare stateless calculation with no natural aggregate owner lives in `Domain/Services/` as `{Concept}DomainService.cs` and takes and returns Domain values only. Policies in `Policies/{Root}{Concept}Policy.cs` are the usual home for a pure rule; a domain service is the exception.
-
-Finding `LS1023` enforces the discipline: at most three Domain-only dependencies, zero repositories, zero `Ports/` interfaces, at most 150 lines, at most three public methods, at most five domain services per module, and never `static`. The name never stacks a service suffix twice, such as `ExpenseServiceDomainService`, and no `Domain/Services/Models/` folder exists.
-
-The service reads no persistence, sends no message, keeps no clock, and calls no provider; Application supplies every outside value as an argument.
-
-The root calls the service inside its own method, or Application passes the plain service result into a root method as an input.
-
-## Hold Each Aggregate in Eight Folders
-
-An aggregate holds `States/`, `Entities/`, `Values/`, `Identifiers/`, `Events/`, `Exceptions/`, `Policies/`, and `UseCases/` beside its hand-written root file `Expense.cs`. The `Policies/` folder holds pure slot 5 policy code.
-
-An aggregate of 10 or fewer files may omit `UseCases/` and any empty hand-written folder.
-
-These names never appear under a `Domain/` aggregate: `Snapshots/`, `Events/Models/`, or a type named `*Facts`, `*Spec`, or `*Queries`.
-
-## Keep the Aggregate Inside Its Cohesion Budget
-
-Finding `LS1028` caps one aggregate root at 500 executable lines and 25 public members, summed across all partial root files. When the root reaches the cap, split the next act into its use-case partial file or name the missing concept; never grow a second root beside it.
-
-## Name Every File After Its Owner
-
-An act on an aggregate lives in `Expense.ApproveExpense.cs` inside `UseCases/ApproveExpense/`, never in a generically named file.
-
-An event file carries the aggregate and the fact, and an exception file carries the refused rule, each as its sealed generated file.
-
-No file is named `Helper`, `Manager`, `Util`, `Common`, or `Shared`, and no folder carries those names either. Finding `LS3010` bans vague production names, including every `*Factory` class suffix outside the Kernel.
+- Every state transition raises an immutable past-tense domain event in `Events/` (for example `PlanPublishedDomainEvent`, `CreditNoteIssuedDomainEvent`).
+- Every violated business invariant throws a dedicated `DomainException` subclass in `Exceptions/` carrying a stable refusal code from `<Module>RefusalCodes` (for example `CreditNoteExceedsInvoiceDomainException`).
+- Keep aggregates inside a strict cohesion budget (<= 500 executable lines and <= 25 public members; `LS1028`).
 
 ## Refuse Four Shortcuts
 
-Each pair shows the shortcut first and the design second.
-
-Do not instantiate a stateless class to call one procedure. BAD:
+Do not model optional state with nullable properties on the root. BAD:
 
 ```csharp
-var total = new ExpenseCalculator().Total(expense);
+public DateTimeOffset? EffectiveFrom { get; private set; }
+public DateTimeOffset? RetiredAt { get; private set; }
 ```
 
 GOOD:
 
 ```csharp
-var total = expense.Total();
+public PlanState State { get; private set; } // PlanDraftState | PlanPublishedState(EffectiveFrom) | PlanRetiredState(EffectiveFrom, RetiredAt)
 ```
 
-Do not bypass the root with a static aggregate shortcut. BAD:
+Do not put English prose in domain invoice lines. BAD:
 
 ```csharp
-Expense.Approve(expenseId, approverId);
-```
-
-GOOD:
-
-```csharp
-var expense = await expenses.GetByIdAsync(expenseId, cancellationToken);
-expense.Approve(approverId, handledAt);
-expenses.Store(expense);
-```
-
-Do not smuggle inputs through a throwaway constructor bag. BAD:
-
-```csharp
-_ = new ExpenseDraft(title, employeeId, receipt, notes, tags);
+lines.Add(new InvoiceLine($"Paid ticket fees ({count} tickets)", ...));
 ```
 
 GOOD:
 
 ```csharp
-var title = ExpenseTitle.Create(rawTitle);
-var receipt = Receipt.Attach(rawReceipt);
+lines.Add(InvoiceLine.Create(InvoiceLineKind.PaidTickets, count, unitFee, lineNet));
 ```
 
-Do not hide constant data behind an interface. BAD:
+Do not mix `.Instance` singletons with constructors across sibling states. BAD:
 
 ```csharp
-public interface IApprovalThresholds { Money LimitFor(EmployeeLevel level); }
+State = PlanDraftState.Instance;
+State = new PlanPublishedState(effectiveFrom);
 ```
 
 GOOD:
 
 ```csharp
-public static class ApprovalThresholds { public static Money LimitFor(EmployeeLevel level) => ...; }
+State = new PlanDraftState();
+State = new PlanPublishedState(effectiveFrom);
+```
+
+Do not use throwaway input bags to smuggle many arguments into an aggregate method. BAD:
+
+```csharp
+var spec = new CreditNoteIssueSpec(id, statement, amount, reason, now);
+CreditNote.Issue(spec);
+```
+
+GOOD:
+
+```csharp
+CreditNote.Issue(creditNoteId, statement, number, netAmount, reason, now);
 ```
