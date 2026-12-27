@@ -129,7 +129,8 @@ public static class ArchitectureLayerResolver
             || EndsWithSegment(assemblyName, "IntegrationTests")
             || EndsWithSegment(assemblyName, "AcceptanceTests")
             || EndsWithSegment(assemblyName, "WithheldTests")
-            || EndsWithSegment(assemblyName, "ArchitectureTests")) return ArchitectureLayer.Test;
+            || EndsWithSegment(assemblyName, "ArchitectureTests")
+            || EndsWithSegment(assemblyName, "Verification")) return ArchitectureLayer.Test;
         if (EndsWithSegment(assemblyName, "Kernel")) return ArchitectureLayer.Domain;
         if (EndsWithSegment(assemblyName, "Platform")) return ArchitectureLayer.Infrastructure;
         if (EndsWithSegment(assemblyName, "WebApi")) return ArchitectureLayer.WebApi;

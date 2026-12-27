@@ -91,7 +91,7 @@ public sealed class InlineMappingBagAnalyzer : LayerAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS2075, creation.GetLocation(), handler.Identifier.Text,
-                "builds '" + CreatedTypeName(creation) + "' with object initializers nested " + depth + " levels deep; move the mapping into a *Mappings class"));
+                "builds '" + CreatedTypeName(creation) + "' with object initializers nested " + depth + " levels deep; extract a static factory on the result type"));
             return;
         }
 
@@ -100,7 +100,7 @@ public sealed class InlineMappingBagAnalyzer : LayerAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS2075, creation.GetLocation(), handler.Identifier.Text,
-                "builds '" + CreatedTypeName(creation) + "' with " + members + " inline members; move the mapping into a *Mappings class"));
+                "builds '" + CreatedTypeName(creation) + "' with " + members + " inline members; extract a static factory on the result type"));
         }
     }
 

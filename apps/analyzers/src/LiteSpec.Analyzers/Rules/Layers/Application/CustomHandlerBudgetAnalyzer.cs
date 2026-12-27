@@ -257,11 +257,25 @@ public sealed class CustomHandlerBudgetAnalyzer : LayerAnalyzer
     private static bool InUseCases(TypeDeclarationSyntax declaration, INamedTypeSymbol type)
     {
         var filePath = declaration.SyntaxTree.FilePath ?? string.Empty;
-        foreach (var segment in filePath.Split('/', '\\'))
+        var segments = filePath.Split('/', '\\');
+        for (var i = 0; i < segments.Length; i++)
         {
-            if (segment.Equals("UseCases", StringComparison.OrdinalIgnoreCase))
+            if (segments[i].Equals("UseCases", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
+            }
+
+            if (segments[i].Equals("Application", StringComparison.OrdinalIgnoreCase) && i + 2 < segments.Length)
+            {
+                var next = segments[i + 1];
+                if (!next.Equals("Reactions", StringComparison.OrdinalIgnoreCase)
+                    && !next.Equals("Jobs", StringComparison.OrdinalIgnoreCase)
+                    && !next.Equals("Notifications", StringComparison.OrdinalIgnoreCase)
+                    && !next.Equals("Startup", StringComparison.OrdinalIgnoreCase)
+                    && !next.Equals("Settings", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
             }
         }
 

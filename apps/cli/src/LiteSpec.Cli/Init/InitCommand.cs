@@ -126,9 +126,9 @@ static class InitCommand
         var persistenceOption = parsed.Value("--persistence");
         var persistence = persistenceOption ?? "marten";
 
-        if (persistence is not ("marten" or "efcore" or "efcore-postgresql"))
+        if (persistence is not ("litepersist" or "marten" or "efcore" or "efcore-postgresql"))
         {
-            return CommandFailure.UsageError($"Unknown persistence '{persistence}'; use marten, efcore, or efcore-postgresql.", Usage, json: false);
+            return CommandFailure.UsageError($"Unknown persistence '{persistence}'; use litepersist, marten, efcore, or efcore-postgresql.", Usage, json: false);
         }
 
         if (persistenceOption is not null && preset != "dotnet-svelte")
@@ -138,6 +138,7 @@ static class InitCommand
 
         var (persistenceProvider, persistenceOrm, starterPreset) = persistence switch
         {
+            "litepersist" => ("postgresql", "litepersist", "dotnet-svelte-litepersist"),
             "efcore" => ("sqlite", "efcore", "dotnet-svelte-efcore"),
             "efcore-postgresql" => ("postgresql", "efcore", "dotnet-svelte-efcore-postgresql"),
             _ => ("postgresql", "marten", preset),

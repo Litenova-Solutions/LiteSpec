@@ -133,7 +133,7 @@ properties:
             description: 'The declared solution file at the repository root that the closed workspace walk admits.'
             $ref: '#/$defs/projectPath'
           persistence:
-            description: 'The closed .NET persistence binding: postgresql with marten, sqlite with efcore, or postgresql with efcore. Defaults to postgresql with marten.'
+            description: 'The closed .NET persistence binding: postgresql with litepersist, postgresql with marten, sqlite with efcore, or postgresql with efcore. Defaults to postgresql with marten.'
             type: object
             additionalProperties: false
             required:
@@ -148,9 +148,15 @@ properties:
               orm:
                 type: string
                 enum:
+                - litepersist
                 - marten
                 - efcore
             oneOf:
+            - properties:
+                provider:
+                  const: postgresql
+                orm:
+                  const: litepersist
             - properties:
                 provider:
                   const: postgresql

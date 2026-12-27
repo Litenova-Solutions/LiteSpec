@@ -120,7 +120,11 @@ public sealed class SingleAggregateRepositoryAnalyzer : LayerAnalyzer
     {
         var stem = repositoryName.Substring(0, repositoryName.Length - "Repository".Length);
 
-        if (stem.StartsWith("Marten", StringComparison.Ordinal) && stem.Length > "Marten".Length)
+        if (stem.StartsWith("LitePersist", StringComparison.Ordinal) && stem.Length > "LitePersist".Length)
+        {
+            stem = stem.Substring("LitePersist".Length);
+        }
+        else if (stem.StartsWith("Marten", StringComparison.Ordinal) && stem.Length > "Marten".Length)
         {
             stem = stem.Substring("Marten".Length);
         }
@@ -129,7 +133,11 @@ public sealed class SingleAggregateRepositoryAnalyzer : LayerAnalyzer
             stem = stem.Substring("EfCore".Length);
         }
 
-        if (stem.EndsWith("Marten", StringComparison.Ordinal) && stem.Length > "Marten".Length)
+        if (stem.EndsWith("LitePersist", StringComparison.Ordinal) && stem.Length > "LitePersist".Length)
+        {
+            stem = stem.Substring(0, stem.Length - "LitePersist".Length);
+        }
+        else if (stem.EndsWith("Marten", StringComparison.Ordinal) && stem.Length > "Marten".Length)
         {
             stem = stem.Substring(0, stem.Length - "Marten".Length);
         }

@@ -139,6 +139,12 @@ public sealed class UntrackedEfReadAnalyzer : LayerAnalyzer
     /// <returns>True when the read tracks entities.</returns>
     private static bool IsTrackedRead(IInvocationOperation invocation)
     {
+        var containingNamespace = invocation.TargetMethod.ContainingType?.ContainingNamespace?.ToDisplayString() ?? string.Empty;
+        if (containingNamespace.StartsWith("LitePersist.", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         if (invocation.TargetMethod.Name.Equals("FindAsync", StringComparison.Ordinal))
         {
             return true;

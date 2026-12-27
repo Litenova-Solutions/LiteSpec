@@ -21,8 +21,9 @@ public sealed class UnclassifiedApplicationRoleAnalyzer : LayerAnalyzer
 
     /// <summary>Name endings that name a recognized Application role.</summary>
     private static readonly ImmutableArray<string> RoleEndings = ImmutableArray.Create(
+        "Command", "Query", "Result", "Item", "Row", "Definition",
         "CommandHandler", "QueryHandler", "EventHandler", "Job", "Schedule", "Selection", "Validator",
-        "Parser", "Mappings", "Cursor", "Context", "ContextLoader", "Projection", "Orchestrator", "State",
+        "Parser", "Projection", "State",
         "Options", "OptionsValidator", "StartupCheck");
 
     /// <inheritdoc />

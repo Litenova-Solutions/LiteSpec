@@ -5,11 +5,14 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     The single closed-world resolution of a consumer project's .NET persistence pairing
-///     (<c>postgresql</c>+<c>marten</c>, <c>sqlite</c>+<c>efcore</c>, or <c>postgresql</c>+<c>efcore</c>).
+///     (<c>postgresql</c>+<c>litepersist</c>, <c>postgresql</c>+<c>marten</c>, <c>sqlite</c>+<c>efcore</c>, or <c>postgresql</c>+<c>efcore</c>).
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal sealed record PersistenceResolution(string Provider, string Orm)
 {
+    /// <summary>Gets a value indicating whether the ORM is LitePersist.</summary>
+    public bool IsLitePersist => string.Equals(Orm, "litepersist", StringComparison.Ordinal);
+
     /// <summary>Gets a value indicating whether the ORM is Entity Framework Core.</summary>
     public bool IsEfCore => string.Equals(Orm, "efcore", StringComparison.Ordinal);
 
@@ -22,8 +25,8 @@ internal sealed record PersistenceResolution(string Provider, string Orm)
     /// <summary>Gets a value indicating whether the database provider is SQLite.</summary>
     public bool IsSqlite => string.Equals(Provider, "sqlite", StringComparison.Ordinal);
 
-    /// <summary>Gets the normalized sync target dialect string (<c>efcore</c> or <c>marten</c>).</summary>
-    public string Dialect => IsEfCore ? "efcore" : "marten";
+    /// <summary>Gets the normalized sync target dialect string (<c>litepersist</c>, <c>efcore</c>, or <c>marten</c>).</summary>
+    public string Dialect => IsLitePersist ? "litepersist" : IsEfCore ? "efcore" : "marten";
 
     /// <summary>Resolves and validates the persistence binding for <paramref name="model"/> and optional <paramref name="target"/>.</summary>
     /// <param name="model">The built project model.</param>
@@ -52,6 +55,7 @@ internal sealed record PersistenceResolution(string Provider, string Orm)
             : config.DotnetPersistenceOrm.Trim()).ToLowerInvariant();
 
         var isClosedBinding = (provider, orm) is
+            ("postgresql", "litepersist") or
             ("postgresql", "marten") or
             ("sqlite", "efcore") or
             ("postgresql", "efcore");
@@ -59,17 +63,19 @@ internal sealed record PersistenceResolution(string Provider, string Orm)
         if (!isClosedBinding)
         {
             throw new InvalidOperationException(
-                $"Unsupported .NET persistence binding '{provider}' with '{orm}'. Allowed closed bindings: postgresql+marten, sqlite+efcore, postgresql+efcore.");
+                $"Unsupported .NET persistence binding '{provider}' with '{orm}'. Allowed closed bindings: postgresql+litepersist, postgresql+marten, sqlite+efcore, postgresql+efcore.");
         }
 
         if (target is not null && !string.IsNullOrWhiteSpace(target.PersistenceDialect))
         {
             var rawDialect = target.PersistenceDialect.Trim().ToLowerInvariant();
-            var normalizedDialect = rawDialect.StartsWith("marten", StringComparison.Ordinal)
-                ? "marten"
-                : rawDialect.StartsWith("efcore", StringComparison.Ordinal)
-                    ? "efcore"
-                    : rawDialect;
+            var normalizedDialect = rawDialect.StartsWith("litepersist", StringComparison.Ordinal)
+                ? "litepersist"
+                : rawDialect.StartsWith("marten", StringComparison.Ordinal)
+                    ? "marten"
+                    : rawDialect.StartsWith("efcore", StringComparison.Ordinal)
+                        ? "efcore"
+                        : rawDialect;
 
             if (!string.Equals(normalizedDialect, orm, StringComparison.Ordinal))
             {

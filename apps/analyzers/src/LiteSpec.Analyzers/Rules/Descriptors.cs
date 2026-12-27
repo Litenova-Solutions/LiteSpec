@@ -915,6 +915,36 @@ internal static class Descriptors
         "'{0}' {1}",
         "Bans *Mappings and *Orchestrator suffixes in Application, no-op Add* IServiceCollection extensions, extension methods on ICommandMediator/repositories/aggregates outside Platform/Kernel, and non-IMessageGuard *Guard types outside documented boundaries.");
 
+    /// <summary>The LS2098 descriptor: File-scoped helper type smuggled into Application or Domain.</summary>
+    public static readonly DiagnosticDescriptor LS2098 = Create("LS2098", LayersCategory, FileTypeNames,
+        "File-scoped type smuggled into Application or Domain",
+        "Type '{0}' uses the 'file' modifier in '{1}'; place each type in its own file or remove the unnecessary helper",
+        "Bans file-scoped classes, records, and structs inside Application and Domain files so hidden loaders and cursors cannot bypass one-type-per-file discipline.");
+
+    /// <summary>The LS2099 descriptor: Nested type declared inside a handler or repository interface.</summary>
+    public static readonly DiagnosticDescriptor LS2099 = Create("LS2099", LayersCategory, FileTypeNames,
+        "Nested type declared inside a handler or repository",
+        "'{0}' declares nested type '{1}'; keep handlers and repository interfaces free of nested types",
+        "Handlers stay thin orchestrators and repository interfaces stay pure persistence contracts with zero nested contexts, cursors, or domain value objects.");
+
+    /// <summary>The LS2100 descriptor: Handler exceeds thin orchestration complexity budget.</summary>
+    public static readonly DiagnosticDescriptor LS2100 = Create("LS2100", LayersCategory, OuterLayerSrp,
+        "Handler exceeds thin orchestration budget",
+        "Handler '{0}' {1}; move business logic into Domain aggregates/policies or read projections",
+        "Command and query handlers stay thin: at most 20 executable statements, cyclomatic complexity at most 4, and zero imperative loops.");
+
+    /// <summary>The LS2101 descriptor: Query handler injects a write-side repository.</summary>
+    public static readonly DiagnosticDescriptor LS2101 = Create("LS2101", LayersCategory, QueryProjection,
+        "Query handler injects a write-side repository",
+        "Query handler '{0}' injects repository '{1}'; read directly through IReadSession or a read model instead",
+        "Query handlers project directly through the read session (such as LitePersist IReadSession) and never inject write-side I*Repository contracts.");
+
+    /// <summary>The LS2102 descriptor: Retired ContextLoader or IMessageContext pattern used.</summary>
+    public static readonly DiagnosticDescriptor LS2102 = Create("LS2102", LayersCategory, OuterLayerSrp,
+        "Retired ContextLoader or IMessageContext pattern used",
+        "Type '{0}' uses retired '{1}'; use a thin handler with direct repositories/IReadSession and LiteBus guards instead",
+        "ICommandContextLoader, IQueryContextLoader, IMessageContextLoader, and IMessageContext are retired because they hide multi-repository orchestration and business branching outside handlers.");
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
