@@ -77,4 +77,49 @@ public sealed class ModelContractVerification
         Expect.That(parsed.Value("--module")).IsEqualTo("billing");
         Expect.That(parsed.Json).IsTrue();
     }
+
+    /// <summary>Verifies that <see cref="YamlWriter"/> wraps long prose at 88 columns using folded scalars, separates sections, and round-trips losslessly through <see cref="YamlText.Parse"/>.</summary>
+    [Test]
+    public static void YamlWriterWrapsLongProseAndRoundTripsIdempotently()
+    {
+        const string input = """
+            type: use-case
+            id: use-case/billing.issue-usage-statement
+            title: Issue Usage Statement
+            summary: Finalizes one organizer's monthly metered usage into an immutable, language-agnostic VAT invoice with a gapless NH-YYYY-NNNNNN number.
+            kind: command
+            access:
+              grant: system
+              tenant: own
+            results:
+            - id: result/issue-usage-statement.issued
+              title: Issued
+              outcome: success
+              meaning: Immutable UsageStatement finalized with gapless invoice number and exact VatBreakdown.
+            - id: result/issue-usage-statement.already-issued
+              title: Usage Statement Already Issued
+              outcome: refusal
+              message: "Colon: test # hash and 'quotes' in a long prose sentence with `Refunded: ` and @mentions that wraps cleanly past eighty-eight characters."
+            steps:
+            - statement: "Each allocation cancels only its cancelable remainder, with the reason `Refunded: ` and the refund reason code."
+            """;
+
+        var parsed = YamlText.Parse(input);
+        var formatted = YamlWriter.Write(parsed);
+
+        Expect.That(formatted).Contains("summary: >-\n");
+        Expect.That(formatted).Contains("\n\naccess:\n");
+        Expect.That(formatted).Contains("\n\nresults:\n");
+        Expect.That(formatted).Contains("\n\n- id: result/issue-usage-statement.already-issued\n");
+
+        foreach (var line in formatted.Split('\n'))
+        {
+            Expect.That(line.Length <= YamlWriter.MaxLineWidth).IsTrue();
+        }
+
+        var reparsed = YamlText.Parse(formatted);
+        var formattedAgain = YamlWriter.Write(reparsed);
+        Expect.That(formattedAgain).IsEqualTo(formatted);
+        Expect.That(reparsed.ToJson()).IsEqualTo(parsed.ToJson());
+    }
 }

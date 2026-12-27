@@ -237,6 +237,14 @@ static class SyncCommand
             return 2;
         }
 
+        if (string.Equals(kindFilter, "format", StringComparison.OrdinalIgnoreCase))
+        {
+            CliHost.Out.WriteLine(check
+                ? $"{formattedFiles.Count} file(s) would be rewritten."
+                : $"{formattedFiles.Count} file(s) rewritten.");
+            return check && formattedFiles.Count > 0 ? 1 : 0;
+        }
+
         var model = ModelBuilder.Build(config, onlyModule: moduleFilter, forSync: true);
 
         // A synced file must never be quietly short: when a record file

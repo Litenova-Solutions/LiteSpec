@@ -274,7 +274,6 @@ internal static class SchemaChecks
 
             case RecordTypes.UseCase:
                 RequireEnum(record, RecordFields.Kind, ["command", "query"], findings);
-                RequireArray(record, RecordFields.Steps, 1, findings);
                 // A use case only a reaction or a job runs has no entry point of its own: only the
                 // rest must name one.
                 if (!RunTargets(model).Contains(record.Id))

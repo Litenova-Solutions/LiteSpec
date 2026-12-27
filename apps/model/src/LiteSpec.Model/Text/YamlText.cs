@@ -12,7 +12,7 @@ namespace LiteSpec.Model;
 ///     Reads YAML into the same values <see cref="JsonText"/> holds, with the 1-based
 ///     line of every value. The reader accepts the YAML YamlDotNet reads, except it
 ///     refuses an empty document, a document that does not start at the first column,
-///     document markers, tabs in indentation, folded block scalars and duplicate keys,
+///     document markers, tabs in indentation and duplicate keys,
 ///     each with the line it sits on. Scalars resolve by the YAML 1.2 core schema; a
 ///     scalar the core schema reads as a number that JSON cannot hold is refused.
 /// </summary>
@@ -347,27 +347,8 @@ public static class YamlText
     private static string QuoteReservedIndicators(string text, int start, int end, string unchanged)
     {
         var pos = start;
-
-        while (true)
-        {
-            var breakAt = text.IndexOf('\n', pos, end - pos);
-            var lineEnd = breakAt < 0 ? end : breakAt;
-
-            if (ReservedValueOf(text, pos, ContentEnd(text, pos, lineEnd), out _, out _, out _))
-            {
-                break;
-            }
-
-            if (breakAt < 0)
-            {
-                return unchanged;
-            }
-
-            pos = lineEnd + 1;
-        }
-
-        var builder = new StringBuilder(end - start + 16);
-        pos = start;
+        var blockIndent = -1;
+        var needsQuoting = false;
 
         while (true)
         {
@@ -375,7 +356,40 @@ public static class YamlText
             var lineEnd = breakAt < 0 ? end : breakAt;
             var contentEnd = ContentEnd(text, pos, lineEnd);
 
-            if (ReservedValueOf(text, pos, contentEnd, out var valueStart, out var valueEnd, out var commentStart))
+            if (!IsInsideBlockScalar(text, pos, contentEnd, ref blockIndent)
+                && !TryStartBlockScalar(text, pos, contentEnd, ref blockIndent)
+                && ReservedValueOf(text, pos, contentEnd, out _, out _, out _))
+            {
+                needsQuoting = true;
+                break;
+            }
+
+            if (breakAt < 0)
+            {
+                break;
+            }
+
+            pos = lineEnd + 1;
+        }
+
+        if (!needsQuoting)
+        {
+            return unchanged;
+        }
+
+        var builder = new StringBuilder(end - start + 16);
+        pos = start;
+        blockIndent = -1;
+
+        while (true)
+        {
+            var breakAt = text.IndexOf('\n', pos, end - pos);
+            var lineEnd = breakAt < 0 ? end : breakAt;
+            var contentEnd = ContentEnd(text, pos, lineEnd);
+
+            if (!IsInsideBlockScalar(text, pos, contentEnd, ref blockIndent)
+                && !TryStartBlockScalar(text, pos, contentEnd, ref blockIndent)
+                && ReservedValueOf(text, pos, contentEnd, out var valueStart, out var valueEnd, out var commentStart))
             {
                 builder.Append(text, pos, valueStart - pos);
                 builder.Append('"');
@@ -411,6 +425,109 @@ public static class YamlText
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>Checks whether a line belongs to an active block scalar and resets <paramref name="blockIndent"/> when it ends.</summary>
+    /// <param name="text">The YAML text.</param>
+    /// <param name="lineStart">The line start offset.</param>
+    /// <param name="contentEnd">The line content end offset.</param>
+    /// <param name="blockIndent">The owning key/item indentation, or -1 outside a block scalar.</param>
+    /// <returns>True when the line is content inside the active block scalar.</returns>
+    private static bool IsInsideBlockScalar(string text, int lineStart, int contentEnd, ref int blockIndent)
+    {
+        if (blockIndent < 0)
+        {
+            return false;
+        }
+
+        var indent = 0;
+        var index = lineStart;
+
+        while (index < contentEnd && text[index] == ' ')
+        {
+            indent++;
+            index++;
+        }
+
+        if (index >= contentEnd)
+        {
+            return true;
+        }
+
+        if (indent > blockIndent)
+        {
+            return true;
+        }
+
+        blockIndent = -1;
+        return false;
+    }
+
+    /// <summary>Detects whether a line opens a literal (<c>|</c>) or folded (<c>&gt;</c>) block scalar.</summary>
+    /// <param name="text">The YAML text.</param>
+    /// <param name="lineStart">The line start offset.</param>
+    /// <param name="contentEnd">The line content end offset.</param>
+    /// <param name="blockIndent">Receives the owning indentation when a block scalar opens.</param>
+    /// <returns>True when the line opens a block scalar.</returns>
+    private static bool TryStartBlockScalar(string text, int lineStart, int contentEnd, ref int blockIndent)
+    {
+        var valueStart = ValueStart(text, lineStart, contentEnd);
+
+        if (valueStart < 0 || valueStart >= contentEnd)
+        {
+            return false;
+        }
+
+        // For sequence-entry mappings (`- key: >-`), ValueStart stops at `key`; advance to the mapping value.
+        if (text[valueStart] != '|' && text[valueStart] != '>')
+        {
+            var nestedValueStart = ValueStart(text, valueStart, contentEnd);
+            if (nestedValueStart < 0 || nestedValueStart >= contentEnd)
+            {
+                return false;
+            }
+
+            valueStart = nestedValueStart;
+        }
+
+        var ch = text[valueStart];
+        if (ch != '|' && ch != '>')
+        {
+            return false;
+        }
+
+        var scan = valueStart + 1;
+        while (scan < contentEnd && text[scan] is '+' or '-' || (scan < contentEnd && text[scan] is >= '1' and <= '9'))
+        {
+            scan++;
+        }
+
+        while (scan < contentEnd && text[scan] == ' ')
+        {
+            scan++;
+        }
+
+        if (scan < contentEnd && text[scan] != '#')
+        {
+            return false;
+        }
+
+        var leading = 0;
+        var i = lineStart;
+        while (i < contentEnd && text[i] == ' ')
+        {
+            leading++;
+            i++;
+        }
+
+        // For sequence-entry mappings (`- key: >-`), the block content indents past the key.
+        if (i < contentEnd && text[i] == '-' && i + 1 < contentEnd && text[i + 1] == ' ')
+        {
+            leading += 2;
+        }
+
+        blockIndent = leading;
+        return true;
     }
 
     /// <summary>The reserved value a line opens with, when one needs quoting.</summary>
@@ -622,21 +739,18 @@ public static class YamlText
         return JsonText.Of(JsonKind.Array, (int)sequence.Start.Line, string.Empty, null, items);
     }
 
-    /// <summary>Reads one YAML scalar by the core schema, refusing a folded block and a non-JSON number.</summary>
+    /// <summary>Reads one YAML scalar by the core schema, refusing a non-JSON number.</summary>
     /// <param name="scalar">The YAML scalar.</param>
     /// <returns>The scalar value.</returns>
     private static JsonText ToScalar(YamlScalarNode scalar)
     {
         var line = (int)scalar.Start.Line;
-
-        if (scalar.Style == ScalarStyle.Folded)
-        {
-            throw Fail(line - 1, "a | block; folded > blocks are not allowed");
-        }
-
         var value = scalar.Value ?? string.Empty;
 
-        if (scalar.Style == ScalarStyle.SingleQuoted || scalar.Style == ScalarStyle.DoubleQuoted || scalar.Style == ScalarStyle.Literal)
+        if (scalar.Style == ScalarStyle.SingleQuoted
+            || scalar.Style == ScalarStyle.DoubleQuoted
+            || scalar.Style == ScalarStyle.Literal
+            || scalar.Style == ScalarStyle.Folded)
         {
             return JsonText.Of(JsonKind.String, line, value);
         }

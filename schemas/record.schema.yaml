@@ -2039,7 +2039,6 @@ $defs:
     - basedOn
     - period
     - periodStartsAt
-    - enforcedBy
     - purpose
     properties:
       name:
@@ -2096,6 +2095,23 @@ $defs:
       then:
         required:
         - reason
+    - if:
+        required:
+        - classification
+        - onErasure
+        properties:
+          classification:
+            enum:
+            - personal
+            - sensitive
+          onErasure:
+            enum:
+            - erase
+            - pseudonymize
+            - anonymize
+      then:
+        required:
+        - enforcedBy
   periodNone:
     type: object
     additionalProperties: false
@@ -4984,7 +5000,6 @@ $defs:
     - title
     - kind
     - access
-    - steps
     properties:
       type:
         const: use-case

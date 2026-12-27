@@ -211,9 +211,9 @@ internal static class PrivacyChecks
         {
             foreach (var position in DataClassesOf(aggregate).OrderBy(entry => entry.Name, StringComparer.Ordinal))
             {
-                if (position.EnforcedBy.Count == 0)
+                if (RequiresErasureEnforcement(position) && position.EnforcedBy.Count == 0)
                 {
-                    findings.Add(new Finding("retention-enforcement-missing", $"Aggregate '{aggregate.Id}' holds data class '{position.Name}' with no enforcedBy.", aggregate.File, aggregate.Line, SubjectOf(aggregate)));
+                    findings.Add(new Finding("retention-enforcement-missing", $"Aggregate '{aggregate.Id}' holds personal data class '{position.Name}' with onErasure '{position.OnErasure}' and no enforcedBy.", aggregate.File, aggregate.Line, SubjectOf(aggregate)));
                 }
 
                 foreach (var enforcer in position.EnforcedBy.Order(StringComparer.Ordinal))
@@ -258,7 +258,8 @@ internal static class PrivacyChecks
 
                 foreach (var exception in position.Exceptions.OrderBy(entry => entry.Field, StringComparer.Ordinal))
                 {
-                    if (exception.OnErasure is { Length: > 0 }
+                    if (Personal(position.Classification)
+                        && IsActiveErasure(exception.OnErasure)
                         && exception.EnforcedBy is not { Length: > 0 }
                         && position.EnforcedBy.Count == 0)
                     {
@@ -268,6 +269,18 @@ internal static class PrivacyChecks
             }
         }
     }
+
+    /// <summary>Decides whether a data class requires an explicit erasure or anonymization enforcer.</summary>
+    /// <param name="position">The declared data class position.</param>
+    /// <returns>True when the data class holds personal data with an active erasure position; otherwise false.</returns>
+    private static bool RequiresErasureEnforcement(DataClassPosition position) =>
+        Personal(position.Classification) && IsActiveErasure(position.OnErasure);
+
+    /// <summary>Decides whether an erasure position actively erases, pseudonymizes, or anonymizes stored fields.</summary>
+    /// <param name="onErasure">The declared erasure position.</param>
+    /// <returns>True for erase, pseudonymize, or anonymize; otherwise false.</returns>
+    private static bool IsActiveErasure(string? onErasure) =>
+        onErasure is "erase" or "pseudonymize" or "anonymize";
 
     /// <summary>Decides whether a period start names a domain event that exists, a state transition written as two states, or a calendar year end.</summary>
     /// <param name="model">The loaded project model that resolves a domain event start.</param>
