@@ -71,16 +71,31 @@ sealed class ServeIpcServer : IDisposable
     /// <summary>Whether dispose ran.</summary>
     volatile bool disposed;
 
+    /// <summary>UTC ticks of the most recent IPC request handled by this server.</summary>
+    long lastActivityTicks = DateTime.UtcNow.Ticks;
+
+    /// <summary>Optional callback invoked when a client sends a <c>shutdown</c> IPC request.</summary>
+    readonly Action? onShutdownRequested;
+
     /// <summary>Initializes a new instance of the <see cref="ServeIpcServer"/> class over the warm model.</summary>
     /// <param name="state">The warm model the requests answer from.</param>
-    ServeIpcServer(ServeModel state) => this.state = state;
+    /// <param name="onShutdownRequested">Optional callback triggered by a graceful shutdown request.</param>
+    ServeIpcServer(ServeModel state, Action? onShutdownRequested = null)
+    {
+        this.state = state;
+        this.onShutdownRequested = onShutdownRequested;
+    }
+
+    /// <summary>Gets the UTC ticks of the most recent IPC request handled by this server.</summary>
+    internal long LastActivityTicks => Interlocked.Read(ref lastActivityTicks);
 
     /// <summary>Starts a server over the warm model on every endpoint it can bind; a session with no endpoint still serves its standard input.</summary>
     /// <param name="state">The warm model the requests answer from.</param>
+    /// <param name="onShutdownRequested">Optional callback triggered when a client requests shutdown.</param>
     /// <returns>The started server, or a server with no listener when every endpoint was taken or could not be bound.</returns>
-    internal static ServeIpcServer Start(ServeModel state)
+    internal static ServeIpcServer Start(ServeModel state, Action? onShutdownRequested = null)
     {
-        var server = new ServeIpcServer(state);
+        var server = new ServeIpcServer(state, onShutdownRequested);
         server.Listen();
         return server;
     }
@@ -426,9 +441,21 @@ sealed class ServeIpcServer : IDisposable
 
         var op = StringOf(request["op"]);
         var paths = PathsOf(request["paths"]);
+        Interlocked.Exchange(ref lastActivityTicks, DateTime.UtcNow.Ticks);
 
         try
         {
+            if (op == "ping")
+            {
+                return Response(true, 0, $"pid={Environment.ProcessId}");
+            }
+
+            if (op == "shutdown")
+            {
+                onShutdownRequested?.Invoke();
+                return Response(true, 0, "shutting down");
+            }
+
             if (op == "tool-call")
             {
                 return HandleToolCall(request);
@@ -541,6 +568,13 @@ sealed class ServeIpcServer : IDisposable
             return Response(false, 2, "The check request names an unknown tier or grouping.");
         }
 
+        var requestModule = NullableStringOf(request["module"]);
+        if (state.OnlyModule is { Length: > 0 } daemonModule
+            && (requestModule is null || !ModelOptions.ModuleMatches(requestModule, daemonModule)))
+        {
+            return Response(false, 2, $"Warm daemon is scoped to module '{daemonModule}'.");
+        }
+
         state.EnsureFresh();
 
         if (state.ReloadError.Length > 0)
@@ -636,8 +670,74 @@ sealed class ServeIpcServer : IDisposable
         return false;
     }
 
+    /// <summary>Probes whether a warm serve/daemon session is listening for <paramref name="root" />.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="info">Receives the daemon response info (such as <c>pid=...</c>).</param>
+    /// <param name="endpointUsed">Receives the socket or pipe path that answered.</param>
+    /// <returns>True when a live daemon answered; otherwise false.</returns>
+    internal static bool TryPing(string root, out string info, out string endpointUsed)
+    {
+        info = string.Empty;
+        endpointUsed = string.Empty;
+        var requestLine = new JsonObject { ["op"] = "ping", ["root"] = FullPath(root) }.ToJsonString();
+
+        foreach (var endpoint in SocketPathsFor(root))
+        {
+            try
+            {
+                var line = Exchange(endpoint, requestLine, ProbeTimeoutMs);
+                if (line is not null
+                    && JsonNode.Parse(line) is JsonObject response
+                    && response["ok"] is JsonValue okVal
+                    && okVal.TryGetValue<bool>(out var ok)
+                    && ok)
+                {
+                    info = StringOf(response["output"]);
+                    endpointUsed = endpoint;
+                    return true;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or SocketException or TimeoutException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or ArgumentException or ObjectDisposedException or JsonException)
+            {
+                continue;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Requests graceful shutdown of a running daemon for <paramref name="root" />.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <returns>True when a running daemon acknowledged shutdown; otherwise false.</returns>
+    internal static bool TryShutdown(string root)
+    {
+        var requestLine = new JsonObject { ["op"] = "shutdown", ["root"] = FullPath(root) }.ToJsonString();
+
+        foreach (var endpoint in SocketPathsFor(root))
+        {
+            try
+            {
+                var line = Exchange(endpoint, requestLine, ConnectTimeoutMs);
+                if (line is not null
+                    && JsonNode.Parse(line) is JsonObject response
+                    && response["ok"] is JsonValue okVal
+                    && okVal.TryGetValue<bool>(out var ok)
+                    && ok)
+                {
+                    return true;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or SocketException or TimeoutException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or ArgumentException or ObjectDisposedException or JsonException)
+            {
+                continue;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
-    ///     Sends one check request to the session listening for the root, when one answers.
+    ///     Runs one check request against a warm serve session for the root.
     ///     The request fields name the check options (<c>release</c>, <c>format</c>,
     ///     <c>changed</c>, <c>changedBase</c>, <c>module</c>, <c>onlyPaths</c>, <c>tier</c>,
     ///     <c>brief</c>, <c>groupBy</c> and <c>noSemanticCompile</c>); this method adds the

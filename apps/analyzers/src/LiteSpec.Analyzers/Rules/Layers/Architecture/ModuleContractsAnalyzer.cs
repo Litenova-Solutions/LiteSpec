@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -34,7 +35,13 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
         var map = CodeMap.For(context.Compilation, context.Options);
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         var assemblyName = context.Compilation.AssemblyName ?? string.Empty;
-        context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map, assemblyName), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        var isPlatform = CodeMap.IsPlatformFile(string.Empty, assemblyName)
+            || context.Compilation.SyntaxTrees.Any(tree => CodeMap.IsPlatformFile(tree.FilePath, assemblyName));
+        if (isPlatform || map.HasMultipleModules)
+        {
+            context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map, assemblyName), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        }
+
         context.RegisterSymbolAction(c => AnalyzeType(c, scope, assemblyName), SymbolKind.NamedType);
     }
 

@@ -43,23 +43,33 @@ public sealed class EventPublishedByUserCodeAnalyzer : LayerAnalyzer
         }
 
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        var hasUsingAliases = HasUsingAliases(context.Compilation);
+        context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, hasUsingAliases), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
         context.RegisterSyntaxNodeAction(c => AnalyzeFromMethod(c, scope), SyntaxKind.MethodDeclaration);
     }
 
     /// <summary>Analyzes a written name that resolves to an event mediator or event publisher type.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    private static void AnalyzeName(SyntaxNodeAnalysisContext context, FileScope scope)
+    /// <param name="hasUsingAliases">Whether any syntax tree in the compilation declares a using alias.</param>
+    private static void AnalyzeName(SyntaxNodeAnalysisContext context, FileScope scope, bool hasUsingAliases)
     {
         var node = (SimpleNameSyntax)context.Node;
+        var text = node.Identifier.ValueText;
+        if (!hasUsingAliases
+            && !text.Equals("IEventMediator", StringComparison.Ordinal)
+            && !text.EndsWith("EventPublisher", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         if (!scope.AppliesTo(node.SyntaxTree))
         {
             return;
         }
 
         if (!References.TryResolve(context, node, IsPublisher, out var name, out _)
-            || context.SemanticModel.GetSymbolInfo(node, context.CancellationToken).Symbol is not INamedTypeSymbol)
+            || References.GetSymbol(context, node) is not INamedTypeSymbol)
         {
             return;
         }
@@ -165,6 +175,28 @@ public sealed class EventPublishedByUserCodeAnalyzer : LayerAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS2022, creation.Type.GetLocation(), translated.Name));
         }
+    }
+
+    /// <summary>Returns true when any syntax tree in the compilation declares a using alias directive.</summary>
+    /// <param name="compilation">The compilation under inspection.</param>
+    /// <returns>True when any tree contains a using alias; otherwise false.</returns>
+    private static bool HasUsingAliases(Compilation compilation)
+    {
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            if (tree.GetRoot() is CompilationUnitSyntax unit)
+            {
+                foreach (var directive in unit.Usings)
+                {
+                    if (directive.Alias is not null)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the type is the event mediator or an event publisher, by its simple name; otherwise false.</summary>

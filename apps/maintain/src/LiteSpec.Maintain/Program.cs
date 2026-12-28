@@ -1,6 +1,7 @@
 using LiteSpec.Maintain.Changelog;
 using LiteSpec.Maintain.ProvisionIndex;
 using LiteSpec.Maintain.PublishLocal;
+using LiteSpec.Maintain.Rules;
 using LiteSpec.Maintain.Validate;
 using LiteSpec.Standards;
 
@@ -13,6 +14,7 @@ const string usage = """
 
     Commands:
       validate      Check the authoring contract of the LiteSpec repository.
+      rules         Generate or check Rule-as-Code artifacts (RoslynRuleCatalog, globalconfig, rules.json, rules.md).
       provisions    Write or check docs/reference/provisions.md.
       changelog     Write the provision changes since a git ref into CHANGELOG.md.
       publish-local Pack the checkout's CLI, analyzers and npm packages for a consumer's local feed, or pin it to a CI build.
@@ -34,6 +36,7 @@ return args[0] switch
     "--help" or "-h" or "help" => Help(),
     "--version" => Version(),
     "validate" => StandardsValidator.Run(rest),
+    "rules" => RulesCommand.Run(rest),
     "provisions" => ProvisionsCommand.Run(rest),
     "changelog" => ChangelogCommand.Run(rest),
     "publish-local" => PublishLocalCommand.Run(rest),

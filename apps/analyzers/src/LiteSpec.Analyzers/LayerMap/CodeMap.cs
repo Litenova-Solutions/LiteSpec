@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -100,15 +102,29 @@ internal sealed class CodeMap
     /// <summary>Gets the module folders that declare at least one AggregateRoot type in this compilation.</summary>
     private HashSet<string> ModulesWithRoots { get; }
 
+    /// <summary>Caches one <see cref="CodeMap" /> per compilation so every boundary analyzer reuses the same map.</summary>
+    private static readonly ConditionalWeakTable<Compilation, CodeMap> CompilationCache = new();
+
+    /// <summary>Caches <see cref="ModuleOf" /> lookups per file path.</summary>
+    private readonly ConcurrentDictionary<string, string?> _moduleCache = new(StringComparer.Ordinal);
+
+    /// <summary>Gets a value indicating whether this compilation holds source files from more than one module.</summary>
+    public bool HasMultipleModules => Modules.Count > 1;
+
     /// <summary>Gets a value indicating whether the compilation is one module project: the project root itself is the module.</summary>
     public bool IsModuleProject => Root is not null && Modules.Contains(Root);
 
-    /// <summary>Builds the map for one compilation.</summary>
+    /// <summary>Builds or returns the cached map for one compilation.</summary>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
     /// <param name="options">The analyzer options carrying the additional files.</param>
     /// <returns>The map.</returns>
     public static CodeMap For(Compilation compilation, AnalyzerOptions options)
     {
+        if (CompilationCache.TryGetValue(compilation, out var cached))
+        {
+            return cached;
+        }
+
         var paths = new List<string>();
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -124,7 +140,7 @@ internal sealed class CodeMap
             ?? ApplicationRootOf(paths, assemblyName);
         var (aggregateFolders, modulesWithRoots) = FindDeclaredAggregateFolders(compilation, modules);
 
-        return new CodeMap(
+        var built = new CodeMap(
             assemblyName,
             modules,
             root,
@@ -133,6 +149,8 @@ internal sealed class CodeMap
             ClaimGate.Declared(options),
             aggregateFolders,
             modulesWithRoots);
+        CompilationCache.GetValue(compilation, _ => built);
+        return built;
     }
 
     /// <summary>Returns the layer of the file, classified by the shared file classification.</summary>
@@ -296,6 +314,19 @@ internal sealed class CodeMap
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
     /// <returns>The module folder, or null when no module holds the file.</returns>
     public string? ModuleOf(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return null;
+        }
+
+        return _moduleCache.GetOrAdd(filePath!, ComputeModuleOf);
+    }
+
+    /// <summary>Computes the module folder path holding <paramref name="filePath" />.</summary>
+    /// <param name="filePath">The file path under inspection.</param>
+    /// <returns>The module folder path, or null when none matches.</returns>
+    private string? ComputeModuleOf(string filePath)
     {
         var folder = FolderOf(filePath);
         if (folder is null)

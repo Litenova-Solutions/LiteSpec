@@ -39,6 +39,9 @@ sealed class WarmSnapshotService : IDisposable
     /// <summary>Whether test-result folders are included in watched roots.</summary>
     readonly bool includeTestResults;
 
+    /// <summary>Optional module filter limiting backend/test reads when the daemon is module-scoped.</summary>
+    readonly string? onlyModule;
+
     /// <summary>Serializes rebuilds so only one thread builds and publishes a snapshot.</summary>
     readonly object rebuildGate = new();
 
@@ -86,15 +89,18 @@ sealed class WarmSnapshotService : IDisposable
     /// <param name="settleMs">The quiet settle window in milliseconds.</param>
     /// <param name="includeTestResults">Whether to watch the configured test-results folder.</param>
     /// <param name="deferInitialBuild">When true, skips the initial model build and starts watching from <paramref name="config"/>.</param>
+    /// <param name="onlyModule">Optional module filter scoping the snapshot build to one module.</param>
     public WarmSnapshotService(
         ConsumerConfig config,
         int settleMs = DefaultSettleMs,
         bool includeTestResults = false,
-        bool deferInitialBuild = false)
+        bool deferInitialBuild = false,
+        string? onlyModule = null)
     {
         rootPath = config.Root;
         this.settleMs = Math.Max(0, settleMs);
         this.includeTestResults = includeTestResults;
+        this.onlyModule = string.IsNullOrWhiteSpace(onlyModule) ? null : onlyModule;
 
         if (!deferInitialBuild)
         {
@@ -135,6 +141,9 @@ sealed class WarmSnapshotService : IDisposable
 
     /// <summary>Gets the settle window in milliseconds.</summary>
     internal int SettleMs => settleMs;
+
+    /// <summary>Gets the optional module scope of this warm snapshot service, or null for whole-repository mode.</summary>
+    internal string? OnlyModule => onlyModule;
 
     /// <summary>Seeds known record identifiers when the initial build was deferred until the first change.</summary>
     /// <param name="recordIds">The record identifiers known from the initial site build.</param>
@@ -381,9 +390,9 @@ sealed class WarmSnapshotService : IDisposable
         }
     }
 
-    /// <summary>Whether a path sits inside a build or dependency artifact folder whose churn should be ignored.</summary>
+    /// <summary>Whether a path sits inside a build, cache, socket, or dependency artifact folder whose churn should be ignored.</summary>
     /// <param name="path">The candidate path, or null.</param>
-    /// <returns>True when a segment names <c>bin</c>, <c>obj</c>, <c>node_modules</c>, <c>.svelte-kit</c>, <c>.vite</c>, or <c>.git</c>.</returns>
+    /// <returns>True when a segment names <c>bin</c>, <c>obj</c>, <c>node_modules</c>, <c>.svelte-kit</c>, <c>.vite</c>, <c>.git</c>, <c>.cache</c>, or <c>.serve.sock</c>.</returns>
     internal static bool IsIgnoredArtifactPath(string? path)
     {
         if (string.IsNullOrEmpty(path))
@@ -398,7 +407,9 @@ sealed class WarmSnapshotService : IDisposable
                 || segment.Equals("node_modules", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals(".svelte-kit", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals(".vite", StringComparison.OrdinalIgnoreCase)
-                || segment.Equals(".git", StringComparison.OrdinalIgnoreCase))
+                || segment.Equals(".git", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals(".cache", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals(".serve.sock", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -694,7 +705,7 @@ sealed class WarmSnapshotService : IDisposable
     ServeModel.Snapshot BuildSnapshot(long nextGeneration)
     {
         var fresh = ConsumerConfig.Load(rootPath);
-        var model = ModelBuilder.Build(fresh);
+        var model = ModelBuilder.Build(fresh, onlyModule: onlyModule);
         var (findings, covered) = ModelCommand.Collect(model, fresh.Root);
         var digests = ComputeRecordDigests(model, findings);
         var generatedOn = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);

@@ -97,6 +97,13 @@ internal static class MarkChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckMarkPresence(ProjectModel model, UnrecordedCode unrecorded, List<Finding> findings)
     {
+        // Traceability marks are optional in v1; when a codebase or scoped module uses unmarked
+        // code throughout, skip mark-missing while still validating any mark that is written.
+        if (!model.Code.Elements.Any(element => element.Marks.Count > 0))
+        {
+            return;
+        }
+
         var genericRefusals = new HashSet<(string File, string? Class)>();
 
         foreach (var literal in model.Code.Literals)

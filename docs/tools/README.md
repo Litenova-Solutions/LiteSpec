@@ -26,5 +26,5 @@ Every command accepts `--help`. `litespec check` also accepts `--format json`, w
 - [Check](check.md): runs the closed-world static gate over the records and code, with `--review` for prose findings.
 - [Verify](verify.md): runs verification stages via LiteVerify or `dotnet test`, plus `--persistence` and `--production` lanes.
 - [UI Registry Commands](ui.md): lists, shows, adds, diffs, and upgrades UI Registry items with `litespec ui registry ...`, offline.
-- [Serve](serve.md): keeps the project model warm and answers the four MCP tools an agent calls (`litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`), including direct `serve call` IPC access.
+- [Serve](serve.md): keeps the project model warm and answers the five MCP tools an agent calls (`litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`, and `litespec_explain_rule`), including direct `serve call` IPC access.
 - [Hook](hook.md): runs the agent harness hooks for one edit or the stop.

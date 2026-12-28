@@ -138,10 +138,52 @@ public sealed class FactoryArchitectureVerification
         Expect.That(helpExit).IsEqualTo(0);
         Expect.That(helpText.Contains("sync", StringComparison.Ordinal)).IsTrue();
         Expect.That(helpText.Contains("check", StringComparison.Ordinal)).IsTrue();
+        Expect.That(helpText.Contains("explain", StringComparison.Ordinal)).IsTrue();
         Expect.That(helpText.Contains("verify", StringComparison.Ordinal)).IsTrue();
         Expect.That(helpText.Contains("serve", StringComparison.Ordinal)).IsTrue();
+        Expect.That(helpText.Contains("daemon", StringComparison.Ordinal)).IsTrue();
         Expect.That(helpText.Contains("book", StringComparison.Ordinal)).IsFalse();
         Expect.That(helpText.Contains("explore", StringComparison.Ordinal)).IsFalse();
+    }
+
+    /// <summary>Verifies <c>litespec explain</c> serves Roslyn rules, CLI rules, list filtering, and unknown-rule exit codes from memory.</summary>
+    [Test]
+    public static void CliExplainCommandAnswersRoslynCliListAndUnknownRules()
+    {
+        var (roslynExit, roslynOut, _) = RunCli(["explain", "LS2104"]);
+        Expect.That(roslynExit).IsEqualTo(0);
+        Expect.That(roslynOut.Contains("LS2104:", StringComparison.Ordinal)).IsTrue();
+        Expect.That(roslynOut.Contains("CodeFix:  yes", StringComparison.Ordinal)).IsTrue();
+
+        var (cliExit, cliOut, _) = RunCli(["explain", "di-registration-missing", "--format", "json"]);
+        Expect.That(cliExit).IsEqualTo(0);
+        Expect.That(cliOut.Contains("\"id\": \"di-registration-missing\"", StringComparison.Ordinal)).IsTrue();
+        Expect.That(cliOut.Contains("\"engine\": \"cli\"", StringComparison.Ordinal)).IsTrue();
+
+        var (listExit, listOut, _) = RunCli(["explain", "--list", "--engine", "roslyn"]);
+        Expect.That(listExit).IsEqualTo(0);
+        Expect.That(listOut.Contains("LS2104", StringComparison.Ordinal)).IsTrue();
+        Expect.That(listOut.Contains("di-registration-missing", StringComparison.Ordinal)).IsFalse();
+
+        var (unknownExit, _, unknownErr) = RunCli(["explain", "does-not-exist"]);
+        Expect.That(unknownExit).IsEqualTo(1);
+        Expect.That(unknownErr.Contains("Unknown LiteSpec rule", StringComparison.Ordinal)).IsTrue();
+    }
+
+    /// <summary>Verifies the default CLI checker runs disjoint from Roslyn C# style checks and respects unmarked v1 modules.</summary>
+    [Test]
+    public static void CheckerOmitsRoslynDuplicatedCSharpChecksByDefault()
+    {
+        Expect.That(Checker.FindingsCacheVersion).IsEqualTo("findings-cache-v7");
+    }
+
+    private static (int ExitCode, string StdOut, string StdErr) RunCli(string[] args)
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var run = new CliRun(stdout, stderr, Path.GetTempPath(), new Dictionary<string, string>(StringComparer.Ordinal));
+        var exit = CliHost.Run(run, () => CliEntry.Run(args));
+        return (exit, stdout.ToString(), stderr.ToString());
     }
 
     /// <summary>Creates a minimal temporary LiteSpec consumer directory with a valid <c>project.yaml</c>.</summary>

@@ -26,7 +26,7 @@ public sealed class MakeInternalSealedCodeFixProvider : CodeFixProvider
 {
     /// <inheritdoc />
     public sealed override ImmutableArray<string> FixableDiagnosticIds { get; } =
-        ImmutableArray.Create("LS2001");
+        ImmutableArray.Create("LS2001", "LS2028");
 
     /// <inheritdoc />
     public sealed override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

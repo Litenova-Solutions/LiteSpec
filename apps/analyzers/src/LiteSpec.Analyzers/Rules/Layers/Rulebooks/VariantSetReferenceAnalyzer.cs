@@ -30,9 +30,43 @@ public sealed class VariantSetReferenceAnalyzer : LayerAnalyzer
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     private protected override void Register(CompilationStartAnalysisContext context)
     {
+        if (!CanReferenceVariantSet(context.Compilation))
+        {
+            return;
+        }
+
         var map = CodeMap.For(context.Compilation, context.Options);
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+    }
+
+    /// <summary>Returns true only when the compilation contains a variant-set source file or references a 3-segment product assembly that could be a rulebook variant set.</summary>
+    /// <param name="compilation">The compilation under inspection.</param>
+    /// <returns>True when variant-set analysis is required; otherwise false.</returns>
+    private static bool CanReferenceVariantSet(Compilation compilation)
+    {
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            if (global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsSetFile(tree.FilePath))
+            {
+                return true;
+            }
+        }
+
+        var assemblyName = compilation.AssemblyName ?? string.Empty;
+        var dot = assemblyName.IndexOf('.');
+        var productPrefix = dot > 0 ? assemblyName.Substring(0, dot + 1) : string.Empty;
+
+        foreach (var reference in compilation.ReferencedAssemblyNames)
+        {
+            if (global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsSetProject(reference.Name)
+                && (productPrefix.Length == 0 || reference.Name.StartsWith(productPrefix, System.StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Analyzes the name.</summary>

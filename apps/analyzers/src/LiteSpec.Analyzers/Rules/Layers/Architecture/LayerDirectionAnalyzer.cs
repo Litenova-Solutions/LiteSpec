@@ -58,7 +58,12 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 
         var source = scope.LayerOf(node.SyntaxTree);
         var sourceModule = map.ModuleOf(node.SyntaxTree.FilePath);
-        var directSymbol = context.SemanticModel.GetSymbolInfo(node, context.CancellationToken).Symbol;
+        if (References.IsSkippedSyntactically(node))
+        {
+            return;
+        }
+
+        var directSymbol = References.GetSymbol(context, node);
         var isTypeReference = directSymbol is ITypeSymbol;
         if (!References.TryResolve(context, node, type => ViolationOf(type, source, sourceModule, map, context.Compilation, isTypeReference) is not null, out var name, out var type)
             || type is null

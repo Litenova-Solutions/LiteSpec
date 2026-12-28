@@ -20,6 +20,43 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Scenarios;
 /// <follows>litespec/core/model#name-the-lowest-record-each-test-proves</follows>
 sealed class DotnetScenarioReader : IScenarioReader
 {
+    /// <summary>Returns true when a test root belongs to <paramref name="onlyModule" /> (for example <c>Claimwick.Billing.Verification</c>).</summary>
+    /// <param name="root">The test root directory path.</param>
+    /// <param name="onlyModule">The target module name.</param>
+    /// <returns>True when the test root matches <paramref name="onlyModule" />; otherwise false.</returns>
+    private static bool TestRootMatchesModule(string root, string onlyModule)
+    {
+        var normalized = root.Replace('\\', '/').TrimEnd('/');
+        var name = Path.GetFileName(normalized);
+        if (name.Length == 0)
+        {
+            return false;
+        }
+
+        if (SourceRoots.ModuleNameOf(root) is { Length: > 0 } owner && ModelOptions.ModuleMatches(owner, onlyModule))
+        {
+            return true;
+        }
+
+        foreach (var segment in normalized.Split('/'))
+        {
+            if (ModelOptions.ModuleMatches(segment, onlyModule))
+            {
+                return true;
+            }
+
+            foreach (var part in segment.Split('.'))
+            {
+                if (ModelOptions.ModuleMatches(part, onlyModule))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Reads every scenario, test method and comment under the test roots.</summary>
     /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
     /// <returns>The test read holding every scenario, test method, and comment under the test roots.</returns>
@@ -29,12 +66,30 @@ sealed class DotnetScenarioReader : IScenarioReader
     /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
     /// <returns>The scenarios together with one problem per file that could not be read or parsed.</returns>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "ReadWithProblems is the reader entry point that consumers and tests call through a DotnetScenarioReader instance; making it static would break those instance calls without changing behaviour.")]
-    public ScenarioRead ReadWithProblems(ConsumerConfig config)
+    public ScenarioRead ReadWithProblems(ConsumerConfig config) => ReadWithProblems(config, onlyModule: null);
+
+    /// <summary>Reads scenarios scoped to <paramref name="onlyModule" /> when set, else all test roots.</summary>
+    /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
+    /// <param name="onlyModule">Optional module name filter.</param>
+    /// <returns>The scenarios together with any unreadable files.</returns>
+    public ScenarioRead Read(ConsumerConfig config, string? onlyModule) => ReadWithProblems(config, onlyModule);
+
+    /// <summary>Reads scenarios under matching test roots, with one problem per file that could not be read or parsed.</summary>
+    /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
+    /// <param name="onlyModule">Optional module name filter.</param>
+    /// <returns>The scenarios together with one problem per file that could not be read or parsed.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "ReadWithProblems is the reader entry point that consumers and tests call through a DotnetScenarioReader instance; making it static would break those instance calls without changing behaviour.")]
+    public ScenarioRead ReadWithProblems(ConsumerConfig config, string? onlyModule)
     {
         var files = new List<string>();
 
         foreach (var root in config.TestRoots)
         {
+            if (onlyModule is { Length: > 0 } && !TestRootMatchesModule(root, onlyModule))
+            {
+                continue;
+            }
+
             files.AddRange(SourceTree.Files(root, ".cs"));
         }
 

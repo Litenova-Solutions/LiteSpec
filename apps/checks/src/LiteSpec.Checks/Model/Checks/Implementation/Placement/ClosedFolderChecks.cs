@@ -169,11 +169,27 @@ internal static partial class ClosedFolderChecks
         // separate threads alongside Kernel, Platform, Rulebook, and frontends.
         var tasks = new List<Action<List<Finding>>>();
 
+        var onlyModule = model.OnlyModule;
+        var scopedModules = ModelBuilder.ScopedModulesOf(model);
+        var isModuleScoped = onlyModule is { Length: > 0 } || scopedModules is { Count: > 0 };
+
         foreach (var modulesRoot in model.Config.ModulesRoots)
         {
             if (modulesRoot.Length == 0 || !Directory.Exists(modulesRoot))
             {
                 continue;
+            }
+
+            if (isModuleScoped && !SourceRoots.IsSingleModulesProject(modulesRoot))
+            {
+                var owner = SourceRoots.ModuleNameOf(modulesRoot);
+                var matched = owner is { Length: > 0 }
+                    && ((onlyModule is { Length: > 0 } && ModelOptions.ModuleMatches(owner, onlyModule))
+                        || (scopedModules is not null && scopedModules.Any(m => ModelOptions.ModuleMatches(owner, m))));
+                if (!matched)
+                {
+                    continue;
+                }
             }
 
             var root = modulesRoot;
@@ -191,53 +207,56 @@ internal static partial class ClosedFolderChecks
             tasks.Add(local => CheckPublicUseCaseFiles(model.Config, root, model.Config.ModulesRoots, aggregates, publicUseCases, local, model));
         }
 
-        if (model.Config.KernelRoot.Length > 0 && Directory.Exists(model.Config.KernelRoot))
+        if (!isModuleScoped)
         {
-            tasks.Add(local => CheckKernelRoot(model.Config, local));
-        }
-
-        if (model.Config.PlatformRoot.Length > 0 && Directory.Exists(model.Config.PlatformRoot))
-        {
-            tasks.Add(local => CheckPlatformRoot(model.Config, local));
-        }
-
-        if (SourceRoots.RulebookRoot(model.Config) is { Length: > 0 } rulebooks)
-        {
-            var capturedRulebooks = rulebooks;
-            tasks.Add(local => CheckRulebookRoot(model.Config, capturedRulebooks, local));
-        }
-
-        foreach (var frontend in model.Config.Frontends)
-        {
-            var capturedFrontend = frontend;
-            tasks.Add(local => CheckFrontendRoot(model.Config, capturedFrontend, modules, model, local));
-        }
-
-        foreach (var host in model.Config.WebApiRoots)
-        {
-            if (host.Length == 0 || !Directory.Exists(host))
+            if (model.Config.KernelRoot.Length > 0 && Directory.Exists(model.Config.KernelRoot))
             {
-                continue;
+                tasks.Add(local => CheckKernelRoot(model.Config, local));
             }
 
-            var capturedHost = host;
-            tasks.Add(local => CheckHostRoot(model.Config, capturedHost, isWebApi: true, local));
-        }
-
-        foreach (var host in model.Config.WorkerRoots)
-        {
-            if (host.Length == 0 || !Directory.Exists(host))
+            if (model.Config.PlatformRoot.Length > 0 && Directory.Exists(model.Config.PlatformRoot))
             {
-                continue;
+                tasks.Add(local => CheckPlatformRoot(model.Config, local));
             }
 
-            var capturedHost = host;
-            tasks.Add(local => CheckHostRoot(model.Config, capturedHost, isWebApi: false, local));
+            if (SourceRoots.RulebookRoot(model.Config) is { Length: > 0 } rulebooks)
+            {
+                var capturedRulebooks = rulebooks;
+                tasks.Add(local => CheckRulebookRoot(model.Config, capturedRulebooks, local));
+            }
+
+            foreach (var frontend in model.Config.Frontends)
+            {
+                var capturedFrontend = frontend;
+                tasks.Add(local => CheckFrontendRoot(model.Config, capturedFrontend, modules, model, local));
+            }
+
+            foreach (var host in model.Config.WebApiRoots)
+            {
+                if (host.Length == 0 || !Directory.Exists(host))
+                {
+                    continue;
+                }
+
+                var capturedHost = host;
+                tasks.Add(local => CheckHostRoot(model.Config, capturedHost, isWebApi: true, local));
+            }
+
+            foreach (var host in model.Config.WorkerRoots)
+            {
+                if (host.Length == 0 || !Directory.Exists(host))
+                {
+                    continue;
+                }
+
+                var capturedHost = host;
+                tasks.Add(local => CheckHostRoot(model.Config, capturedHost, isWebApi: false, local));
+            }
+
+            tasks.Add(local => CheckSharedComponents(model.Config, local));
+
+            tasks.Add(local => CheckSolutionProjects(model, local));
         }
-
-        tasks.Add(local => CheckSharedComponents(model.Config, local));
-
-        tasks.Add(local => CheckSolutionProjects(model, local));
 
         if (tasks.Count < ParallelThreshold)
         {

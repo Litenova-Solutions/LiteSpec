@@ -80,7 +80,7 @@
         <AdditionalFiles Include="$(LiteSpecProjectFile)" />
         <AdditionalFiles Include="$(LiteSpecProjectDirectory)/generated/litespec-model.json" />
     </ItemGroup>
-    <ItemGroup Condition="'$(LiteSpecProjectFile)' != '' and '@(LiteSpecRecords)' == ''">
+    <ItemGroup Condition="'$(LiteSpecProjectFile)' != '' and '@(LiteSpecRecords)' == '' and '$(LiteSpecReadRawYamlRecords)' == 'true'">
         <AdditionalFiles Include="$(LiteSpecProjectDirectory)/**/*.yaml" Exclude="$(LiteSpecProjectDirectory)/model/**/*;$(LiteSpecProjectDirectory)/book/**/*;$(LiteSpecProjectDirectory)/**/node_modules/**/*;$(LiteSpecProjectDirectory)/**/bin/**/*;$(LiteSpecProjectDirectory)/**/obj/**/*" />
     </ItemGroup>
     <ItemGroup Condition="'$(LiteSpecProjectFile)' != '' and '@(LiteSpecRecords)' != ''">

@@ -54,7 +54,7 @@ static partial class Checker
     private static DelegateModelCheck Proof(Action<ProjectModel, List<Finding>> run) => new(run, RecordLayer.Proof);
 
     /// <summary>The findings cache format version: bumped whenever the key inputs or the cached findings layout change, so a scoped run never reuses findings an older checker stored. Version 6 keys scoped runs by their changed-file signature and scoped module set, so a warm <c>--changed</c> run cannot reuse or pollute the findings of a full check.</summary>
-    internal const string FindingsCacheVersion = "findings-cache-v6";
+    internal const string FindingsCacheVersion = "findings-cache-v7";
 
     /// <summary>The names of the checks that ran in the last timed check of each model, in reporting order.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, string[]> RanCheckNames = new();
@@ -115,16 +115,11 @@ static partial class Checker
         Any(UseCaseVerbChecks.Run),
         Any(FolderChecks.Run),
         Any(LocalityChecks.Run),
-        Implementation(DuplicateLogicChecks.Run),
-        Implementation(LiteSpec.Cli.Model.Checks.Review.RepositoryBudgetChecks.Run),
         Any(LiteSpec.Cli.Model.Checks.Review.EffectsQueriesBudgetChecks.Run),
-        Implementation(LiteSpec.Cli.Model.Checks.Review.HandlerSizeChecks.Run),
-        Implementation(LiteSpec.Cli.Model.Checks.Review.FlatNullableChecks.Run),
         Implementation(BackendPlacementChecks.Run),
         Implementation(FrontendPlacementChecks.Run),
         Implementation(ClosedFolderChecks.Run),
         Any(ClosedWorkspaceChecks.Run),
-        Implementation(IdentifierPlacementChecks.Run),
         Implementation(DefinitionChecks.Run),
         Implementation(IdempotencyReplayChecks.Run),
         Implementation(MarkChecks.Run),
@@ -144,20 +139,17 @@ static partial class Checker
         Implementation(ApiOperationChecks.Run),
         Any(HttpContractChecks.Run),
         Implementation(ClientFreshnessChecks.Run),
-        Implementation(ReasonlessNameChecks.Run),
         Implementation(RepositoryUseChecks.Run),
         Implementation(PartChecks.Run),
         Any(OperationsChecks.Run),
         Any(SettingChecks.Run),
         Any(SettingFlagChecks.Run),
         Any(DependencyChecks.Run),
-        Implementation(AnalyzerSuppressionChecks.Run),
         Implementation(AggregatePartParityCheck.Run),
         Implementation(DomainEventFieldParityCheck.Run),
         Implementation(AggregateTransitionParityCheck.Run),
         Implementation(RuleTableCodeParityCheck.Run),
         Implementation(UnrecordedCode.RunParityChecks),
-        Implementation(UnrecordedCode.RunCommentOnlyChecks),
         Implementation(PersistenceMappingChecks.Run),
         Implementation(DiRegistrationChecks.Run),
         Implementation(TsConfigStrictnessChecks.Run),
@@ -221,7 +213,6 @@ static partial class Checker
         Any(ContractChecks.RunIdentifiedParts),
         Any(CallerIdentifierChecks.Run),
         Any(SweepChecks.RunSystemCommandDerivedId),
-        Implementation(StrictEnforcementChecks.Run),
         Any(GraphChecks.RunExercises),
         Any(ContractChecks.RunDoors),
         Any(ExtensionFieldChecks.Run),

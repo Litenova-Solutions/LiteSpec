@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -42,14 +43,16 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         var map = CodeMap.For(context.Compilation, context.Options);
-        context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        var keyCache = new ConcurrentDictionary<string, string?>(StringComparer.Ordinal);
+        context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map, keyCache), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
     }
 
     /// <summary>Analyzes the name.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="map">The architectural home of every source file.</param>
-    private static void AnalyzeName(SyntaxNodeAnalysisContext context, FileScope scope, CodeMap map)
+    /// <param name="keyCache">Per-compilation cache of use case keys by file path.</param>
+    private static void AnalyzeName(SyntaxNodeAnalysisContext context, FileScope scope, CodeMap map, ConcurrentDictionary<string, string?> keyCache)
     {
         var node = (SimpleNameSyntax)context.Node;
         if (!scope.AppliesTo(node.SyntaxTree))
@@ -62,14 +65,16 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (UseCaseKeyOf(node.SyntaxTree.FilePath, map) is not string useCase)
+        var filePath = node.SyntaxTree.FilePath;
+        if (string.IsNullOrEmpty(filePath)
+            || keyCache.GetOrAdd(filePath, path => UseCaseKeyOf(path, map)) is not string useCase)
         {
             return;
         }
 
-        if (!References.TryResolve(context, node, type => OtherUseCaseOf(type, useCase, map, context.Compilation) is not null, out var name, out var type)
+        if (!References.TryResolve(context, node, type => OtherUseCaseOf(type, useCase, map, context.Compilation, keyCache) is not null, out var name, out var type)
             || type is null
-            || OtherUseCaseOf(type, useCase, map, context.Compilation) is not string other)
+            || OtherUseCaseOf(type, useCase, map, context.Compilation, keyCache) is not string other)
         {
             return;
         }
@@ -175,15 +180,16 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
     /// <param name="useCase">The use case key holding the file under inspection.</param>
     /// <param name="map">The architectural home of every source file.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="keyCache">Per-compilation cache of use case keys by file path.</param>
     /// <returns>The other use case key, or null when the type is declared in no other use case.</returns>
-    private static string? OtherUseCaseOf(INamedTypeSymbol type, string useCase, CodeMap map, Compilation compilation)
+    private static string? OtherUseCaseOf(INamedTypeSymbol type, string useCase, CodeMap map, Compilation compilation, ConcurrentDictionary<string, string?> keyCache)
     {
         if (CodeMap.SourceFileOf(type, compilation) is not string file)
         {
             return null;
         }
 
-        if (UseCaseKeyOf(file, map) is string other && !other.Equals(useCase, StringComparison.Ordinal))
+        if (keyCache.GetOrAdd(file, path => UseCaseKeyOf(path, map)) is string other && !other.Equals(useCase, StringComparison.Ordinal))
         {
             return other;
         }

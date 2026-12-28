@@ -124,4 +124,34 @@ public sealed class ModelContractVerification
         Expect.That(formattedAgain).IsEqualTo(formatted);
         Expect.That(reparsed.ToJson()).IsEqualTo(parsed.ToJson());
     }
+
+    /// <summary>Verifies that <see cref="RuleCatalog"/> indexes Roslyn rules, CLI rules, and CodeFix metadata case-insensitively.</summary>
+    [Test]
+    public static void RuleCatalogIndexesAllRoslynAndCliRules()
+    {
+        Expect.That(RuleCatalog.Roslyn.Count >= 90).IsTrue();
+        Expect.That(RuleCatalog.Cli.Count >= 300).IsTrue();
+        Expect.That(RuleCatalog.All.Count).IsEqualTo(RuleCatalog.Roslyn.Count + RuleCatalog.Cli.Count);
+
+        var ls2104 = RuleCatalog.Find("LS2104");
+        Expect.That(ls2104).IsNotNull();
+        Expect.That(ls2104!.Engine).IsEqualTo(RuleEngine.Roslyn);
+        Expect.That(ls2104.HasCodeFix).IsTrue();
+        Expect.That(ls2104.AnalyzerClass).IsEqualTo("ModuleOptionsContractAnalyzer");
+
+        var ls2076 = RuleCatalog.Find("ls2076");
+        Expect.That(ls2076).IsNotNull();
+        Expect.That(ls2076!.HasCodeFix).IsTrue();
+
+        var ls1011 = RuleCatalog.Find("LS1011");
+        Expect.That(ls1011).IsNotNull();
+        Expect.That(ls1011!.HasCodeFix).IsTrue();
+
+        var cliRule = RuleCatalog.Find("di-registration-missing");
+        Expect.That(cliRule).IsNotNull();
+        Expect.That(cliRule!.Engine).IsEqualTo(RuleEngine.Cli);
+        Expect.That(cliRule.HasCodeFix).IsFalse();
+
+        Expect.That(RuleCatalog.Find("does-not-exist-rule")).IsNull();
+    }
 }

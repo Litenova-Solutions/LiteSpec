@@ -943,7 +943,7 @@ static partial class ModelBuilder
             });
         var scenarioRun = stacks is null || forSync
             ? null
-            : WideStack.Start(() => stacks.Scenarios.Read(config));
+            : WideStack.Start(() => stacks.Scenarios.Read(config, onlyModule));
 
         var recordsStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
         var recordInputFiles = RecordInputFiles(config);

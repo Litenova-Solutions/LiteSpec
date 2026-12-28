@@ -105,7 +105,7 @@ LiteSpec ships seven user commands plus the internal `hook` command. The pages b
 - [Check](tools/check.md): runs the closed-world static gate over the consumer's records and code, with `--since` for a change set and `--review` for prose findings; it lists every finding code.
 - [Verify](tools/verify.md): runs the configured verification stages via LiteVerify or `dotnet test`, with `--persistence` and `--production` lanes.
 - [UI Registry](tools/ui.md): lists, shows, adds, diffs, and upgrades UI Registry items with `ui registry`.
-- [Serve](tools/serve.md): keeps the project model warm and answers the four MCP tools an agent calls: `litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`.
+- [Serve](tools/serve.md): keeps the project model warm and answers the five MCP tools an agent calls: `litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`, and `litespec_explain_rule`.
 - [Hook](tools/hook.md): runs the agent harness hooks for one edit or the stop.
 
 ### Maintain
@@ -130,6 +130,7 @@ The Roslyn analyzers report LiteSpec rule breaks as compiler errors on .NET code
 - [Glossary](reference/glossary.md): the one term for each LiteSpec concept.
 - [Provisions](reference/provisions.md): every provision ID resolved to its heading, page, and mark.
 - [Finding Codes](reference/finding-codes.md): every finding code the tools emit, with its level, layer, trace, meaning, and fix.
+- [Executable Rules](reference/rules.md): every compiled Roslyn analyzer rule and CLI finding code, generated directly from executable C# rules.
 - [Audit Obligations](reference/audit-obligations.md): the external obligations the Core audit trail satisfies.
 - [Decision Records](reference/decision-records.md): where a decision record lives, what it holds, and how it ends.
 - [Project File](reference/project-file.md): every field of `.litespec/project.yaml` and what reads it.

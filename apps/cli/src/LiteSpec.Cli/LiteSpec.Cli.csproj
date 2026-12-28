@@ -56,6 +56,11 @@
         <PublishAot>true</PublishAot>
     </PropertyGroup>
 
+    <!-- Fall back to gcc on Linux hosts where clang is not installed so NativeAOT packs out of the box. -->
+    <PropertyGroup Condition="'$(PublishAot)' == 'true' and '$(CppCompilerAndLinker)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and !Exists('/usr/bin/clang') and Exists('/usr/bin/gcc')">
+        <CppCompilerAndLinker>gcc</CppCompilerAndLinker>
+    </PropertyGroup>
+
     <!-- In .NET 11 SDK, packing with ToolPackageRuntimeIdentifiers orchestrates inner RID packs from the outer build;
          LiteSpec packs the pointer package (TopLevelToolPackage=true) separately from each per-RID package. -->
     <PropertyGroup Condition="'$(TopLevelToolPackage)' == 'true' and '$(RuntimeIdentifier)' == ''">

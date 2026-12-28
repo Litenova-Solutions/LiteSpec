@@ -29,8 +29,9 @@ sealed class ServeModel : IDisposable
     ///     once and starts the watchers through <see cref="WarmSnapshotService"/>.
     /// </summary>
     /// <param name="config">The consumer configuration the model is built from.</param>
-    public ServeModel(ConsumerConfig config)
-        : this(new WarmSnapshotService(config, SettleMs, includeTestResults: false, deferInitialBuild: false), ownsService: true)
+    /// <param name="onlyModule">Optional module filter scoping the warm snapshot to one module.</param>
+    public ServeModel(ConsumerConfig config, string? onlyModule = null)
+        : this(new WarmSnapshotService(config, SettleMs, includeTestResults: false, deferInitialBuild: false, onlyModule: onlyModule), ownsService: true)
     {
     }
 
@@ -48,6 +49,9 @@ sealed class ServeModel : IDisposable
 
     /// <summary>Gets the shared warm snapshot service.</summary>
     internal WarmSnapshotService Service => service;
+
+    /// <summary>Gets the optional module filter this warm model is scoped to, or null for full-repository mode.</summary>
+    internal string? OnlyModule => service.OnlyModule;
 
     /// <summary>Gets the consumer configuration the published snapshot was built from.</summary>
     public ConsumerConfig Config => service.Config;

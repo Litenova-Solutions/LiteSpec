@@ -41,6 +41,9 @@ static partial class ServeTools
     /// <summary>The use-case verify slice tool name.</summary>
     public const string VerifySliceName = "litespec_verify_slice";
 
+    /// <summary>The rule explanation tool name.</summary>
+    public const string ExplainRuleName = "litespec_explain_rule";
+
     /// <summary>The tool descriptors in tools/list order, each with its name, description and input schema.</summary>
     /// <returns>The MCP tool objects.</returns>
     internal static JsonArray Descriptors() => new(
@@ -135,7 +138,19 @@ static partial class ServeTools
                     ["description"] = "Run live sync-drift checks and targeted verify probes for the slice when true. Defaults to false.",
                 },
             },
-            ["use_case_id"]));
+            ["use_case_id"]),
+        Descriptor(
+            ExplainRuleName,
+            "Look up any executable Roslyn rule (such as LS2103) or CLI finding code (such as di-registration-missing) from the compiled Rule-as-Code registry.",
+            new JsonObject
+            {
+                ["rule_id"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "The rule identifier or finding code to explain.",
+                },
+            },
+            ["rule_id"]));
 
     /// <summary>Caps a packet at <see cref="PacketCap"/> characters, stating the cut.</summary>
     /// <param name="text">The packet text.</param>
@@ -209,6 +224,20 @@ static partial class ServeTools
     /// <returns>The MCP result object, or null when the name is no tool.</returns>
     internal static JsonObject? Call(ServeModel state, string? name, JsonObject? args)
     {
+        if (name == ExplainRuleName)
+        {
+            var (ruleText, ruleError) = ExplainRuleText(Required(args, "rule_id"));
+            if (ruleError)
+            {
+                return ErrorResult(ruleText);
+            }
+
+            return new JsonObject
+            {
+                ["content"] = new JsonArray((JsonNode)new JsonObject { ["type"] = "text", ["text"] = ruleText }),
+            };
+        }
+
         state.EnsureFresh();
 
         if (state.ReloadError.Length > 0)
@@ -1179,6 +1208,44 @@ static partial class ServeTools
     /// <param name="confirmed">Whether the proof confirmed the claim.</param>
     /// <returns>Yes when confirmed, else no.</returns>
     static string YesNo(bool confirmed) => confirmed ? "yes" : "no";
+
+    /// <summary>Formats one compiled executable rule from <see cref="RuleCatalog" /> without touching disk.</summary>
+    /// <param name="ruleId">The Roslyn rule ID or CLI finding code.</param>
+    /// <returns>The formatted explanation text and error flag.</returns>
+    static (string Text, bool IsError) ExplainRuleText(string? ruleId)
+    {
+        if (string.IsNullOrWhiteSpace(ruleId))
+        {
+            return ("rule_id is required.", true);
+        }
+
+        var rule = RuleCatalog.Find(ruleId);
+        if (rule is null)
+        {
+            return ($"Unknown LiteSpec rule '{ruleId}'.", true);
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"{rule.Id}: {rule.Title}");
+        sb.AppendLine($"Engine:   {rule.Engine}");
+        sb.AppendLine($"Category: {rule.Category}");
+        sb.AppendLine($"Severity: {rule.Severity}");
+        sb.AppendLine($"CodeFix:  {(rule.HasCodeFix ? "yes" : "no")}");
+        if (rule.AnalyzerClass is not null)
+        {
+            sb.AppendLine($"Analyzer: {rule.AnalyzerClass}");
+        }
+
+        if (rule.Provision is not null)
+        {
+            sb.AppendLine($"Spec:     {rule.Provision}");
+        }
+
+        sb.AppendLine();
+        sb.AppendLine($"Summary: {rule.Summary}");
+        sb.AppendLine($"Guidance: {rule.Guidance}");
+        return (sb.ToString().TrimEnd(), false);
+    }
 
     /// <summary>The passing text for a proves link.</summary>
     /// <param name="passing">Whether the proving test passed, or null for no run.</param>

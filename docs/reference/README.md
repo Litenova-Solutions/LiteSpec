@@ -7,6 +7,7 @@ Reference pages list the exact values the rules point to: the meaning of each te
 - [Glossary](glossary.md): what each LiteSpec term means, with one term per concept.
 - [Provisions](provisions.md): every provision ID, each naming one rule, with its heading, owning page, and mark.
 - [Finding Codes](finding-codes.md): every finding code the tools emit, with its level, layer, trace, meaning, and fix.
+- [Executable Rules](rules.md): every compiled Roslyn analyzer rule and CLI finding code, generated directly from executable C# rules.
 
 ## Files and Contracts
 

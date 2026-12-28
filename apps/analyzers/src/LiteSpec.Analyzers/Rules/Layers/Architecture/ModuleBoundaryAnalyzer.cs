@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -32,8 +33,66 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var map = CodeMap.For(context.Compilation, context.Options);
+        if (!CanCrossModuleBoundary(context.Compilation, map))
+        {
+            return;
+        }
+
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+    }
+
+    /// <summary>Returns true when the compilation can legally or illegally name another module outside Contracts: multiple modules in one project, a foreign non-Contracts module reference, or a foreign module namespace declaration.</summary>
+    /// <param name="compilation">The compilation under inspection.</param>
+    /// <param name="map">The architectural code map for the compilation.</param>
+    /// <returns>True when cross-module boundary analysis is required; otherwise false.</returns>
+    private static bool CanCrossModuleBoundary(Compilation compilation, CodeMap map)
+    {
+        if (map.HasMultipleModules)
+        {
+            return true;
+        }
+
+        var assemblyName = compilation.AssemblyName ?? string.Empty;
+        var currentPrefix = AssemblyPrefix(assemblyName);
+        var (_, currentKey, _) = SplitAssembly(assemblyName);
+
+        foreach (var reference in compilation.ReferencedAssemblyNames)
+        {
+            var (otherPrefix, otherKey, otherIsContracts) = SplitAssembly(reference.Name);
+            if (!otherIsContracts
+                && otherPrefix.Equals(currentPrefix, StringComparison.Ordinal)
+                && otherKey.Length > 0
+                && !otherKey.Equals(currentKey, StringComparison.Ordinal)
+                && !otherKey.Equals("Platform", StringComparison.Ordinal)
+                && !otherKey.Equals("Kernel", StringComparison.Ordinal)
+                && !otherKey.Equals("Shared", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        if (currentPrefix.Length > 0 && currentKey.Length > 0)
+        {
+            var expectedPrefix = currentPrefix + "." + currentKey;
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                var root = tree.GetRoot();
+                foreach (var ns in root.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>())
+                {
+                    var name = ns.Name.ToString();
+                    if (name.StartsWith(currentPrefix + ".", StringComparison.Ordinal)
+                        && !name.Equals(expectedPrefix, StringComparison.Ordinal)
+                        && !name.StartsWith(expectedPrefix + ".", StringComparison.Ordinal)
+                        && !name.Contains(".Contracts", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Analyzes the name.</summary>

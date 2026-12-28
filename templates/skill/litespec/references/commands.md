@@ -74,13 +74,32 @@ litespec record rules apps/api/src/Modules/Spending/Application/Expenses/SubmitE
 
 ## Ask the Warm Model Service
 
-`litespec serve` keeps the project model warm and answers four tools over stdio JSON-RPC, so an agent session asks the service instead of rerunning the checks on every question. Start it once per session:
+`litespec serve` keeps the project model warm and answers five tools over stdio JSON-RPC, so an agent session asks the service instead of rerunning the checks on every question. Start it once per session:
 
 ```bash
 litespec serve --root ../consumer
 ```
 
-The four tools are `litespec_task_packet(target, format?)`, `litespec_check(paths?)`, `litespec_impact(record_id)`, and `litespec_verify_slice(use_case_id, execute?)`. The packet names the records a path implements, the judgment provisions for it, and up to 20 neighboring files, capped at 40,000 characters (about 10,000 tokens). `litespec_impact` reports the blast radius and the conflict-free parallel slices with their exclusive paths and waves in dependency order.
+The five tools are `litespec_task_packet(target, format?)`, `litespec_check(paths?)`, `litespec_impact(record_id)`, `litespec_verify_slice(use_case_id, execute?)`, and `litespec_explain_rule(rule_id)`. The packet names the records a path implements, the judgment provisions for it, and up to 20 neighboring files, capped at 40,000 characters (about 10,000 tokens). `litespec_impact` reports the blast radius and the conflict-free parallel slices with their exclusive paths and waves in dependency order. `litespec_explain_rule` returns the compiled Rule-as-Code definition for any Roslyn rule or CLI finding code without reading disk files.
+
+## Explain an Executable Rule
+
+`litespec explain <rule-id> [--format json]` prints the compiled Rule-as-Code definition for any Roslyn diagnostic (such as `LS2104`) or CLI finding code (such as `di-registration-missing`). Pass `--list [--engine roslyn|cli]` to list all executable rules.
+
+```bash
+litespec explain LS2104
+litespec explain di-registration-missing --format json
+```
+
+## Run the Resident Workspace Daemon
+
+`litespec daemon start|status|stop [--root <consumer>] [--module <module>]` manages a background workspace daemon backed by `FileSystemWatcher` and a local socket so repeated `litespec check` runs answer from memory in milliseconds.
+
+```bash
+litespec daemon start --module spending
+litespec daemon status
+litespec daemon stop
+```
 
 ## Sync Derived Data and Scaffold
 

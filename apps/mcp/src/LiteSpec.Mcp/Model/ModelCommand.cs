@@ -182,6 +182,38 @@ static partial class ModelCommand
                     }
                 }
 
+                // Fast pre-build stat cache: when no inputs in scope changed on disk,
+                // replay the exact output and exit code without running RecordReader or Roslyn.
+                string? fastCacheScopeKey = null;
+                string? fastCacheSignature = null;
+                if (!verbose
+                    && parsed.Value("--since") is null
+                    && checkOptions.BaselinePath is null
+                    && !parsed.Has("--record-proof")
+                    && !changedOption.Present)
+                {
+                    (fastCacheScopeKey, fastCacheSignature) = FastCheckCache.ComputeKeyAndSignature(
+                        config,
+                        parsed.Value("--module"),
+                        onlyPaths.Paths,
+                        parsed.Has("--release"),
+                        json,
+                        checkOptions.Tier,
+                        checkOptions.Brief,
+                        checkOptions.GroupBy,
+                        checkOptions.NoSemanticCompile);
+
+                    if (FastCheckCache.TryRead(config.Root, fastCacheScopeKey, fastCacheSignature, out var cachedExit, out var cachedOutput))
+                    {
+                        if (cachedOutput.Length > 0)
+                        {
+                            CliHost.Out.Write(cachedOutput);
+                        }
+
+                        return cachedExit;
+                    }
+                }
+
                 // A baseline file demotes the findings it names, like a --since base
                 // that already holds them: the check fails only on a finding the
                 // baseline lacks. The file is read before the model builds, so a
@@ -427,6 +459,9 @@ static partial class ModelCommand
                     ? CheckOutputFormatter.GroupByRootCause(shown)
                     : null;
 
+                StringWriter? capturedOut = fastCacheScopeKey is not null ? new StringWriter() : null;
+                TextWriter checkOut = capturedOut ?? CliHost.Out;
+
                 if (json)
                 {
                     var payload = new JsonObject();
@@ -479,20 +514,20 @@ static partial class ModelCommand
                         payload["backendReaderNote"] = unavailable;
                     }
 
-                    CliHost.Out.WriteLine(CliJson.Serialize(payload));
+                    checkOut.WriteLine(CliJson.Serialize(payload));
                 }
                 else
                 {
                     if (sinceRef is not null)
                     {
-                        CliHost.Out.WriteLine(baseError is not null
+                        checkOut.WriteLine(baseError is not null
                             ? $"Since {sinceRef}: {Stopped(baseError)} {(fileBaseline is not null ? "Every finding not in the baseline blocks." : "Every finding blocks.")}"
                             : $"Since {sinceRef}: {newFindings} new findings.");
                     }
 
                     if (checkOptions.BaselinePath is not null)
                     {
-                        CliHost.Out.WriteLine($"Baseline {checkOptions.BaselinePath}: {newFindings} new findings, {shown.Count(entry => entry.Baselined)} baselined. Excluded {baselineExcludedBanned} lasting-banned findings from the baseline (baseline waivers: kind {BaselineWaiverKind}, created {baselineWaiverDates.Created}, expiresOn {baselineWaiverDates.ExpiresOn}).");
+                        checkOut.WriteLine($"Baseline {checkOptions.BaselinePath}: {newFindings} new findings, {shown.Count(entry => entry.Baselined)} baselined. Excluded {baselineExcludedBanned} lasting-banned findings from the baseline (baseline waivers: kind {BaselineWaiverKind}, created {baselineWaiverDates.Created}, expiresOn {baselineWaiverDates.ExpiresOn}).");
                     }
 
                     // Each finding prints once. The open blocking findings come first, so the lines
@@ -501,13 +536,13 @@ static partial class ModelCommand
 
                     if (groups is { Count: > 0 })
                     {
-                        CliHost.Out.WriteLine("Findings by root cause:");
+                        checkOut.WriteLine("Findings by root cause:");
 
                         foreach (var group in groups)
                         {
                             foreach (var line in CheckOutputFormatter.GroupTextLines(config, group, checkOptions.Brief))
                             {
-                                CliHost.Out.WriteLine(line);
+                                checkOut.WriteLine(line);
                             }
                         }
                     }
@@ -516,29 +551,29 @@ static partial class ModelCommand
                         foreach (var entry in shown.Where(entry => entry.Severity.Outcome == Outcome.Blocking)
                                      .Concat(shown.Where(entry => entry.Severity.Outcome != Outcome.Blocking)))
                         {
-                            CliHost.Out.WriteLine(FindingLine(config, entry.Finding, entry.Demoted, entry.Baselined));
+                            checkOut.WriteLine(FindingLine(config, entry.Finding, entry.Demoted, entry.Baselined));
 
                             if (checkOptions.Brief)
                             {
-                                CliHost.Out.WriteLine(CheckOutputFormatter.BriefText(config, entry.Finding));
+                                checkOut.WriteLine(CheckOutputFormatter.BriefText(config, entry.Finding));
                             }
                         }
                     }
 
                     foreach (var finding in covered)
                     {
-                        CliHost.Out.WriteLine($"{PathText.Relative(config.Root, finding.Path)}:{finding.Line} [covered {finding.Tier}] [{finding.Code}] {finding.Message}");
+                        checkOut.WriteLine($"{PathText.Relative(config.Root, finding.Path)}:{finding.Line} [covered {finding.Tier}] [{finding.Code}] {finding.Message}");
 
                         if (checkOptions.Brief)
                         {
-                            CliHost.Out.WriteLine(CheckOutputFormatter.BriefText(config, finding));
+                            checkOut.WriteLine(CheckOutputFormatter.BriefText(config, finding));
                         }
                     }
 
                     if (groups is null && shown.Count > 0)
                     {
-                        CliHost.Out.WriteLine();
-                        CliHost.Out.WriteLine("Findings by code:");
+                        checkOut.WriteLine();
+                        checkOut.WriteLine("Findings by code:");
 
                         foreach (var group in shown
                             .GroupBy(entry => (entry.Finding.Code, entry.Finding.Tier))
@@ -547,27 +582,27 @@ static partial class ModelCommand
                             .ThenByDescending(group => group.Count)
                             .ThenBy(group => group.Code, StringComparer.Ordinal))
                         {
-                            CliHost.Out.WriteLine($"  {group.Count,6}  {group.Code} (level {group.Tier})");
+                            checkOut.WriteLine($"  {group.Count,6}  {group.Code} (level {group.Tier})");
                         }
                     }
 
-                    CliHost.Out.WriteLine(model.BackendSemantics is { } semantics
+                    checkOut.WriteLine(model.BackendSemantics is { } semantics
                         ? $"Backend reader: {model.BackendReaderMode} ({semantics.ReferenceSummary})."
                         : model.SemanticUnavailableReason is { Length: > 0 } reason
                             ? $"Backend reader: {model.BackendReaderMode} (semantic unavailable: {reason})."
                             : $"Backend reader: {model.BackendReaderMode}.");
-                    CliHost.Out.WriteLine($"{shown.Count} findings, {blocking.Count} blocking, {covered.Count} covered.");
+                    checkOut.WriteLine($"{shown.Count} findings, {blocking.Count} blocking, {covered.Count} covered.");
 
                     if (incomplete is not null)
                     {
-                        CliHost.Out.WriteLine(incomplete);
+                        checkOut.WriteLine(incomplete);
                     }
 
                     if (verbose && timings is not null)
                     {
                         foreach (var line in TimingLines(timings))
                         {
-                            CliHost.Out.WriteLine(line);
+                            checkOut.WriteLine(line);
                         }
                     }
                 }
@@ -579,12 +614,22 @@ static partial class ModelCommand
                     model.Ledger.Save(config);
                 }
 
-                if (shown.Any(entry => entry.Severity.Outcome == Outcome.Blocking))
+                var exitCode = shown.Any(entry => entry.Severity.Outcome == Outcome.Blocking)
+                    ? 1
+                    : (incomplete is not null ? 3 : 0);
+
+                if (capturedOut is not null && fastCacheScopeKey is not null && fastCacheSignature is not null)
                 {
-                    return 1;
+                    var rendered = capturedOut.ToString();
+                    if (rendered.Length > 0)
+                    {
+                        CliHost.Out.Write(rendered);
+                    }
+
+                    FastCheckCache.Write(config.Root, fastCacheScopeKey, fastCacheSignature, exitCode, rendered);
                 }
 
-                return incomplete is not null ? 3 : 0;
+                return exitCode;
             }
 
             case "review":

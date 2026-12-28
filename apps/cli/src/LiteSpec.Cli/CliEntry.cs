@@ -29,9 +29,11 @@ static partial class CliEntry
           record    Create, rename, query, inspect edges, or list rules for records (new|rename|query|edges|rules).
           sync      Format records, render derived files, generate sealed code, write AGENTS.md and .agents/rules/, or scaffold a slice (--check, --clients, --module <module>, --kind <kind>, --scaffold <id>).
           check     Run the closed-world static gate: schema, graph, placement, sync freshness, waivers, and prose review (--since <ref>, --review).
+          explain   Explain any executable Roslyn analyzer rule or CLI finding code from the compiled Rule-as-Code registry.
           verify    Run factory verification via LiteVerify/dotnet test, or one lane (--persistence, --production).
           ui        Manage UI registry items (registry list|show|add|diff|upgrade).
           serve     Serve the warm project model over MCP or call a warm tool (serve call).
+          daemon    Manage a resident workspace daemon (start|status|stop) for sub-30 ms checks.
 
         Harness callback:
           hook      Run the agent harness hooks for one edit or the stop.
@@ -86,9 +88,11 @@ static partial class CliEntry
                 "record" => Record(rest),
                 "sync" => SyncCommand.Run(rest),
                 "check" => Check(rest),
+                "explain" => ExplainCommand.Run(rest),
                 "verify" => Verify(rest),
                 "ui" => UiCommand.Run(rest),
                 "serve" => ServeCommand.Run(rest),
+                "daemon" => DaemonCommand.Run(rest),
                 "hook" => HookCommand.Run(rest),
                 _ => Unknown(args[0]),
             },

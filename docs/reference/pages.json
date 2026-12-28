@@ -2880,6 +2880,17 @@
       ]
     },
     {
+      "file": "docs/reference/rules.md",
+      "path": "reference/rules",
+      "style": "reference",
+      "area": "reference",
+      "title": "Executable Rules",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
       "file": "docs/tools/README.md",
       "path": "tools/README",
       "style": "index",
@@ -2970,7 +2981,7 @@
       "style": "command",
       "area": "tools",
       "title": "Serve",
-      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the four MCP tools agents use instead of shelling out to \u0060litespec check\u0060 and \u0060litespec record rules\u0060 on every question. It also listens on a local socket for the hook commands and for \u0060litespec serve call\u0060, so several workers query one warm model at the same time without rebuilding it.",
+      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the five MCP tools agents use instead of shelling out to \u0060litespec check\u0060 and \u0060litespec record rules\u0060 on every question. It also listens on a local socket for the hook commands and for \u0060litespec serve call\u0060, so several workers query one warm model at the same time without rebuilding it.",
       "sections": [
         "Name",
         "Synopsis",
