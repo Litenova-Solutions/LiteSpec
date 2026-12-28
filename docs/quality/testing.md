@@ -59,7 +59,7 @@ A scenario whose expectations changed beside implementation code with no Intent 
 
 **Example:** A Domain test for submitting an expense without a receipt carries the mark for `scenario/submit-expense.submitting-without-a-receipt-is-refused` and asserts `spending.receipt-missing` from explicit inputs alone. An integration test for submitting with a receipt builds the submit-expense message, sends it through the mediator against the real database, drains the outbox, and asserts the submitted expense. A browser test for the same scenario opens the submit route and asserts the refusal the scenario names. In each case the mark names the scenario, and the model builder confirms the claim from the test body at its tier.
 
-**Checked by:** `dotnet build` reports `LS4001` for a test with no assertion, `LS4002` for a scenario phase doing work its role excludes, `LS4003` for a `When` phase executing more than one proved act, `LS4004` for a test constructing or resolving a handler or repository directly, `LS4005` for a scenario test accessing a persistence context directly, `LS4006` for a test polling or sleeping instead of draining deterministically, and `LS4007` for a tautological or negated refusal assertion.
+**Checked by:** `dotnet build` reports `LS4001` for a test with no assertion and `LS4007` for a tautological or negated refusal assertion.
 
 ### Use One Mock Rule for Every Stack
 
@@ -87,7 +87,7 @@ A scenario whose expectations changed beside implementation code with no Intent 
 
 **Example:** Claimwick proves a submitted expense on the Integration plane by sending the command through the real handler and repository, draining the outbox once, and asserting the stored expense and staged event. A Claimwick proof that asserted only HTTP 200, stubbed the expense repository, or probed the submit route read-only would stay green while reimbursement broke, so the model treats each version as unproved.
 
-**Checked by:** `litespec check` reports `then-assertion-vague` for a success proof asserting only a status code, `probe-verb-drift` and `probe-path-unknown` for a probe that does not invoke the declared use case on its declared route, and `scenario-expectation-drift` for expectations changed beside code with no Intent or decision change; `dotnet build` reports `LS4001` for a test with no real assertion, `LS4004` for direct handler or repository access, and `LS4007` for a tautological assertion.
+**Checked by:** `litespec check` reports `then-assertion-vague` for a success proof asserting only a status code, `probe-verb-drift` and `probe-path-unknown` for a probe that does not invoke the declared use case on its declared route, and `scenario-expectation-drift` for expectations changed beside code with no Intent or decision change; `dotnet build` reports `LS4001` for a test with no real assertion and `LS4007` for a tautological assertion.
 
 ### Separate the Author from the Oracle
 
@@ -115,7 +115,7 @@ A scenario whose expectations changed beside implementation code with no Intent 
 
 **Example:** Claimwick integration tests clone one migrated SQLite template per test class with `Pooling=False`, disable background processors, and drain once, so a reaction proof observes the same delivery on every run with no polling loop and no container start.
 
-**Checked by:** `dotnet build` reports `LS4006` for a test that polls or sleeps instead of draining the outbox deterministically.
+**Reviewed for:** Do verification tests drain background work deterministically rather than polling or calling `Task.Delay` or `Thread.Sleep`?
 
 ### Refuse Surviving Mutants on Changed Lines
 

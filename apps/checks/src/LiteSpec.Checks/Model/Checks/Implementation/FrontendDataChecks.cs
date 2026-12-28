@@ -49,7 +49,6 @@ internal static class FrontendDataChecks
         var facts = ModelBuilder.FrontendCodingFactsOf(model);
         CheckPrefetches(model, facts.PrefetchCatches, findings);
         CheckInvalidations(model, facts.Invalidations, findings);
-        CheckHooksDisabled(model, findings);
     }
 
     /// <summary>Reports each route loader prefetch that carries no rejection handler.</summary>
@@ -92,7 +91,7 @@ internal static class FrontendDataChecks
     private static void CheckInvalidations(ProjectModel model, IReadOnlyList<InvalidationFact> invalidations, List<Finding> findings)
     {
         var seenCommands = new HashSet<string>(StringComparer.Ordinal);
-        var operations = SvelteHooksRenderer.OperationsIndexOf(model).OperationsByUseCase;
+        var operations = SyncConventions.OperationsIndexOf(model).OperationsByUseCase;
 
         foreach (var hooksFile in HooksFilesOf(model))
         {

@@ -50,7 +50,7 @@ A scenario test that uses the synced scenario harness states three phases in ord
 | When | Executes the proved act: one command, one query, or the one trigger that starts the behavior under test. It asserts nothing. |
 | Then | Observes the outcome: result fields, a later query state, staged envelopes, dead letters, or the refusal code. It sends no command and starts no trigger. |
 
-A phase that borrows another phase's role hides which moment failed. An assertion inside Given passes against setup the test itself built, and a command inside Then proves a second act the scenario never named. The .NET analyzers `LS4002` and `LS4003` report a phase that breaks its role and a When block that executes more than one proved act in a single-use-case scenario. The [dotnet testing page](../packs/dotnet/testing.md) states the harness types and the .NET enforcement.
+A phase that borrows another phase's role hides which moment failed. An assertion inside setup passes against state the test itself built, and a second command inside assertions proves a second act the scenario never named. The [dotnet testing page](../packs/dotnet/testing.md) states the LiteVerify verification suites and .NET test boundaries.
 
 ### Event-Driven Outbox Testing Protocol
 

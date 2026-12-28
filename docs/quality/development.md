@@ -55,7 +55,7 @@ The screen review and the rendered-page audit run on a stack seeded with each sc
 
 **Example:** Claimwick development sign-in lives in a project the solution references only when `$(Configuration)` is `Debug`, its registration sits behind `#if DEBUG`, and its type carries `/// <development-shortcut>Sign in as Ava locally</development-shortcut>`. A `Release` build has no sign-in shortcut in its output: Ava signs in through Claimwick own sign-in use case only in a development run.
 
-**Checked by:** `dotnet build` reports `LS5014` for a type carrying `<development-shortcut>` in a compilation without `DEBUG`; reviewers check the same exclusion on other stacks by reading the build configuration each stack page states. A project with no shortcuts has nothing to satisfy, and each stack page states how its builds exclude a shortcut.
+**Reviewed for:** Are all development shortcuts guarded behind `#if DEBUG` and excluded from release project references and builds?
 
 ### Seed Only Development and Test Environments
 

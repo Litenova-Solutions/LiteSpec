@@ -48,21 +48,7 @@ Each setting reaches handlers through a typed options value the host validates a
 
 ### Generated Command and Query Handlers and Pipeline Sync
 
-When a project configures `command-handlers`, `litespec sync` generates sealed non-partial `ICommandHandler<TCommand, TResult>` files at `Application/UseCases/{Aggregates|Module}/{Stem}/{Message}Handler.generated.cs` using explicit `private readonly` constructor-injected fields, with zero hand-written companion allowed. Only a use case whose YAML record sets `customHandler: true` generates a partial handler exposing `partial Task<TResult> ExecuteAsync(...)`, implemented in hand-written `{Message}Handler.cs` beside it. The renderer binds the aggregate named in `writes`, resolves the loader input from `{Aggregate}Id`, detects creation acts from `transitions` with `from: "-"` (or stateless aggregates with no states and no transitions), stages `_repository.Remove(aggregate)` for removal verbs (`remove`, `delete`, `erase`), and emits conditional persistence (`if (aggregate.{Act}(...)) { _repository.Store(aggregate); }`) when the aggregate act returns `bool`.
-
-Clock injection follows the target `clockAbstraction` option when the act or creation factory takes a timestamp parameter (`handledAt`, `now`, `utcNow`, `occurredAt`): `time-provider` (default) injects `TimeProvider` and evaluates `_timeProvider.GetUtcNow()`, `execution-context` injects `IExecutionContext` and evaluates `_executionContext.HandledAt`, and `handled-clock` injects `IHandledClock` and evaluates `_handledClock.Now`. A sealed generated handler carries no partial hook. A `customHandler: true` handler declares only `partial Task<TResult> ExecuteAsync(...)` in generated code and implements that one method in its hand-written companion, so no other partial hook name exists.
-
-Command results use a closed mapping table covering `{variable}.Id` (identifying the written aggregate), `{variable}.{Property}` matching typed `aggregate.data` members, and `command.{Property}` matching exact name and type, mirroring positional or `init-properties` record style. `command-handlers` supports hold definitions (`consistency.guards` and hold settings), `ICommandParser` / `IParsedMessage` parsers, and per-slice generated context loaders.
-
-When `--skip-refused` is passed, `litespec sync` skips refused use cases and continues syncing supported targets instead of failing the run; without `--skip-refused`, sync refuses unsupported shapes with an actionable error. Sync suppresses generation and records `sync-suppressed` when a hand-written companion exists without `customHandler: true`, or when any type in the use-case subtree implements `ICommandHandler<{Message}>` outside the generated file and its one `customHandler: true` partial companion.
-
-When a project configures `query-handlers`, `litespec sync` generates sealed non-partial `IQueryHandler<TQuery, TResult>` files for `ReadById` (`paging.mode: none`, up to three include groups from one source, no `visibleWhen`, one identifying input mapped to a single aggregate or read-model source) and `ListPaged` (`paging.mode: pages`, one include group holding one row-list field, `order` naming a source member plus an identity tie-breaker, `1 <= defaultLimit <= maxLimit`, and optional equality and `in`-list scalar filters). `ListPaged` honors `pagingStyle`: `offset` (default) slices with `Skip` and `Take`, while `opaque-cursor` slices with `OpaqueCursor` and `Take(limit + 1)` keyset continuation. Only a use case whose YAML record sets `customHandler: true` generates a partial query handler exposing `partial Task<TResult> ExecuteAsync(...)`, implemented in hand-written `{Message}Handler.cs` beside it.
-
-Query handlers support `IQueryParser` / `IParsedMessage` query parsers and per-slice generated context loaders. Custom filter or post-load shaping beyond the declared filters requires `customHandler: true` and lives in the one `ExecuteAsync` partial implementation, never in a separate named partial hook. Sync suppresses generation (`sync-suppressed`) when a hand-written companion exists without `customHandler: true`, and refuses (or skips under `--skip-refused`) multi-source queries, `visibleWhen`, `setting` or `rule-table` sources, unmapped fields, read-model classification drift, or invalid limits. Persistence dialect behavior, `hybrid-sqlite` SQL-vs-payload splitting, Marten `DocumentSql.StateIs*` checks, and EF Core tenancy preconditions are specified on the [.NET Persistence](../packs/dotnet/persistence.md#how-a-query-reads) page.
-
-Alongside handler generation, `pipeline-definitions` emits `{Message}AuthorizationDefinition`, `{Message}AuditDefinition` (using `WithTargetFromResult` when `audit.target` resolves from outputs or templates), `{Message}TenancyDefinition`, `{Message}IdempotencyDefinition`, and `{Message}HoldDefinition` (for `consistency.guards` and hold definitions) as sealed generated files. `validators` emits sealed `{Message}Validator.generated.cs` from `inputs[]`, `usesShapes` / `shape`, bounded nested inputs, discriminated `variants`, and `inputConstraints`, exposing `partial void ValidateCrossFieldRules(...)` for optional hand-written cross-field checks in `{Message}Validator.cs`.
-
-`webapi-transport` emits sealed generated Minimal API endpoints, `Requests/`, and `Responses/` records honoring `callerKinds`, and `reaction-dispatch` emits sealed generated event handlers, job schedules, batch sources, and process orchestrators such as `CloseCompanyDataProcessOrchestrator.generated.cs` dispatching `sends`, `calls`, and `runs` through `ICommandMediator` and generated dispatch factories, recording `sync-suppressed` when replaced by hand-written companions without `customHandler: true`. In Claimwick, `use-case/spending.approve-expense` generates `ApproveExpenseCommandHandler.generated.cs` using the configured `clockAbstraction`, while `use-case/spending.list-expenses` generates its paged query handler with `OpaqueCursor` slicing when `pagingStyle: opaque-cursor` is selected.
+Command and query handlers, validators, and Minimal API endpoints are hand-written in clean vertical slices under `Application/{Aggregates}/{UseCase}/` and `WebApi/{Aggregates}/{UseCase}/` (with deterministic `litespec sync` limited to YAML formatting, `litespec-model.json`, skills, and pure data tables such as `refusal-codes`, `permissions`, and `typed-ids`). Persistence mapping details live on the [.NET Persistence](../packs/dotnet/persistence.md) page.
 
 ### How Input Checks Share the Work
 
@@ -237,7 +223,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 ![An HTTP request reaches the endpoint, which maps it to a command and dispatches it through the command mediator. Validation checks structural input, then the authorization guard checks the permission and the target. The handler loads or creates one aggregate through its repository, calls one domain method, and stages it. The repository stages the aggregate, and exactly one commit post-handler commits the session once.](../assets/diagrams/backend-command-pipeline.svg)
 
-**Checked by:** `dotnet build` reports `LS2021` for a command or event mediator a handler, validator, step or domain type holds, `LS2022` for an event published outside the platform, `LS2062` for a handler calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work, `LS2065` for a handler calling more than one act on one loaded root or branching on the root state, and `LS2067` for a commit called outside the single Platform post-handler.
+**Checked by:** `dotnet build` reports `LS2021` for a command or event mediator a handler, validator, step or domain type holds, `LS2022` for an event published outside the platform, `LS2062` for a handler calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work, and `LS2067` for a commit called outside the single Platform post-handler.
 
 ### Bound Handlers to Thin Orchestration Budgets
 
@@ -253,7 +239,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick submit-expense command handler injects only its repository and parsed message, delegates invariants to `Expense.Submit`, and relies on `WithTargetFromResult` on `SubmitExpenseCommandAuditDefinition` instead of calling `IAuditScope.WithTarget`.
 
-**Checked by:** `dotnet build` reports `LS2074` for a handler exceeding its size budget, `LS2075` for a large inline mapping in a handler, `LS2076` for an Application service locator or imperative leak, `LS2077` for a command handler taking a read context or a list query paging in memory, and `LS2078` for a non-generated outer-layer repository, read-model reader, port adapter, or endpoint exceeding its size budget.
+**Checked by:** `dotnet build` reports `LS2076` for an Application service locator or imperative leak and `LS2043` for exceeding the constructor dependency budget, and `litespec check` reports `handler-size-limit` (level S).
 
 ### Write Only Aggregates the Record Names
 
@@ -351,7 +337,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick list-expenses mapping turns each stored row into its result item, and the submit-expense mapping translates inbound line items into Domain value inputs, while the handler stays at its three steps.
 
-**Checked by:** `dotnet build` reports `LS2049` for a `{UseCase}Mappings` class that renders formats, filters or aggregates collections, or throws a Domain exception, `LS2075` for a handler building a large inline mapping, and `LS2076` for an `InvalidOperationException` throw from a handler or mapping.
+**Checked by:** `dotnet build` reports `LS2076` for an `InvalidOperationException` throw from a handler or mapping.
 
 ### Declare Every Port in the Module Ports Folder
 
@@ -511,7 +497,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick erase-expired-data job selects the expired expenses and sends one erase command per expense, each in its own unit of work, instead of a batch command looping over expenses.
 
-**Checked by:** `dotnet build` reports `LS2015` for a command handler that changes records inside a loop, except when its use case record states `consistency: per-record`.
+**Reviewed for:** Does any command handler modify aggregate records inside a loop when per-record fan-out belongs in a job?
 
 ### Dispatch Only Declared Effect Edges
 
@@ -607,7 +593,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick reimburse handler takes its expense repository through its constructor, while a step created inside the handler taking a repository is reported.
 
-**Checked by:** `dotnet build` reports `LS2048` for a handler constructing a Domain service with `new`.
+**Reviewed for:** Are all stateless collaborators injected through the container rather than constructed directly inside handlers?
 
 ### Keep Repository Reads Out of Loops
 

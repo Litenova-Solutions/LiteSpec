@@ -563,7 +563,7 @@ internal static class AggregateTransitionParityCheck
             if (Identifiers.TrySplit(declared, out _, out var home, out var name)
                 && home is { Length: > 0 } && name.Length > 0)
             {
-                typeName = DomainEventsRenderer.TypeNameOf(home, name);
+                typeName = SyncConventions.DomainEventTypeNameOf(home, name);
             }
         }
         else

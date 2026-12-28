@@ -51,7 +51,7 @@ internal sealed record PersistenceResolution(string Provider, string Orm)
             ? "postgresql"
             : config.DotnetPersistenceProvider.Trim()).ToLowerInvariant();
         var orm = (string.IsNullOrWhiteSpace(config.DotnetPersistenceOrm)
-            ? "marten"
+            ? "litepersist"
             : config.DotnetPersistenceOrm.Trim()).ToLowerInvariant();
 
         var isClosedBinding = (provider, orm) is

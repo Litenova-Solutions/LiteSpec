@@ -344,12 +344,14 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
     /// <param name="compilation">The compilation whose source types the check reads.</param>
     /// <param name="file">The path of the constructing file.</param>
-    /// <returns>True for an immutable record, readonly record struct, or sealed class under the aggregate Values folder, built from Application.</returns>
+    /// <returns>True for an immutable record, readonly record struct, or sealed class under the aggregate folder (outside Events and Exceptions), built from Application.</returns>
     private static bool IsApplicationValueConstruction(INamedTypeSymbol created, string aggregate, Compilation compilation, string file)
     {
         if (!IsApplicationFile(file)
             || Aggregates.IsRoot(created)
             || Aggregates.IsEntity(created)
+            || Aggregates.IsDomainEvent(created)
+            || Aggregates.IsException(created)
             || !IsImmutableValueType(created)
             || CodeMap.SourceFileOf(created, compilation) is not string declared)
         {
@@ -357,7 +359,9 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         }
 
         var normalized = declared.Replace('\\', '/');
-        return normalized.StartsWith(aggregate + "/Values/", StringComparison.Ordinal);
+        return normalized.StartsWith(aggregate + "/", StringComparison.Ordinal)
+            && !normalized.StartsWith(aggregate + "/Exceptions/", StringComparison.Ordinal)
+            && !normalized.StartsWith(aggregate + "/Events/", StringComparison.Ordinal);
     }
 
     /// <summary>Returns true when the type is an immutable value type whose data a caller cannot mutate after construction; otherwise false.</summary>

@@ -124,7 +124,7 @@ static class InitCommand
         }
 
         var persistenceOption = parsed.Value("--persistence");
-        var persistence = persistenceOption ?? "marten";
+        var persistence = persistenceOption ?? "litepersist";
 
         if (persistence is not ("litepersist" or "marten" or "efcore" or "efcore-postgresql"))
         {

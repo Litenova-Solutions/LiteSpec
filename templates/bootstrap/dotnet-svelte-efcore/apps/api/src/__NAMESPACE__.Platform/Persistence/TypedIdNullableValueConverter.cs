@@ -10,7 +10,7 @@ namespace __NAMESPACE__.Platform.Persistence;
 /// carries. Entity configurations apply this converter to every optional typed
 /// identifier property.
 /// </summary>
-/// <follows>litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries</follows>
+/// <follows>litespec/packs/dotnet/persistence#store-each-aggregate-root-as-its-own-document</follows>
 public sealed class TypedIdNullableValueConverter<TId> : ValueConverter<TId?, Guid?>
     where TId : struct, ITypedId
 {

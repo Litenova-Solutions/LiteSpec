@@ -894,7 +894,7 @@ Source: LiteSpec.
 
 The drawing of one entry point's screens as places, with the connections between them. The book draws it from `leadsTo`.
 
-Home: docs/tools/book.md
+Home: docs/core/model.md
 
 Source: LiteSpec.
 
@@ -1074,7 +1074,7 @@ Source: plain English.
 
 One Behavior module. The book groups Intent by product area, with one group per module. Each group lists the features and flows the module's use cases, reactions, jobs, or screens reach.
 
-Home: docs/tools/book.md
+Home: docs/core/model.md
 
 Source: LiteSpec.
 
@@ -1440,7 +1440,7 @@ Source: LiteSpec.
 
 The drawing of one flow as a strip of its steps' screens in step order. The book draws it.
 
-Home: docs/tools/book.md
+Home: docs/core/model.md
 
 Source: LiteSpec.
 

@@ -85,22 +85,28 @@ internal static partial class ClosedFolderChecks
     /// <summary>The sorted C# source files of each model, built once per model so a folder lookup slices the sorted files instead of scanning every file.</summary>
     static readonly ConditionalWeakTable<ProjectModel, SourceFileIndex> SourceFileIndexes = new();
 
-    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, with the optional read models beside Domain and Ports, and the agent tool adapters beside the HTTP endpoints. No Generated folder sits at a module root: each generated module-level file sits in its explicit architectural home.</summary>
+    /// <summary>Fixed folders at a module project root: the layers, module-root Options/, optional ReadModels/, and Mcp/.</summary>
     static readonly HashSet<string> ModuleFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp",
+        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "Options", "WebApi", "Mcp",
     };
 
-    /// <summary>Fixed folders under one aggregate in Domain: its states, child entities, values, typed identifiers, events, refusals, policies, and the use case folders under UseCases.</summary>
+    /// <summary>Fixed grouping folders under one aggregate in Domain: its states, typed identifiers, events, refusals, policies, and optional UseCases; concept subfolders hold multi-file value objects and entities.</summary>
     static readonly HashSet<string> AggregateSubFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "States", "Entities", "Values", "Identifiers", "Events", "Exceptions", "Policies", "UseCases",
+        "States", "Identifiers", "Events", "Exceptions", "Policies", "UseCases",
     };
 
-    /// <summary>Fixed folders under a module Application folder: its use cases, its trigger homes, its process homes, its notifications, its settings, its startup validators, its telemetry wiring, its security permissions and its refusal codes.</summary>
+    /// <summary>Retired technical-bucket folder names forbidden under Domain.</summary>
+    static readonly HashSet<string> RetiredDomainBucketFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ValueObjects", "Values", "Entities",
+    };
+
+    /// <summary>Fixed folders under a module Application folder besides flat aggregate folders.</summary>
     static readonly HashSet<string> ApplicationFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "UseCases", "Reactions", "Jobs", "Processes", "Notifications", "Settings", "Startup", "Telemetry", "Security", "Refusals",
+        "UseCases", "Module", "Reactions", "Jobs", "Processes", "Notifications", "Startup", "Telemetry", "Security", "Refusals",
     };
 
     /// <summary>Fixed folders under a module Infrastructure folder besides its adapter folders: its persistence, its message pipeline pieces and its HTTP pipeline pieces.</summary>
@@ -109,10 +115,10 @@ internal static partial class ClosedFolderChecks
         "Persistence", "Messaging", "Pipeline",
     };
 
-    /// <summary>Fixed folders under a layer folder that name no use case: the use case homes, the trigger homes, persistence, settings and startup.</summary>
+    /// <summary>Fixed folders under a layer folder that name no use case: the use case homes, the trigger homes, persistence and startup.</summary>
     static readonly HashSet<string> FixedLayerFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "UseCases", "Reactions", "Jobs", "Persistence", "Settings", "Startup",
+        "UseCases", "Reactions", "Jobs", "Persistence", "Startup",
     };
 
     /// <summary>The file name suffixes of transport models: a request, a response, or an Mcp tool input or output, which sit in their use case part folder.</summary>

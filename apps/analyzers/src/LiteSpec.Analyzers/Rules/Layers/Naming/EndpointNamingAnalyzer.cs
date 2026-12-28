@@ -121,7 +121,11 @@ public sealed class EndpointNamingAnalyzer : LayerAnalyzer
     {
         foreach (var contract in type.AllInterfaces)
         {
-            if (contract.Name == "IEndpoint")
+            if (contract.Name == "IEndpoint"
+                || (contract.Name.Length > "IEndpoint".Length
+                    && contract.Name[0] == 'I'
+                    && char.IsUpper(contract.Name[1])
+                    && contract.Name.EndsWith("Endpoint", StringComparison.Ordinal)))
             {
                 return true;
             }

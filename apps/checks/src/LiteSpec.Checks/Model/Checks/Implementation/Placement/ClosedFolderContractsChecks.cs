@@ -41,9 +41,23 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(name, "Events", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckContractsModuleEvents(config, child, owner, findings, model);
+                continue;
+            }
+
             if (IsDeclaredReadModelFolder(owner, name, homes))
             {
                 CheckContractsReadModel(config, child, name, findings);
+                continue;
+            }
+
+            if (IsConceptFolder(name) && ChildFiles(child).All(file =>
+                !file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                || CommandSuffixes.Any(suffix => Path.GetFileName(file).EndsWith(suffix, StringComparison.Ordinal))
+                || QuerySuffixes.Any(suffix => Path.GetFileName(file).EndsWith(suffix, StringComparison.Ordinal))))
+            {
                 continue;
             }
 
@@ -82,13 +96,18 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(contracts))
         {
-            // The Contracts project file lives at the project root.
-            if (IsProjectBuildFile(Path.GetFileName(file)))
+            var fileName = Path.GetFileName(file);
+            var checkedName = CheckedFileName(fileName);
+
+            // The Contracts project file and module constant tables live at the project root.
+            if (IsProjectBuildFile(fileName)
+                || string.Equals(checkedName, owner + "Permissions.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(checkedName, owner + "RefusalCodes.cs", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Contracts/, which holds only one folder per aggregate with a Module/ folder for module-level use cases.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Contracts/, which holds only project files, '{owner}Permissions.cs', '{owner}RefusalCodes.cs', 'Events/' and one folder per aggregate.", file, 1, null));
         }
 
         CheckContractsTypes(config, contracts, owner, aggregates, publicUseCases, homes, findings, model);
@@ -294,17 +313,44 @@ internal static partial class ClosedFolderChecks
             var prefix = fileName[..^(querySuffix ?? commandSuffix!).Length];
             var match = owned.FirstOrDefault(useCase => useCase.Kind == kind && SameName(prefix, useCase.Name));
 
-            if (match.Id is null)
+            if (match.Id is not null)
             {
-                var shape = kind == "query" ? "a query message" : "a command message";
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds {shape} outside a use case folder.", file, 1, null));
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the message of public {kind} '{match.Id}'; it belongs in '{Naming.Pascal(match.Name)}/Inputs/' or '{Naming.Pascal(match.Name)}/Outputs/'.", file, 1, null));
+            var shape = kind == "query" ? "a query message" : "a command message";
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds {shape} of no declared public use case.", file, 1, null));
         }
 
         CheckContractsMissingEvents(config, aggregate, owner, name, aggregates, facts, findings);
+    }
+
+    /// <summary>Reports subfolders and non-event files under module-level <c>Contracts/Events/</c>.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="events">The absolute Events folder directly under Contracts.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckContractsModuleEvents(ConsumerConfig config, string events, string owner, List<Finding> findings, ProjectModel? model = null)
+    {
+        foreach (var child in ChildFolders(events))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Events/', which holds flat module and integration event files only.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(events))
+        {
+            var fileName = CheckedFileName(Path.GetFileName(file));
+            if (!fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!FactSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{owner}.Contracts/Events/', which holds only '*ModuleEvent.cs' and '*IntegrationEvent.cs' files.", file, 1, null));
+            }
+        }
     }
 
     /// <summary>Whether a file directly in one Contracts aggregate folder is the typed identifier file of that aggregate: the singular root with Id, generated or hand-written.</summary>

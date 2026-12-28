@@ -129,8 +129,7 @@ public static class ArchitectureLayerResolver
             || EndsWithSegment(assemblyName, "IntegrationTests")
             || EndsWithSegment(assemblyName, "AcceptanceTests")
             || EndsWithSegment(assemblyName, "WithheldTests")
-            || EndsWithSegment(assemblyName, "ArchitectureTests")
-            || EndsWithSegment(assemblyName, "Verification")) return ArchitectureLayer.Test;
+            || EndsWithSegment(assemblyName, "ArchitectureTests")) return ArchitectureLayer.Test;
         if (EndsWithSegment(assemblyName, "Kernel")) return ArchitectureLayer.Domain;
         if (EndsWithSegment(assemblyName, "Platform")) return ArchitectureLayer.Infrastructure;
         if (EndsWithSegment(assemblyName, "WebApi")) return ArchitectureLayer.WebApi;
@@ -182,6 +181,7 @@ public static class ArchitectureLayerResolver
                 case "ReadModelMappings":
                     return ArchitectureLayer.Infrastructure;
                 case "Infrastructure": return ArchitectureLayer.Infrastructure;
+                case "Options": return ArchitectureLayer.Infrastructure;
                 case "WebApi": return ArchitectureLayer.WebApi;
                 case "Mcp": return ArchitectureLayer.Mcp;
                 case "Rulebooks": return ArchitectureLayer.RulebookSet;

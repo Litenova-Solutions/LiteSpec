@@ -13,7 +13,7 @@ namespace __NAMESPACE__.Platform.Persistence;
 /// A JSON null and the empty GUID read as the default identifier, so a document or
 /// an outbox envelope staged before its identifier exists deserializes cleanly.
 /// </summary>
-/// <follows>litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries</follows>
+/// <follows>litespec/packs/dotnet/persistence#store-each-aggregate-root-as-its-own-document</follows>
 public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
 {
     /// <inheritdoc />

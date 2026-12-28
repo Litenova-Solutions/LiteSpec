@@ -111,11 +111,11 @@ internal static class SettingChecks
 
         foreach (var (setting, path) in pathed)
         {
-            if (!marked.Contains(setting.Id))
+            if (!marked.Contains(setting.Id) && !options.Any(bound => SpellsKey(bound, path)))
             {
                 findings.Add(new Finding(
                     "setting-unimplemented",
-                    $"Setting '{setting.Id}' names configuration path '{path}', which no options class marks.",
+                    $"Setting '{setting.Id}' names configuration path '{path}', which no options class binds.",
                     setting.File,
                     setting.Line,
                     SubjectOf(setting)));
@@ -158,6 +158,11 @@ internal static class SettingChecks
         if (bound.SectionName is not { Length: > 0 })
         {
             return false;
+        }
+
+        if (bound.SectionName.Equals(path, StringComparison.Ordinal))
+        {
+            return true;
         }
 
         foreach (var property in bound.Properties)

@@ -12,7 +12,7 @@ namespace __NAMESPACE__.Platform.Persistence;
 /// this converter to every required typed identifier property, as
 /// <see cref="MoneyValueConverter" /> applies to every money property.
 /// </summary>
-/// <follows>litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries</follows>
+/// <follows>litespec/packs/dotnet/persistence#store-each-aggregate-root-as-its-own-document</follows>
 public sealed class TypedIdValueConverter<TId> : ValueConverter<TId, Guid>
     where TId : struct, ITypedId
 {

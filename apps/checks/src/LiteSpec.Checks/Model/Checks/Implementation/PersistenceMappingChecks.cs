@@ -54,6 +54,11 @@ internal static class PersistenceMappingChecks
 
         foreach (var fact in configured)
         {
+            if (fact.IsPrimaryKey)
+            {
+                continue;
+            }
+
             var matched = declared.FirstOrDefault(index => index.Root == fact.Root && FieldsMatch(fact.Fields, index.Fields));
             var mapped = (fact.Name is not null && conflictTokens.Contains(fact.Name))
                 || (fact.Name is null
@@ -248,6 +253,17 @@ internal static class PersistenceMappingChecks
                 found = mark.RecordId;
             }
 
+            if (found is null)
+            {
+                var expectedTail = Naming.Kebab(element.Class);
+                var matchedRecord = model.Records.FirstOrDefault(record =>
+                    record.Type == RecordTypes.Aggregate
+                    && !record.Derived
+                    && Identifiers.TrySplit(record.Id, out _, out _, out var name)
+                    && string.Equals(name, expectedTail, StringComparison.OrdinalIgnoreCase));
+                found = matchedRecord?.Id;
+            }
+
             if (found is not null)
             {
                 roots.TryAdd(found, new RootFact(
@@ -298,13 +314,15 @@ internal static class PersistenceMappingChecks
         return declared;
     }
 
-    /// <summary>Returns the root class an aggregate identifier names: its last segment in PascalCase.</summary>
+    /// <summary>Returns the root class an aggregate identifier names: its name segment after any module dot in PascalCase.</summary>
     /// <param name="aggregateId">The aggregate record identifier.</param>
     /// <returns>The root class name the persistence configuration carries.</returns>
     private static string RootClassOf(string aggregateId)
     {
         var tail = aggregateId.Substring(aggregateId.LastIndexOf('/') + 1);
-        return Naming.Pascal(tail);
+        var dot = tail.LastIndexOf('.');
+        var name = dot >= 0 && dot + 1 < tail.Length ? tail[(dot + 1)..] : tail;
+        return Naming.Pascal(name);
     }
 
     /// <summary>Returns true when one index entry declares unique true; otherwise false.</summary>
@@ -354,6 +372,8 @@ internal static class PersistenceMappingChecks
                 continue;
             }
 
+            var columnVars = ColumnVariableMapOf(source.Tree.GetRoot());
+
             foreach (var invocation in source.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var name = MemberNameOf(invocation);
@@ -368,12 +388,34 @@ internal static class PersistenceMappingChecks
                 }
                 else if (name == "UniqueIndex")
                 {
+                    var isInlineColumnIndex = invocation.ArgumentList.Arguments.Count == 1
+                        && EnclosingColumnFieldOf(invocation) is { Length: > 0 };
+                    var indexName = DatabaseNameOf(invocation)
+                        ?? (isInlineColumnIndex ? ConstraintTokenOf(invocation.ArgumentList.Arguments[0].Expression) : FirstConstraintNameOf(invocation));
+                    var fields = isInlineColumnIndex
+                        ? [EnclosingColumnFieldOf(invocation)!]
+                        : ResolveColumnFields(FieldTokensOf(invocation, skipFirstConstraintArg: indexName is not null), columnVars);
+
                     configured.Add(new ConfiguredIndex(
                         RootOf(invocation, roots),
-                        DatabaseNameOf(invocation),
-                        FieldTokensOf(invocation),
+                        indexName,
+                        fields,
                         source.File,
                         source.Tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1));
+                }
+                else if (name == "PrimaryKey" && source.File.EndsWith("TableMap.cs", StringComparison.Ordinal))
+                {
+                    var fields = ResolveColumnFields(FieldTokensOf(invocation), columnVars);
+                    if (fields.Count > 0)
+                    {
+                        configured.Add(new ConfiguredIndex(
+                            RootOf(invocation, roots),
+                            null,
+                            fields,
+                            source.File,
+                            source.Tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1,
+                            IsPrimaryKey: true));
+                    }
                 }
             }
         }
@@ -391,18 +433,44 @@ internal static class PersistenceMappingChecks
         foreach (var source in ReviewSources.Trees(model))
         {
             var unified = source.File.Replace('\\', '/');
+            var fileName = Path.GetFileName(unified);
+            var isModuleWiring = fileName.EndsWith("Module.cs", StringComparison.Ordinal);
+
             if (!unified.Contains("Conflict", StringComparison.OrdinalIgnoreCase)
                 && !unified.Contains("Constraint", StringComparison.OrdinalIgnoreCase)
-                && !unified.Contains("Refusal", StringComparison.OrdinalIgnoreCase))
+                && !unified.Contains("Refusal", StringComparison.OrdinalIgnoreCase)
+                && !isModuleWiring)
             {
                 continue;
             }
 
-            foreach (var literal in source.Tree.GetRoot().DescendantNodes().OfType<LiteralExpressionSyntax>())
+            var rootNode = source.Tree.GetRoot();
+            foreach (var literal in rootNode.DescendantNodes().OfType<LiteralExpressionSyntax>())
             {
                 if (literal.Token.Value is string text && text.Length > 0)
                 {
                     tokens.Add(text);
+                }
+            }
+
+            foreach (var invocation in rootNode.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var callName = MemberNameOf(invocation);
+                if (callName is not ("MapConstraint" or "MapScope"))
+                {
+                    continue;
+                }
+
+                foreach (var argument in invocation.ArgumentList.Arguments)
+                {
+                    if (argument.Expression is MemberAccessExpressionSyntax member)
+                    {
+                        tokens.Add(member.Name.Identifier.ValueText);
+                    }
+                    else if (argument.Expression is IdentifierNameSyntax id)
+                    {
+                        tokens.Add(id.Identifier.ValueText);
+                    }
                 }
             }
         }
@@ -418,9 +486,18 @@ internal static class PersistenceMappingChecks
     {
         foreach (var source in ReviewSources.Trees(model))
         {
+            var isRootMap = (source.File.EndsWith(rootClass + "DocumentMap.cs", StringComparison.Ordinal)
+                || source.File.EndsWith(rootClass + "TableMap.cs", StringComparison.Ordinal))
+                && HasSegment(source.File, "Persistence");
+
             foreach (var invocation in source.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var name = MemberNameOf(invocation);
+                if (isRootMap && name.Equals("DomainEvents", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
                 var harvesting = name.Contains("Harvest", StringComparison.Ordinal)
                     || name.Contains("Outbox", StringComparison.Ordinal)
                     || name.Equals("RegisterEvents", StringComparison.Ordinal)
@@ -457,11 +534,13 @@ internal static class PersistenceMappingChecks
         return true;
     }
 
-    /// <summary>Returns true when the file is a persistence configuration file: its name carries Configuration and a Persistence segment holds it outside Migrations; otherwise false.</summary>
+    /// <summary>Returns true when the file is a persistence mapping or configuration file under Persistence outside Migrations.</summary>
     /// <param name="file">The absolute file path.</param>
-    /// <returns>True for configuration files.</returns>
+    /// <returns>True for configuration, DocumentMap, or TableMap files.</returns>
     private static bool IsConfigurationFile(string file) =>
-        file.Contains("Configuration", StringComparison.Ordinal)
+        (file.Contains("Configuration", StringComparison.Ordinal)
+            || file.EndsWith("DocumentMap.cs", StringComparison.Ordinal)
+            || file.EndsWith("TableMap.cs", StringComparison.Ordinal))
         && HasSegment(file, "Persistence")
         && !HasSegment(file, "Migrations");
 
@@ -564,30 +643,191 @@ internal static class PersistenceMappingChecks
         return null;
     }
 
-    /// <summary>Returns the indexed field tokens of one index call: lambda member names and string literals in its arguments.</summary>
+    /// <summary>Returns the first constraint identifier or string name passed to a LitePersist <c>UniqueIndex(ConstraintName, ...)</c> call, or null when absent.</summary>
+    /// <param name="invocation">The unique index invocation under inspection.</param>
+    /// <returns>The constraint name token, or null.</returns>
+    private static string? FirstConstraintNameOf(InvocationExpressionSyntax invocation)
+    {
+        if (invocation.ArgumentList.Arguments.Count < 2)
+        {
+            return null;
+        }
+
+        return ConstraintTokenOf(invocation.ArgumentList.Arguments[0].Expression);
+    }
+
+    /// <summary>Returns the constraint token from an expression (identifier, member access, or string literal), or null when none applies.</summary>
+    /// <param name="expression">The argument expression naming a constraint.</param>
+    /// <returns>The constraint name token, or null.</returns>
+    private static string? ConstraintTokenOf(ExpressionSyntax expression) => expression switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+        LiteralExpressionSyntax literal when literal.Token.Value is string text && text.Length > 0 => text,
+        _ => null,
+    };
+
+    /// <summary>Maps LitePersist <c>out var</c> column identifiers in a mapping tree to their root aggregate member name.</summary>
+    /// <param name="root">The syntax root of a <c>*DocumentMap.cs</c> or <c>*TableMap.cs</c> file.</param>
+    /// <returns>A dictionary from column variable name to root aggregate member name.</returns>
+    private static Dictionary<string, string> ColumnVariableMapOf(SyntaxNode root)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var callName = MemberNameOf(invocation);
+            if (callName is not ("Column" or "Tenant"))
+            {
+                continue;
+            }
+
+            string? rootMember = null;
+            string? outVariable = null;
+
+            foreach (var argument in invocation.ArgumentList.Arguments)
+            {
+                if (rootMember is null && RootMemberOfLambda(argument.Expression) is { Length: > 0 } member)
+                {
+                    rootMember = member;
+                }
+
+                if (outVariable is null
+                    && argument.RefKindKeyword.Text == "out"
+                    && argument.Expression is DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single })
+                {
+                    outVariable = single.Identifier.ValueText;
+                }
+            }
+
+            if (rootMember is not null && outVariable is not null)
+            {
+                map[outVariable] = rootMember;
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>Returns the root aggregate member of the enclosing LitePersist <c>.Column(..., static x =&gt; x.Prop..., static col =&gt; col.UniqueIndex(...))</c> call, or null.</summary>
+    /// <param name="invocation">The inline <c>UniqueIndex</c> invocation.</param>
+    /// <returns>The root aggregate member name, or null when not nested in a column configuration call.</returns>
+    private static string? EnclosingColumnFieldOf(InvocationExpressionSyntax invocation)
+    {
+        for (SyntaxNode? current = invocation.Parent; current is not null; current = current.Parent)
+        {
+            if (current is InvocationExpressionSyntax outer && MemberNameOf(outer) is ("Column" or "Tenant"))
+            {
+                foreach (var argument in outer.ArgumentList.Arguments)
+                {
+                    if (RootMemberOfLambda(argument.Expression) is { Length: > 0 } member)
+                    {
+                        return member;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Returns the first property name projected off a lambda parameter (for example <c>x =&gt; x.ExternalSubscription.Provider.Code</c> yields <c>ExternalSubscription</c>).</summary>
+    /// <param name="expression">The candidate lambda expression.</param>
+    /// <returns>The root property name, or null when the expression is not a property projection lambda.</returns>
+    private static string? RootMemberOfLambda(ExpressionSyntax expression)
+    {
+        if (expression is not LambdaExpressionSyntax lambda)
+        {
+            return null;
+        }
+
+        var paramName = lambda switch
+        {
+            SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.ValueText,
+            ParenthesizedLambdaExpressionSyntax parenthesized when parenthesized.ParameterList.Parameters.Count == 1 => parenthesized.ParameterList.Parameters[0].Identifier.ValueText,
+            _ => null,
+        };
+
+        if (paramName is null || lambda.ExpressionBody is not ExpressionSyntax body)
+        {
+            return null;
+        }
+
+        ExpressionSyntax current = body;
+        while (current is MemberAccessExpressionSyntax access)
+        {
+            if (access.Expression is IdentifierNameSyntax id && id.Identifier.ValueText == paramName)
+            {
+                return access.Name.Identifier.ValueText;
+            }
+
+            current = access.Expression;
+        }
+
+        return null;
+    }
+
+    /// <summary>Resolves LitePersist column variable tokens through <paramref name="columnVars" />, collapsing duplicate root members in order.</summary>
+    /// <param name="rawTokens">The raw field tokens read from the index invocation.</param>
+    /// <param name="columnVars">The column variable to root member map for the file.</param>
+    /// <returns>The resolved field names in order.</returns>
+    private static List<string> ResolveColumnFields(List<string> rawTokens, Dictionary<string, string> columnVars)
+    {
+        var resolved = new List<string>(rawTokens.Count);
+        foreach (var token in rawTokens)
+        {
+            var mapped = columnVars.TryGetValue(token, out var rootMember) ? rootMember : token;
+            if (!resolved.Contains(mapped, StringComparer.Ordinal))
+            {
+                resolved.Add(mapped);
+            }
+        }
+
+        return resolved;
+    }
+
+    /// <summary>Returns the indexed field tokens of one index call: lambda member names, column variables, and string literals in its arguments.</summary>
     /// <param name="invocation">The index invocation under inspection.</param>
+    /// <param name="skipFirstConstraintArg">Whether the first argument names the index constraint rather than an indexed column.</param>
     /// <returns>The field tokens in argument order.</returns>
-    private static List<string> FieldTokensOf(InvocationExpressionSyntax invocation)
+    private static List<string> FieldTokensOf(InvocationExpressionSyntax invocation, bool skipFirstConstraintArg = false)
     {
         var fields = new List<string>();
-        foreach (var node in invocation.ArgumentList.DescendantNodes())
+        var arguments = invocation.ArgumentList.Arguments;
+        var startIndex = skipFirstConstraintArg ? 1 : 0;
+
+        for (var index = startIndex; index < arguments.Count; index++)
         {
-            switch (node)
+            var expr = arguments[index].Expression;
+            if (expr is IdentifierNameSyntax colIdentifier)
             {
-                case MemberAccessExpressionSyntax access when access.Expression is IdentifierNameSyntax:
-                    if (!fields.Contains(access.Name.Identifier.ValueText))
-                    {
-                        fields.Add(access.Name.Identifier.ValueText);
-                    }
+                if (!fields.Contains(colIdentifier.Identifier.ValueText))
+                {
+                    fields.Add(colIdentifier.Identifier.ValueText);
+                }
 
-                    break;
-                case LiteralExpressionSyntax literal when literal.Token.Value is string text && text.Length > 0:
-                    if (!fields.Contains(text))
-                    {
-                        fields.Add(text);
-                    }
+                continue;
+            }
 
-                    break;
+            foreach (var node in expr.DescendantNodesAndSelf())
+            {
+                switch (node)
+                {
+                    case MemberAccessExpressionSyntax access when access.Expression is IdentifierNameSyntax:
+                        if (!fields.Contains(access.Name.Identifier.ValueText))
+                        {
+                            fields.Add(access.Name.Identifier.ValueText);
+                        }
+
+                        break;
+                    case LiteralExpressionSyntax literal when literal.Token.Value is string text && text.Length > 0:
+                        if (!fields.Contains(text))
+                        {
+                            fields.Add(text);
+                        }
+
+                        break;
+                }
             }
         }
 
@@ -886,11 +1126,12 @@ internal static class PersistenceMappingChecks
     /// <param name="Line">The 1-based record line.</param>
     private sealed record DeclaredIndex(string AggregateId, string? Root, string Name, IReadOnlyList<string> Fields, string RefusalSegment, string File, int Line);
 
-    /// <summary>One configured unique index: its root class, database name when stated, fields, file and line.</summary>
+    /// <summary>One configured unique index: its root class, database name when stated, fields, file, line, and whether it is a table primary key.</summary>
     /// <param name="Root">The root class name, or null when the invocation binds none.</param>
     /// <param name="Name">The database name when the chain states one.</param>
     /// <param name="Fields">The field tokens the call names.</param>
     /// <param name="File">The absolute configuration file path.</param>
     /// <param name="Line">The 1-based line of the index call.</param>
-    private sealed record ConfiguredIndex(string? Root, string? Name, IReadOnlyList<string> Fields, string File, int Line);
+    /// <param name="IsPrimaryKey">True when the constraint comes from a relational table primary key rather than a named unique index.</param>
+    private sealed record ConfiguredIndex(string? Root, string? Name, IReadOnlyList<string> Fields, string File, int Line, bool IsPrimaryKey = false);
 }

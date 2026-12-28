@@ -1,6 +1,6 @@
 # Overview
 
-The `LiteSpec.Analyzers` package checks .NET server code against the LiteSpec standard while the compiler runs, and reports each break in the editor and the build. The package checks layer boundaries, modeling in Domain (the layer that holds business rules), naming across the Kernel, Platform, and module projects, and traceability from code to records in every layer, with ten proof rules for test projects. Every diagnostic links to the provision it enforces, and the [Analyzer rules overview](rules/README.md) lists all 133 rules, each with its own reference page.
+The `LiteSpec.Analyzers` package checks .NET server code against the LiteSpec standard while the compiler runs, and reports each break in the editor and the build. The package checks layer boundaries, modeling in Domain (the layer that holds business rules), naming across the Kernel, Platform, and module projects, and optional traceability/generator consistency, with `LS4001` enforcing test isolation. Every diagnostic links to the provision it enforces, and the [Analyzer rules overview](rules/README.md) lists all 95 rules, each with its own reference page.
 
 ## How the Pages Fit Together
 
@@ -14,11 +14,11 @@ Whether a rule runs on a file comes down to four facts.
 
 The record layers the project claims in `layers` in `.litespec/project.yaml` decide which rules run at all. The build props read that block into the `LiteSpecImplementation` and `LiteSpecProof` properties and make them visible to the compiler, and a project can also set either property itself to name another practice.
 
-A project that claims neither layer runs no rule, and the generator writes no source and reports no diagnostic. A claim of Implementation with either practice runs the traceability rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5018`, and `LiteSpecImplementation` set to `litespec` also runs every architecture rule. A claim of Proof runs `LS4001` to `LS4010`. An absent property reads as `litespec`, which matches what a project with no `layers` block claims.
+A project that claims neither layer runs no rule, and the generator writes no source and reports no diagnostic. A claim of Implementation with either practice runs the traceability rules `LS5009`, `LS5011`, `LS5012`, `LS5015`, and `LS5017`, and `LiteSpecImplementation` set to `litespec` also runs every architecture rule. A claim of Proof runs `LS4001`. An absent property reads as `litespec`, which matches what a project with no `layers` block claims.
 
 ### File Layers
 
-The analyzers work out each file's layer from its top folder in the module. A file under a `Domain/`, `Application/`, `Ports/`, `Infrastructure/`, or `WebApi/` folder takes that layer. Test files take Test.
+The analyzers work out each file's layer from its top folder in the module. A file under a `Domain/`, `Application/`, `Ports/`, `Infrastructure/`, `Options/`, or `WebApi/` folder takes that layer (`Options/` resolves to Infrastructure). Test files take Test.
 
 Three assembly name suffixes name project roles: `Claimwick.Kernel` reads as Domain, so the business values answer the Domain rules; `Claimwick.Platform` reads as Infrastructure; and `Claimwick.Api` reads as WebApi beside the `WebApi` and `Worker` hosts. A module project such as `Claimwick.Spending` lists no layer: each of its files takes its layer from its folder, as above.
 
@@ -28,33 +28,31 @@ A rulebook model project under a `Rulebooks/` folder named `<Product>.<Area>` re
 
 Each rule runs only in the layers its provision covers:
 
-- Domain rules (`LS1001` to `LS1028`) run on Domain files, except `LS1014`, which runs in every production layer, `LS1020`, which runs in Domain and Application, and `LS1023` and `LS1026`, which run in every production layer.
+- Domain rules (`LS1001` to `LS1028`, excluding retired IDs) run on Domain files, except `LS1014`, `LS1023`, and `LS1026`, which run in every production layer.
 - `LS2001` runs on Application, Infrastructure, WebApi, and Worker files.
-- `LS2004`, `LS2005`, `LS2007`, `LS2009` to `LS2016`, `LS2032` to `LS2034`, `LS2037`, `LS2042`, `LS2043`, `LS2046`, `LS2047`, and `LS2053` run on Application, Infrastructure, and Worker files.
+- `LS2004`, `LS2005`, `LS2007`, `LS2009`, `LS2012`, `LS2016`, `LS2042`, `LS2043`, and `LS2053` run on Application, Infrastructure, and Worker files.
 - `LS2035` runs on Application and Infrastructure files. `LS2036` runs on Application, Ports, Infrastructure, WebApi, and Worker files.
-- `LS2003` and `LS2006` run on WebApi files, as do `LS2056` to `LS2059`.
-- `LS2045`, `LS2048`, `LS2049`, `LS2050`, and `LS2054` run on Application files. `LS2051` runs on ReadModels files. `LS2052` runs on Infrastructure files. `LS2055` runs on Platform files.
+- `LS2003`, `LS2006`, and `LS2056` run on WebApi files.
+- `LS2045` runs on Application files. `LS2052` runs on Infrastructure files. `LS2055` runs on Platform files.
 - `LS2018` runs on Application, Ports, and WebApi files.
 - `LS2019`, `LS2020`, `LS2038`, and `LS2040` run on every layer except Test.
 - `LS2039` runs on variant set files.
 - `LS2021` runs on Domain, Application, and Infrastructure files of the modules project, and `LS2022` on every layer except Test.
-- `LS2023`, `LS2024`, and `LS2026` run on every layer except Test. `LS2025` runs on Infrastructure files inside a port adapter folder, and `LS2027` on Application files. `LS2028` runs in one-project-per-module compilations on every layer except Test. `LS2029` runs on every module layer except Test and on the Platform, and `LS2030` on Contracts projects. `LS2031` runs on Domain files and Contracts projects.
-- Style rules (`LS3001` to `LS3010`) run in every production layer (`LS3009` runs on Application files; `LS3010` runs outside the declared Kernel).
-- `LS4001` to `LS4010` run in test projects.
-- `LS5003` and `LS5004` run in every layer, checking the kinds each layer holds.
-- `LS5005` runs in Domain.
+- `LS2027` runs on Application files, `LS2028` runs in one-project-per-module compilations on every layer except Test, `LS2029` runs on every module layer except Test and on the Platform, `LS2030` runs on Contracts projects, and `LS2031` runs on Domain files and Contracts projects.
+- Style rules (`LS3001` to `LS3008` and `LS3010`) run in every production layer (`LS3010` runs outside the declared Kernel).
+- `LS4001` runs in test projects.
 - `LS5009` runs in Domain, Application, Infrastructure, and WebApi, where the generator writes permission constants.
 - `LS5011` runs in every layer, where the generator writes the registry.
 - `LS5012` runs in Domain, Application, Infrastructure, and WebApi, where the generator writes role entries.
-- `LS5014` runs in every layer, including Test, on each type a file declares with a development-shortcut tag.
 - `LS5015` runs in every claimed compilation, on each source file that resolves to no architecture layer or declares an unknown `LiteSpecLayer`.
-- `LS2070` and `LS2071` run on Application, Infrastructure, and Worker files, as the [LS2070](rules/ls2070.md) and [LS2071](rules/ls2071.md) pages state. `LS2072` runs in every claimed production layer outside the owning module, as the [LS2072](rules/ls2072.md) page states. `LS2073`, `LS2074`, `LS2075`, and `LS2077` run on Application and Worker files, `LS2076` runs on Application files, and `LS2078` runs on Infrastructure, ReadModels, WebApi, and Mcp files. `LS5016` runs in every layer, as the [LS5016](rules/ls5016.md) page states, and `LS5017` runs on claimed Application files, as the [LS5017](rules/ls5017.md) page states. `LS5018` runs incremental spec-to-code parity checks when `litespec-model.json` is provided as an `AdditionalFile`, as the [LS5018](rules/ls5018.md) page states.
+- `LS2098` to `LS2105` enforce v1 anti-cheat, concept-first layout, module options, and provider-agnostic core rules.
+- `LS5017` runs on claimed Application files, as the [LS5017](rules/ls5017.md) page states.
 
 The analyzers skip generated code.
 
 ### Decision Time
 
-Most rules decide as the compiler reads each declaration. Rules `LS1003`, `LS1004`, `LS2026`, and `LS3004` wait until the end of compilation, when every type is known.
+Most rules decide as the compiler reads each declaration. Rules `LS1003`, `LS1004`, and `LS3004` wait until the end of compilation, when every type is known.
 
 ## How a Rule Reads Records
 

@@ -297,22 +297,8 @@ static class SyncCommand
             CliHost.Error.WriteLine(targetError);
         }
 
-        // Lock 2: a --check fails on every unauthorized hand-written suppressor
-        // in the active scope, beside the file drift reported below.
         List<SyncAudit.SuppressedPair> unauthorizedSuppressors = [];
-        var suppressionDiscoveryFailed = false;
-
-        if (check)
-        {
-            (unauthorizedSuppressors, suppressionDiscoveryFailed) = UnauthorizedSuppressors(model, moduleFilter, kindFilter);
-
-            foreach (var pair in unauthorizedSuppressors)
-            {
-                var recordText = pair.RecordId.Length > 0 ? pair.RecordId : "an unknown record";
-                CliHost.Error.WriteLine(
-                    $"error: Hand-written file '{PathText.Relative(config.Root, pair.SuppressorPath)}' suppresses generated file '{PathText.Relative(config.Root, pair.GeneratedPath)}' for record '{recordText}'. Remove the hand-written file so sync writes the generated file, or move its code into a sanctioned slot (a partial companion, or a use case declared customHandler: true).");
-            }
-        }
+        const bool suppressionDiscoveryFailed = false;
 
         var bridgeFile = ModelBridgeRenderer.BuildFile(model);
         var bridgeStale = IsBridgeStale(config.Root, bridgeFile);

@@ -65,12 +65,33 @@ public sealed class MessagePartNamingAnalyzer : LayerAnalyzer
 
         foreach (var part in PartsOf(owner))
         {
+            if (IsTypedIdentifier(part))
+            {
+                continue;
+            }
+
             if (!part.Name.StartsWith(owner.Name, StringComparison.Ordinal) && part.Locations.Length > 0 && part.Locations[0].IsInSource)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.LS2009, part.Locations[0], part.Name, owner.Name));
             }
         }
+    }
+
+    /// <summary>Returns true when the type is a strongly typed aggregate identifier; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type implements ITypedId or IStronglyTypedId, or is a struct ending in Id; otherwise false.</returns>
+    private static bool IsTypedIdentifier(INamedTypeSymbol type)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name is "ITypedId" or "IStronglyTypedId")
+            {
+                return true;
+            }
+        }
+
+        return type.TypeKind == TypeKind.Struct && type.Name.EndsWith("Id", StringComparison.Ordinal);
     }
 
     // Every type declared in the owner namespace or its Inputs, Outputs, Requests, Responses and Models

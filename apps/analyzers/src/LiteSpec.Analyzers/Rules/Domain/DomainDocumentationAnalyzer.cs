@@ -125,15 +125,19 @@ public sealed class DomainDocumentationAnalyzer : LayerAnalyzer
     {
         if (symbol is INamedTypeSymbol type)
         {
-            return IsPubliclyVisible(type);
+            return IsDocumentedDomainType(type);
         }
 
-        if (symbol.ContainingType is null || !IsPubliclyVisible(symbol.ContainingType))
+        if (symbol.ContainingType is null || !IsDocumentedDomainType(symbol.ContainingType))
         {
             return false;
         }
 
-        if (symbol.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
+        var isPublicType = IsPubliclyVisible(symbol.ContainingType);
+        var allowedAccessibility = isPublicType
+            ? symbol.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal
+            : symbol.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.Protected or Accessibility.ProtectedOrInternal;
+        if (!allowedAccessibility)
         {
             return false;
         }
@@ -142,17 +146,59 @@ public sealed class DomainDocumentationAnalyzer : LayerAnalyzer
         {
             case IMethodSymbol method:
                 return !method.IsOverride
+                    && !method.IsImplicitlyDeclared
                     && method.ExplicitInterfaceImplementations.Length == 0
                     && method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor;
             case IPropertySymbol property:
-                return !property.IsOverride && property.ExplicitInterfaceImplementations.Length == 0;
+                return !property.IsOverride && !property.IsImplicitlyDeclared && property.ExplicitInterfaceImplementations.Length == 0;
             case IEventSymbol @event:
-                return !@event.IsOverride && @event.ExplicitInterfaceImplementations.Length == 0;
-            case IFieldSymbol:
-                return true;
+                return !@event.IsOverride && !@event.IsImplicitlyDeclared && @event.ExplicitInterfaceImplementations.Length == 0;
+            case IFieldSymbol field:
+                return !field.IsImplicitlyDeclared;
             default:
                 return false;
         }
+    }
+
+    /// <summary>Returns true when the Domain type requires XML documentation: any public Domain type, or any top-level internal module Domain contract (aggregate root, entity, value object, state, event, domain exception, or repository port).</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type requires XML documentation; otherwise false.</returns>
+    private static bool IsDocumentedDomainType(INamedTypeSymbol type)
+    {
+        if (IsPubliclyVisible(type))
+        {
+            return true;
+        }
+
+        if (type.ContainingType is not null || type.DeclaredAccessibility != Accessibility.Internal)
+        {
+            return false;
+        }
+
+        if (Aggregates.IsRoot(type)
+            || Aggregates.IsEntity(type)
+            || Aggregates.IsDomainEvent(type)
+            || Aggregates.IsException(type))
+        {
+            return true;
+        }
+
+        if (type.TypeKind == TypeKind.Interface
+            && type.Name.StartsWith("I", StringComparison.Ordinal)
+            && type.Name.EndsWith("Repository", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name is "IValueObject" or "IDomainState" or "IEntity")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the type is publicly visible; otherwise false.</summary>

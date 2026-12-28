@@ -142,7 +142,7 @@ The acting plan resolves from verified subscription state, the same trusted sour
 
 **Rationale:** Documents, queries, constraints, cache keys, outbox records, reactions, jobs, exports, and storage paths each carry one tenant data into reach of another where scope is absent. Leaving scope out of any one of them discloses or mixes customer data through exactly that gap. Each kind carries tenant scope in code.
 
-**Checked by:** `dotnet build` reports `LS2063` for a tenant-scoped query handler calling a Marten `Query` call with no tenant filter: no `ForTenant` call and no `Where` predicate naming the tenant.
+**Checked by:** `dotnet build` reports `LS2068` for missing tenant scoping metadata and `litespec check` verifies tenant-scoped repository and query contracts.
 
 ### Limit Every Delegation in Time
 

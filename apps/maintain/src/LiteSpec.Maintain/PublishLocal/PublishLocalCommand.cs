@@ -1163,6 +1163,11 @@ static class PublishLocalCommand
     internal static string? BuildBook(string root, PnpmLaunch pnpmLaunch)
     {
         var folder = Path.Combine(root, "apps", "cli", "book");
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+
         Console.WriteLine("Building the book client...");
         var built = RunPnpm(pnpmLaunch, ["build"], folder, TimeSpan.FromMinutes(ReaderBuildTimeoutMinutes));
 

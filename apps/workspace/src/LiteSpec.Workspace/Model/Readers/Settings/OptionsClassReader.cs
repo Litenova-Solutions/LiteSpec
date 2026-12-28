@@ -122,23 +122,29 @@ static class OptionsClassReader
     /// <param name="found">The list that receives each marked options class.</param>
     private static void ReadTree(string file, SyntaxTree tree, List<OptionsClass> found)
     {
+        var isModuleOptionsFile = file.Replace('\\', '/').Contains("/Options/", StringComparison.OrdinalIgnoreCase)
+            && Path.GetFileName(file).EndsWith("Options.cs", StringComparison.Ordinal);
+
         foreach (var node in tree.GetRoot().DescendantNodes())
         {
-            if (node is not TypeDeclarationSyntax type || !MayCarrySettingMark(type))
+            if (node is not TypeDeclarationSyntax type)
             {
                 continue;
             }
 
-            var settings = MarkReader.Read(type)
-                .Where(mark => mark.Verb == MarkVerb.Implements && mark.ProvesImplementation
-                    && mark.RecordId.StartsWith("setting/", StringComparison.Ordinal)
-                    && mark.RecordId.Length > "setting/".Length)
-                .Select(mark => mark.RecordId)
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)
-                .ToList();
+            var settings = MayCarrySettingMark(type)
+                ? MarkReader.Read(type)
+                    .Where(mark => mark.Verb == MarkVerb.Implements && mark.ProvesImplementation
+                        && mark.RecordId.StartsWith("setting/", StringComparison.Ordinal)
+                        && mark.RecordId.Length > "setting/".Length)
+                    .Select(mark => mark.RecordId)
+                    .Distinct(StringComparer.Ordinal)
+                    .Order(StringComparer.Ordinal)
+                    .ToList()
+                : [];
 
-            if (settings.Count == 0)
+            var sectionName = SectionNameOf(type);
+            if (settings.Count == 0 && !(isModuleOptionsFile && sectionName is { Length: > 0 }))
             {
                 continue;
             }
@@ -147,7 +153,7 @@ static class OptionsClassReader
                 type.Identifier.ValueText,
                 file,
                 tree.GetLineSpan(type.Identifier.Span).StartLinePosition.Line + 1,
-                SectionNameOf(type),
+                sectionName,
                 PropertiesOf(type),
                 settings));
         }
@@ -210,6 +216,7 @@ static class OptionsClassReader
     /// <returns>True when the text could hold a setting mark; otherwise false.</returns>
     private static bool MayHoldSettingMark(string text) =>
         text.Contains("setting", StringComparison.Ordinal)
+        || text.Contains("SectionName", StringComparison.Ordinal)
         || text.Contains(@"\u", StringComparison.OrdinalIgnoreCase)
         || text.Contains(@"\x", StringComparison.Ordinal);
 

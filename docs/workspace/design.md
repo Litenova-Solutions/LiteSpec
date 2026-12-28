@@ -65,7 +65,7 @@ Each position of the command pipeline, such as authorization, audit, and idempot
 
 **Example:** In the Claimwick product, the submit-expense authorization and audit declarations sit in two classes: `SubmitExpenseCommandAuthorizationDefinition` and `SubmitExpenseCommandAuditDefinition`. Each implements its own pipeline contract, and neither names the other concern.
 
-**Checked by:** `dotnet build` reports `LS2023` for a class implementing more than one LiteBus message definition contract.
+**Reviewed for:** Does each pipeline concern class implement a single focused pipeline definition contract?
 
 ### Take Shared Behavior Through Composition
 

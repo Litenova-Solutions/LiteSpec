@@ -111,8 +111,8 @@ sealed class ConsumerConfig
     /// <summary>Gets the .NET persistence provider, from <c>stackConfig.dotnet.persistence.provider</c>: <c>postgresql</c> or <c>sqlite</c>.</summary>
     public string DotnetPersistenceProvider { get; private set; } = "postgresql";
 
-    /// <summary>Gets the .NET ORM selection, from <c>stackConfig.dotnet.persistence.orm</c>: <c>marten</c> or <c>efcore</c>.</summary>
-    public string DotnetPersistenceOrm { get; private set; } = "marten";
+    /// <summary>Gets the .NET ORM selection, from <c>stackConfig.dotnet.persistence.orm</c>: defaults to <c>litepersist</c>.</summary>
+    public string DotnetPersistenceOrm { get; private set; } = "litepersist";
 
     /// <summary>Gets the optional isolated-scope dispatcher port type for generated dispatch sweep handlers.</summary>
     public string? SweepDispatcherType { get; private set; }
@@ -359,7 +359,24 @@ sealed class ConsumerConfig
         config.GlossaryPath = Native(projectPaths.GlossaryPath);
         config.BehaviorDocs = Native(projectPaths.BehaviorDocs);
         var modulesFallback = "apps/api/src/Modules/*";
-        config.ModulesRoots = DeclaredRoots("modules", modulesFallback);
+        var rawModulesRoots = DeclaredRoots("modules", modulesFallback);
+        var expandedModulesRoots = new List<string>();
+        var colocatedVerificationRoots = new List<string>();
+
+        foreach (var candidate in rawModulesRoots)
+        {
+            if (TryExpandNestedModuleFolder(candidate, expandedModulesRoots, colocatedVerificationRoots))
+            {
+                continue;
+            }
+
+            if (!expandedModulesRoots.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+            {
+                expandedModulesRoots.Add(candidate);
+            }
+        }
+
+        config.ModulesRoots = expandedModulesRoots;
 
         var modulesMissing = selectsDotnet
             && (dotnet is null || dotnet["modules"] is null)
@@ -423,6 +440,20 @@ sealed class ConsumerConfig
         if (paths is not null && paths["testRoots"] is not null)
         {
             config.TestRoots = ReadRoots(config.Root, paths, "testRoots", []);
+        }
+
+        if (colocatedVerificationRoots.Count > 0)
+        {
+            var mergedTests = new List<string>(config.TestRoots);
+            foreach (var verificationRoot in colocatedVerificationRoots)
+            {
+                if (!mergedTests.Contains(verificationRoot, StringComparer.OrdinalIgnoreCase))
+                {
+                    mergedTests.Add(verificationRoot);
+                }
+            }
+
+            config.TestRoots = mergedTests;
         }
         else if (selectsDotnet && Directory.Exists(Combine(config.Root, "apps/api/tests")))
         {
@@ -707,6 +738,75 @@ sealed class ConsumerConfig
         }
 
         return [.. fallback.Select(suffix => Combine(root, suffix))];
+    }
+
+    /// <summary>
+    ///     Unwraps a nested module container directory such as <c>apps/api/Modules/Billing/</c>
+    ///     that holds <c>{Product}.{Module}/</c>, <c>{Product}.{Module}.Contracts/</c>, and
+    ///     co-located <c>{Product}.{Module}.Verification/</c> project folders.
+    /// </summary>
+    /// <param name="candidate">The candidate module root directory.</param>
+    /// <param name="moduleRoots">Receives the unwrapped module and Contracts project directories.</param>
+    /// <param name="verificationRoots">Receives any co-located <c>.Verification</c> or test project directories.</param>
+    /// <returns>True when <paramref name="candidate"/> was a nested module container and was unwrapped; otherwise false.</returns>
+    private static bool TryExpandNestedModuleFolder(
+        string candidate,
+        List<string> moduleRoots,
+        List<string> verificationRoots)
+    {
+        if (string.IsNullOrWhiteSpace(candidate) || !Directory.Exists(candidate))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (Directory.EnumerateFiles(candidate, "*.csproj", SearchOption.TopDirectoryOnly).Any()
+                || Directory.Exists(Path.Combine(candidate, "Domain"))
+                || Directory.Exists(Path.Combine(candidate, "Application")))
+            {
+                return false;
+            }
+
+            var childProjects = new List<string>();
+            foreach (var sub in Directory.EnumerateDirectories(candidate).OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Directory.EnumerateFiles(sub, "*.csproj", SearchOption.TopDirectoryOnly).Any())
+                {
+                    childProjects.Add(sub);
+                }
+            }
+
+            if (childProjects.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var projectDir in childProjects)
+            {
+                var leaf = Path.GetFileName(projectDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (leaf.EndsWith(".Verification", StringComparison.OrdinalIgnoreCase)
+                    || leaf.EndsWith(".UnitTests", StringComparison.OrdinalIgnoreCase)
+                    || leaf.EndsWith(".IntegrationTests", StringComparison.OrdinalIgnoreCase)
+                    || leaf.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!verificationRoots.Contains(projectDir, StringComparer.OrdinalIgnoreCase))
+                    {
+                        verificationRoots.Add(projectDir);
+                    }
+                }
+                else if (!moduleRoots.Contains(projectDir, StringComparer.OrdinalIgnoreCase))
+                {
+                    moduleRoots.Add(projectDir);
+                }
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Reads the declared frontends, the top-level frontends array.</summary>

@@ -155,12 +155,12 @@ static class Parts
         foreach (var element in model.Code.Elements)
         {
             if (element.Kind != CodeKind.AggregateRoot
-                || SingleAggregate(element.Marks) is not { } aggregate
                 || !IsUnder(scope, element.File))
             {
                 continue;
             }
 
+            var aggregate = SingleAggregate(element.Marks) ?? $"aggregate/{Naming.Kebab(element.Class)}";
             var folder = FolderOf(element.File);
 
             if (!roots.TryGetValue(folder, out var list))
@@ -228,10 +228,10 @@ static class Parts
     }
 
     /// <summary>
-    ///     The module-level Domain folder holding the type when it is one of the module folders that hold no aggregate:
-    ///     <c>Domain/Rulebooks/</c> for the tables only the module reads, <c>Domain/Services/</c> for a domain
-    ///     service that spans the module's aggregates, and <c>Domain/Values/</c> for values shared across the module's
-    ///     aggregates. Null for any other folder.
+    ///     The module-level Domain folder holding the type when it sits directly in <c>Domain/</c>
+    ///     or in a module-shared folder (<c>Domain/Exceptions/</c>, <c>Domain/Rulebooks/</c>,
+    ///     <c>Domain/Services/</c>, or a module-shared concept folder such as <c>Domain/Vat/</c>
+    ///     that declares no aggregate root). Null for any other folder.
     /// </summary>
     /// <param name="folder">The folder that holds the type.</param>
     /// <param name="domain">The Domain scope folder the type sits under.</param>
@@ -239,10 +239,22 @@ static class Parts
     /// <follows>litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules</follows>
     private static string? ModuleDomainFolder(string folder, string domain)
     {
-        var segments = Path.GetRelativePath(domain, folder).Split('/', '\\');
-        for (var index = 0; index + 1 < segments.Length; index++)
+        var segments = Path.GetRelativePath(domain, folder)
+            .Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        for (var index = 0; index < segments.Length; index++)
         {
-            if (segments[index] == "Domain" && segments[index + 1] is "Rulebooks" or "Services" or "Values")
+            if (segments[index] != "Domain")
+            {
+                continue;
+            }
+
+            if (index + 1 == segments.Length)
+            {
+                return string.Join("/", segments, 0, index + 1);
+            }
+
+            var next = segments[index + 1];
+            if (next.Length > 0 && char.IsUpper(next[0]))
             {
                 return string.Join("/", segments, 0, index + 2);
             }

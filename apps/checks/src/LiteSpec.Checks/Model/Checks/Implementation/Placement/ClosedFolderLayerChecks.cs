@@ -20,15 +20,30 @@ internal static partial class ClosedFolderChecks
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     private static void CheckApplicationLevel(ConsumerConfig config, string application, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
+        var owned = declared
+            .Where(useCase => SameName(moduleName, useCase.Module))
+            .ToList();
+        var expectedByAggregate = ExpectedByAggregate(aggregates, moduleName, owned);
+
         foreach (var child in ChildFolders(application, findings))
         {
             var name = Path.GetFileName(child);
+
+            if (string.Equals(name, "Settings", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' uses retired 'Application/Settings/'; place module options classes in module-root 'Options/'.", child, 1, null));
+                continue;
+            }
 
             if (ApplicationFolders.Contains(name))
             {
                 if (string.Equals(name, "UseCases", StringComparison.OrdinalIgnoreCase))
                 {
                     CheckUseCasesLevel(config, child, moduleName, aggregates, declared, findings, model);
+                }
+                else if (string.Equals(name, "Module", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckModuleUseCaseLevel(config, child, moduleName, owned, "Application", findings, model);
                 }
                 else if (string.Equals(name, "Reactions", StringComparison.OrdinalIgnoreCase))
                 {
@@ -45,10 +60,6 @@ internal static partial class ClosedFolderChecks
                 else if (string.Equals(name, "Notifications", StringComparison.OrdinalIgnoreCase))
                 {
                     CheckNotificationsLevel(config, child, moduleName, homes, findings);
-                }
-                else if (string.Equals(name, "Settings", StringComparison.OrdinalIgnoreCase))
-                {
-                    CheckSettingsLevel(config, child, moduleName, findings);
                 }
                 else if (string.Equals(name, "Startup", StringComparison.OrdinalIgnoreCase))
                 {
@@ -72,32 +83,31 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(name, "Contexts", StringComparison.OrdinalIgnoreCase))
             {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' is the retired 'Application/Contexts/' folder: inject the repository or reader directly for single-aggregate handlers, or use a per-slice '{{UseCase}}Context.cs' with '{{UseCase}}ContextLoader.cs' inside 'Application/UseCases/{{Segment}}/{{Stem}}/' only when a snapshot is shared across pipeline stages or gathers multi-aggregate reads. Application/ itself holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", child, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' is the retired 'Application/Contexts/' folder: inject the repository or reader directly for single-aggregate handlers.", child, 1, null));
                 continue;
             }
 
-            if (aggregates.Any(aggregate => SameAggregate(name, aggregate.Aggregate)))
+            if (owned.Count == 0 && aggregates.Any(aggregate => SameName(moduleName, aggregate.Module) && SameName(name, aggregate.Expected)))
             {
-                var foreign = aggregates.FirstOrDefault(aggregate => !SameName(moduleName, aggregate.Module) && SameAggregate(name, aggregate.Aggregate));
-
-                if (foreign.Module is not null)
+                foreach (var slice in ChildFolders(child, findings))
                 {
-                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the aggregate '{foreign.Aggregate}' of module '{foreign.Module}'; Application/ holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", child, 1, null));
-                }
-                else
-                {
-                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/; use cases sit in 'UseCases/'.", child, 1, null));
+                    CheckApplicationUseCaseFolder(config, slice, findings, model);
                 }
 
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", child, 1, null));
+            if (CheckLayerChildFolder(config, child, "Application", moduleName, aggregates, owned, expectedByAggregate, findings, model))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds aggregate use-case folders, Module/, UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Startup/, Telemetry/, Security/ and Refusals/.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(application, findings))
         {
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds aggregate use-case folders and fixed Application subfolders.", file, 1, null));
         }
     }
 
@@ -564,9 +574,17 @@ internal static partial class ClosedFolderChecks
 
         foreach (var child in ChildFolders(webApi, findings))
         {
-            if (string.Equals(Path.GetFileName(child), "Refusals", StringComparison.OrdinalIgnoreCase))
+            var childName = Path.GetFileName(child);
+
+            if (string.Equals(childName, "Refusals", StringComparison.OrdinalIgnoreCase))
             {
                 CheckWebApiRefusalsLevel(config, child, findings);
+                continue;
+            }
+
+            if (string.Equals(childName, "Webhooks", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckWebApiWebhooksLevel(config, child, findings, model);
                 continue;
             }
 
@@ -591,7 +609,18 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(webApi, findings))
         {
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in WebApi/, which holds only one folder per aggregate and use case, plus a 'Refusals/' folder.", file, 1, null));
+            var fileName = Path.GetFileName(file);
+
+            if (string.Equals(fileName, moduleName + "Endpoints.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, "I" + moduleName + "Endpoint.cs", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith("RefusalProblemCatalogExtensions.cs", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith("RefusalClassifier.cs", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith("Dto.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in WebApi/, which holds only endpoint registration files, shared WebApi DTOs, aggregate folders, 'Webhooks/' and 'Refusals/'.", file, 1, null));
         }
     }
 
@@ -810,30 +839,45 @@ internal static partial class ClosedFolderChecks
         return Naming.Pascal(folder);
     }
 
-    /// <summary>Reports every folder under a module Settings folder, which holds files only, and every file in it that is not the module options class.</summary>
+    /// <summary>Reports subfolders and non-options files under module-root <c>Options/</c>.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="settings">The absolute Settings folder of one module.</param>
-    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="options">The absolute Options folder at a module root.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckSettingsLevel(ConsumerConfig config, string settings, string moduleName, List<Finding> findings)
+    private static void CheckModuleOptionsLevel(ConsumerConfig config, string options, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(settings, findings))
-        {
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Settings/', which holds files only.", child, 1, null));
-        }
+        CheckUseCaseFilesOnly(config, options, "Options", findings);
+        CheckCodeFilesOnly(config, options, findings);
 
-        var options = moduleName + "Options.cs";
-
-        foreach (var file in ChildFiles(settings, findings))
+        foreach (var file in ChildFiles(options, findings))
         {
             var fileName = Path.GetFileName(file);
-
-            if (!string.Equals(fileName, options, StringComparison.OrdinalIgnoreCase)
-                && !fileName.EndsWith("SettingAccessor.generated.cs", StringComparison.OrdinalIgnoreCase)
-                && !fileName.EndsWith("SettingAccessor.cs", StringComparison.OrdinalIgnoreCase))
+            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Settings/', which holds only '{options}' and setting accessors.", file, 1, null));
+                continue;
             }
+
+            if (!fileName.EndsWith("Options.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Options/', which holds only '*Options.cs' files.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports files directly under <c>WebApi/Webhooks/</c> and validates each vendor webhook slice folder.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="webhooks">The absolute Webhooks folder under WebApi.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckWebApiWebhooksLevel(ConsumerConfig config, string webhooks, List<Finding> findings, ProjectModel? model = null)
+    {
+        foreach (var child in ChildFolders(webhooks, findings))
+        {
+            CheckWebApiUseCaseFolder(config, child, findings, model);
+        }
+
+        foreach (var file in ChildFiles(webhooks, findings))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in 'WebApi/Webhooks/', which holds one folder per webhook endpoint.", file, 1, null));
         }
     }
 
@@ -1076,16 +1120,17 @@ internal static partial class ClosedFolderChecks
             }
 
             if (normalizedFileName.EndsWith("Command.cs", StringComparison.Ordinal)
-                || normalizedFileName.EndsWith("Query.cs", StringComparison.Ordinal))
+                || normalizedFileName.EndsWith("Query.cs", StringComparison.Ordinal)
+                || normalizedFileName.EndsWith("CommandResult.cs", StringComparison.Ordinal)
+                || normalizedFileName.EndsWith("QueryResult.cs", StringComparison.Ordinal)
+                || normalizedFileName.StartsWith(name + "Command", StringComparison.Ordinal)
+                || normalizedFileName.StartsWith(name + "Query", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a message beside its actor; it belongs in 'Inputs/'.", file, 1, null));
-                continue;
-            }
+                if (!fileName.StartsWith(name, StringComparison.Ordinal))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{name}' files.", file, 1, null));
+                }
 
-            if (normalizedFileName.EndsWith("CommandResult.cs", StringComparison.Ordinal)
-                || normalizedFileName.EndsWith("QueryResult.cs", StringComparison.Ordinal))
-            {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a result beside its actor; it belongs in 'Outputs/'.", file, 1, null));
                 continue;
             }
 
@@ -1099,7 +1144,7 @@ internal static partial class ClosedFolderChecks
 
             if (!ActorRootSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal) || normalizedFileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits flat in use case '{name}'; its sub-type moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits flat in use case '{name}'; keep files prefixed with '{name}' or place sub-types in 'Inputs/' or 'Outputs/'.", file, 1, null));
                 continue;
             }
 
@@ -1285,12 +1330,11 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (fileName.EndsWith("Request.cs", StringComparison.Ordinal)
-                || fileName.EndsWith("Response.cs", StringComparison.Ordinal)
-                || fileName.EndsWith("Route.cs", StringComparison.Ordinal)
-                || fileName.EndsWith("QueryString.cs", StringComparison.Ordinal))
+            if (fileName.StartsWith(name + "Request", StringComparison.Ordinal)
+                || fileName.StartsWith(name + "Response", StringComparison.Ordinal)
+                || fileName.StartsWith(name + "QueryString", StringComparison.Ordinal)
+                || string.Equals(fileName, name + "Route.cs", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a transport model beside its endpoint; it belongs in 'Requests/' or 'Responses/'.", file, 1, null));
                 continue;
             }
 
@@ -1304,7 +1348,7 @@ internal static partial class ClosedFolderChecks
 
             if (!string.Equals(fileName, endpoint, StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{endpoint}', '{endpointContract}', 'Requests/' and 'Responses/'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{endpoint}', '{name}Request*.cs', '{name}Response*.cs', 'Requests/' and 'Responses/'.", file, 1, null));
                 continue;
             }
 

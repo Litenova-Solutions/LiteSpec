@@ -798,7 +798,7 @@ internal sealed class UnrecordedCode
             var refusalName = code.Contains('.', StringComparison.Ordinal)
                 ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
                 : code;
-            declared.Add((rule, code, DomainExceptionsRenderer.NameOf(Naming.Kebab(aggName), refusalName)));
+            declared.Add((rule, code, SyncConventions.DomainExceptionNameOf(Naming.Kebab(aggName), refusalName)));
         }
 
         var names = types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
@@ -862,7 +862,7 @@ internal sealed class UnrecordedCode
                 continue;
             }
 
-            declared.Add((domainEvent, DomainEventsRenderer.TypeNameOf(home, name)));
+            declared.Add((domainEvent, SyncConventions.DomainEventTypeNameOf(home, name)));
         }
 
         var names = types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);

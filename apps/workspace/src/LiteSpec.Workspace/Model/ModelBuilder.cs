@@ -614,8 +614,16 @@ static partial class ModelBuilder
                 return true;
             }
 
-            return SourceRoots.ModulePath(config, file) is { Length: > 0 } segments
-                && ContainsModule(scope, segments[0]);
+            if (SourceRoots.ModulePath(config, file) is { Length: > 0 } segments
+                && ContainsModule(scope, segments[0]))
+            {
+                return true;
+            }
+
+            return SourceRoots.ModuleProjectOf(config, file) is { } project
+                && !SourceRoots.IsSingleModulesProject(project)
+                && SourceRoots.ModuleNameOf(project) is { Length: > 0 } owner
+                && ContainsModule(scope, owner);
         }
 
         var keptFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -898,7 +906,7 @@ static partial class ModelBuilder
             }
         }
 
-        var stacks = config.ReadsCode ? StackReaders.For(config, includeFrontends: !forSync && cachedScreens is null) : null;
+        var stacks = config.ReadsCode ? StackReaders.For(config, includeFrontends: !forSync && model.OnlyModule is null && cachedScreens is null) : null;
 
         // A scoped build computes its affected modules from the changed paths and
         // the records they cite before the backend read starts, so unaffected

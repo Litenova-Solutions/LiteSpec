@@ -305,6 +305,11 @@ internal static partial class ClosedFolderChecks
             return isShortcut;
         }
 
+        if (segments.Length == 4 && string.Equals(segments[0], "Modules", StringComparison.OrdinalIgnoreCase))
+        {
+            return IsNestedModuleProjectFolder(segments[1], folder, product, modules);
+        }
+
         if (segments.Length != 4
             || !string.Equals(segments[0], "src", StringComparison.OrdinalIgnoreCase))
         {
@@ -431,6 +436,38 @@ internal static partial class ClosedFolderChecks
         var parts = basis.Split('.');
 
         if (parts.Length != 2 || parts[0].Length == 0 || parts[1].Length == 0 || !HasProductPrefix(basis, product))
+        {
+            return false;
+        }
+
+        return modules.Count == 0 || modules.Any(declared => SameName(parts[1], declared));
+    }
+
+    /// <summary>Whether the folder under <c>apps/api/Modules/{Module}/</c> names a module project, its Contracts sibling, or its co-located Verification suite.</summary>
+    /// <param name="container">The module container folder name, such as <c>Billing</c>.</param>
+    /// <param name="folder">The project folder name, such as <c>Claimwick.Billing</c>, <c>Claimwick.Billing.Contracts</c>, or <c>Claimwick.Billing.Verification</c>.</param>
+    /// <param name="product">The product name, or empty when no root names one.</param>
+    /// <param name="modules">The declared module names; empty when no module is declared.</param>
+    /// <returns>True when the project sits cleanly inside its nested module container; otherwise false.</returns>
+    private static bool IsNestedModuleProjectFolder(string container, string folder, string product, List<string> modules)
+    {
+        var basis = folder;
+        if (HasFolderSuffix(basis, ".Contracts"))
+        {
+            basis = basis[..^".Contracts".Length];
+        }
+        else if (HasFolderSuffix(basis, ".Verification"))
+        {
+            basis = basis[..^".Verification".Length];
+        }
+
+        var parts = basis.Split('.');
+        if (parts.Length != 2 || parts[0].Length == 0 || parts[1].Length == 0 || !HasProductPrefix(basis, product))
+        {
+            return false;
+        }
+
+        if (!SameName(parts[1], container))
         {
             return false;
         }

@@ -100,17 +100,25 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
     /// <returns>True when a trigger file names another use case message or message input to send; otherwise false.</returns>
     private static bool IsTriggerMessageSend(SimpleNameSyntax node, INamedTypeSymbol type, Compilation compilation)
     {
-        if (!type.Name.EndsWith("Command", StringComparison.Ordinal)
-            && !type.Name.EndsWith("Query", StringComparison.Ordinal)
-            && !IsMessageInput(type, compilation))
+        var path = node.SyntaxTree.FilePath.Replace('\\', '/');
+        var isWebhook = path.Contains("/WebApi/Webhooks/", StringComparison.Ordinal);
+        if (!isWebhook
+            && !path.Contains("/Application/Reactions/", StringComparison.Ordinal)
+            && !path.Contains("/Application/Jobs/", StringComparison.Ordinal))
         {
             return false;
         }
 
-        var path = node.SyntaxTree.FilePath.Replace('\\', '/');
+        if (type.Name.EndsWith("Command", StringComparison.Ordinal)
+            || type.Name.EndsWith("Query", StringComparison.Ordinal)
+            || IsMessageInput(type, compilation))
+        {
+            return true;
+        }
 
-        return path.Contains("/Application/Reactions/", StringComparison.Ordinal)
-            || path.Contains("/Application/Jobs/", StringComparison.Ordinal);
+        return isWebhook
+            && (type.Name.EndsWith("CommandResult", StringComparison.Ordinal)
+                || type.Name.EndsWith("QueryResult", StringComparison.Ordinal));
     }
 
     /// <summary>Returns true when the type is declared in the <c>Inputs/</c> folder of a use case: a row its message carries.</summary>

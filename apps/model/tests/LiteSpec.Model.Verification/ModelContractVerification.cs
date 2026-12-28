@@ -13,12 +13,14 @@ public sealed class ModelContractVerification
     [Test]
     public static void VerificationAssembliesResolveToTestLayer()
     {
-        Expect.That(ArchitectureLayerResolver.FromAssemblyName("NightHall.Billing.Verification")).IsEqualTo(ArchitectureLayer.Test);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Claimwick.Billing.Verification")).IsEqualTo(ArchitectureLayer.Test);
         Expect.That(ArchitectureLayerResolver.FromAssemblyName("LiteSpec.Cli.Verification")).IsEqualTo(ArchitectureLayer.Test);
         Expect.That(ArchitectureLayerResolver.FromAssemblyName("Shop.Verification")).IsEqualTo(ArchitectureLayer.Test);
-        Expect.That(ArchitectureLayerResolver.FromAssemblyName("NightHall.WebApi")).IsEqualTo(ArchitectureLayer.WebApi);
-        Expect.That(ArchitectureLayerResolver.FromAssemblyName("NightHall.Worker")).IsEqualTo(ArchitectureLayer.Worker);
-        Expect.That(ArchitectureLayerResolver.FromAssemblyName("NightHall.Billing")).IsEqualTo(ArchitectureLayer.None);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Claimwick.WebApi")).IsEqualTo(ArchitectureLayer.WebApi);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Claimwick.Worker")).IsEqualTo(ArchitectureLayer.Worker);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Claimwick.Billing")).IsEqualTo(ArchitectureLayer.None);
+        Expect.That(ArchitectureLayerResolver.FolderLayer("/repo/apps/api/Modules/Billing/Claimwick.Billing/Options/BillingOptions.cs"))
+            .IsEqualTo(ArchitectureLayer.Infrastructure);
     }
 
     /// <summary>Verifies that <see cref="KindReader"/> classifies every LiteVerify attribute kind as <see cref="CodeKind.Test"/>.</summary>

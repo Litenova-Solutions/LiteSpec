@@ -60,7 +60,7 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (FirstSourceFile(type) is not string file || map.AggregateOf(file) is not string aggregate)
+        if (FirstSourceFile(type) is not string file)
         {
             return;
         }
@@ -72,11 +72,19 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
             return;
         }
 
+        var isValueObject = ImplementsInterface(type, "IValueObject");
+        var aggregate = map.AggregateOf(file);
+        if (aggregate is null && !isValueObject)
+        {
+            return;
+        }
+
+        var scopeName = aggregate is not null ? CodeMap.FolderName(aggregate) : "Domain";
         var isRoot = Aggregates.IsRoot(type);
         var isService = IsInServicesFolder(file);
         foreach (var member in type.GetMembers())
         {
-            AnalyzeMember(context, type, member, aggregate, isRoot, isService);
+            AnalyzeMember(context, type, member, aggregate, scopeName, isRoot, isService, isValueObject);
         }
     }
 
@@ -84,17 +92,25 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="type">The type under inspection.</param>
     /// <param name="member">The member under inspection.</param>
-    /// <param name="aggregate">The aggregate folder holding the type.</param>
+    /// <param name="aggregate">The aggregate folder holding the type, or null for module-shared value objects.</param>
+    /// <param name="aggregateName">The display name reported for the aggregate or Domain scope.</param>
     /// <param name="isRoot">Whether the type is the aggregate root.</param>
     /// <param name="isService">Whether the type is a domain service declared under a Services folder.</param>
-    private static void AnalyzeMember(SymbolAnalysisContext context, INamedTypeSymbol type, ISymbol member, string aggregate, bool isRoot, bool isService)
+    /// <param name="isValueObject">Whether the type implements IValueObject.</param>
+    private static void AnalyzeMember(
+        SymbolAnalysisContext context,
+        INamedTypeSymbol type,
+        ISymbol member,
+        string? aggregate,
+        string aggregateName,
+        bool isRoot,
+        bool isService,
+        bool isValueObject)
     {
         if (member.IsStatic || member.IsImplicitlyDeclared)
         {
             return;
         }
-
-        var aggregateName = CodeMap.FolderName(aggregate);
 
         if (member is IPropertySymbol property)
         {
@@ -118,12 +134,50 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
             && method.MethodKind == MethodKind.Constructor
             && IsPublic(method.DeclaredAccessibility)
             && !type.IsAbstract
-            && !type.IsRecord
             && !isService
-            && !IsInputType(type, aggregate))
+            && !IsDomainState(type)
+            && (isValueObject || (!type.IsRecord && (aggregate is null || !IsInputType(type, aggregate)))))
         {
             Report(context, type, method, aggregateName, "it must not declare the public constructor '" + type.Name + "'");
         }
+    }
+
+    /// <summary>Returns true when the type implements the named interface; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="interfaceName">The simple interface name.</param>
+    /// <returns>True when the type implements the named interface; otherwise false.</returns>
+    private static bool ImplementsInterface(INamedTypeSymbol type, string interfaceName)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name.Equals(interfaceName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is an aggregate lifecycle state record; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type implements IDomainState or derives from a *State record; otherwise false.</returns>
+    private static bool IsDomainState(INamedTypeSymbol type)
+    {
+        if (ImplementsInterface(type, "IDomainState"))
+        {
+            return true;
+        }
+
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsRecord && current.Name.EndsWith("State", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Analyzes the property.</summary>

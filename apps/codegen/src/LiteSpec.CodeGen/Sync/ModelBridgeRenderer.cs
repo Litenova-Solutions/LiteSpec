@@ -424,7 +424,7 @@ internal static class ModelBridgeRenderer
             var domainTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "domain-events" && item.Stack == "dotnet");
             if (domainTarget is null)
             {
-                return DomainEventsRenderer.TypeNameOf(home ?? string.Empty, name);
+                return SyncConventions.DomainEventTypeNameOf(home ?? string.Empty, name);
             }
 
             var domainModule = record.Module ?? home ?? name;
@@ -454,7 +454,7 @@ internal static class ModelBridgeRenderer
 
         var defaultNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, module)
             + ".Contracts." + Naming.PluralPascal(aggregate ?? name) + ".Events";
-        var wireContractName = ContractEventsRenderer.ContractNameOf(record.Id, defaultTypeName, isIntegration, defaultNamespace);
+        var wireContractName = SyncConventions.ContractEventWireNameOf(record.Id, defaultTypeName, isIntegration, defaultNamespace);
         var declaredContract = SyncPlan.FindDeclaredMessageContract(model, moduleFolder, contractsFolder, wireContractName);
 
         return declaredContract?.TypeName ?? defaultTypeName;
@@ -477,7 +477,7 @@ internal static class ModelBridgeRenderer
 
         if (record.Field(RecordFields.Translates) is not { Length: > 0 } translates)
         {
-            return ContractEventsRenderer.TypeNameOf(name, null, isIntegration);
+            return SyncConventions.ContractEventTypeNameOf(name, null, isIntegration);
         }
 
         var translatedName = name;
@@ -491,7 +491,7 @@ internal static class ModelBridgeRenderer
             translatedName = eventName;
         }
 
-        return ContractEventsRenderer.ResolveTypeName(model, record, aggregate, aggregate is null ? null : translatedName, name, isIntegration);
+        return SyncConventions.ResolveContractEventTypeName(model, record, aggregate, aggregate is null ? null : translatedName, name, isIntegration);
     }
 
     /// <summary>The module slug a record belongs to: its declared module, else the home segment of its identifier.</summary>

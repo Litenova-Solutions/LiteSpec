@@ -69,7 +69,7 @@ public sealed class UnclassifiedApplicationRoleAnalyzer : LayerAnalyzer
             || type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
             || IsGenerated(type)
             || InExemptFolder(type)
-            || TraceabilityAnalyzer.IsHoistedOrStructural(type)
+            || IsHoistedOrStructural(type)
             || HasRoleEnding(type.Name)
             || type.Locations.Length == 0)
         {
@@ -117,6 +117,47 @@ public sealed class UnclassifiedApplicationRoleAnalyzer : LayerAnalyzer
 
             if (reference.GetSyntax() is TypeDeclarationSyntax declaration
                 && declaration.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => LastIdentifier(attribute.Name).Equals("GeneratedCode", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is a hoisted payload or structural type; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a hoisted payload or structural type; otherwise false.</returns>
+    private static bool IsHoistedOrStructural(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class || type.ContainingType is not null)
+        {
+            return false;
+        }
+
+        var name = type.Name;
+        if (name.EndsWith("Parsed", StringComparison.Ordinal)
+            || name.EndsWith("EndpointContract", StringComparison.Ordinal)
+            || name.EndsWith("RefusalFields", StringComparison.Ordinal)
+            || name.EndsWith("Permissions", StringComparison.Ordinal)
+            || name.EndsWith("RefusalCodes", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            var segments = (reference.SyntaxTree.FilePath?.Replace('\\', '/') ?? string.Empty).Split('/');
+            if (segments.Any(s => s.Equals("Events", StringComparison.OrdinalIgnoreCase))
+                && !name.EndsWith("DomainEvent", StringComparison.Ordinal)
+                && !name.EndsWith("ModuleEvent", StringComparison.Ordinal)
+                && !name.EndsWith("IntegrationEvent", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (segments.Any(s => s.Equals("States", StringComparison.OrdinalIgnoreCase))
+                && !name.EndsWith("State", StringComparison.Ordinal))
             {
                 return true;
             }

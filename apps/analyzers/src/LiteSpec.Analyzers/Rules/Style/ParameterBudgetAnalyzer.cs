@@ -21,6 +21,9 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
     /// <summary>The maximum business parameters a method or non-DI constructor takes, excluding CancellationToken and framework-injected parameters.</summary>
     private const int MaxMethodParameters = 5;
 
+    /// <summary>The maximum business parameters an aggregate root static creation factory takes so every mandatory invariant arrives explicitly at creation.</summary>
+    private const int MaxAggregateFactoryParameters = 9;
+
     /// <summary>The maximum positional parameters a record declares.</summary>
     private const int MaxRecordParameters = 6;
 
@@ -105,15 +108,26 @@ public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
             return;
         }
 
+        var maxParameters = IsAggregateRootFactory(method) ? MaxAggregateFactoryParameters : MaxMethodParameters;
         var count = CountParameters(method, scope, cancellationToken);
-        if (count <= MaxMethodParameters)
+        if (count <= maxParameters)
         {
             return;
         }
 
         context.ReportDiagnostic(Diagnostic.Create(
-            Descriptors.LS3006, method.Locations[0], DisplayName(method), count, MaxMethodParameters));
+            Descriptors.LS3006, method.Locations[0], DisplayName(method), count, maxParameters));
     }
+
+    /// <summary>Returns true when the method is a static creation factory on an AggregateRoot returning that aggregate root; otherwise false.</summary>
+    /// <param name="method">The method under inspection.</param>
+    /// <returns>True for a static AggregateRoot creation factory; otherwise false.</returns>
+    private static bool IsAggregateRootFactory(IMethodSymbol method) =>
+        method.IsStatic
+        && method.MethodKind == MethodKind.Ordinary
+        && method.ContainingType is not null
+        && Aggregates.IsRoot(method.ContainingType)
+        && SymbolEqualityComparer.Default.Equals(method.ReturnType, method.ContainingType);
 
     /// <summary>Analyzes the record.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>

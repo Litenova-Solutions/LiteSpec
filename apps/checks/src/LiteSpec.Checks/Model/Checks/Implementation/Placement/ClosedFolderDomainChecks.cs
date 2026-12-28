@@ -25,15 +25,21 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
+            if (RetiredDomainBucketFolders.Contains(name))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' uses retired technical-bucket name '{name}/'; place single-file shared value objects directly in 'Domain/' or group multi-file concepts into 'Domain/<Concept>/'.", child, 1, null));
+                continue;
+            }
+
             if (string.Equals(name, "Services", StringComparison.OrdinalIgnoreCase))
             {
                 CheckDomainServicesLevel(config, child, findings);
                 continue;
             }
 
-            if (string.Equals(name, "Values", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, "Exceptions", StringComparison.OrdinalIgnoreCase))
             {
-                CheckModuleSharedValuesLevel(config, child, moduleName, findings);
+                CheckModuleSharedExceptionsLevel(config, child, findings);
                 continue;
             }
 
@@ -43,13 +49,19 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (aggregates.Count > 0 && !aggregates.Any(aggregate => SameName(moduleName, aggregate.Module) && SameName(name, aggregate.Expected)))
+            if (aggregates.Count == 0 || aggregates.Any(aggregate => SameName(moduleName, aggregate.Module) && SameName(name, aggregate.Expected)))
             {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no declared aggregate.", child, 1, null));
+                CheckAggregateLevel(config, child, moduleName, useCases, model, findings);
                 continue;
             }
 
-            CheckAggregateLevel(config, child, moduleName, useCases, model, findings);
+            if (IsConceptFolder(name))
+            {
+                CheckModuleConceptFolderLevel(config, child, findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names neither a declared aggregate nor a PascalCase shared concept folder.", child, 1, null));
         }
 
         CheckCodeFilesOnly(config, domain, findings);
@@ -64,10 +76,7 @@ internal static partial class ClosedFolderChecks
             if (aggregateMarked.TryGetValue(file, out var expected))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Domain/, but its types belong to an aggregate; move them into '{expected}/'.", file, 1, null));
-                continue;
             }
-
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Domain/, which holds only one folder per aggregate, 'Services/', 'Values/' and 'Rulebooks/'.", file, 1, null));
         }
 
         CheckSharedTypePlacement(config, domain, findings, model);
@@ -91,9 +100,9 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
-            if (!AggregateSubFolders.Contains(name) && !string.Equals(name, "Policies", StringComparison.OrdinalIgnoreCase))
+            if (RetiredDomainBucketFolders.Contains(name))
             {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no Domain grouping folder; an aggregate holds States/, Entities/, Values/, Identifiers/, Events/, Exceptions/, Policies/ and UseCases/.", child, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' uses retired technical-bucket name '{name}/'; place single-file value objects beside the aggregate root or group multi-file concepts into '{aggregateName}/<Concept>/'.", child, 1, null));
                 continue;
             }
 
@@ -109,14 +118,6 @@ internal static partial class ClosedFolderChecks
             {
                 CheckStatesLevel(config, child, root, findings);
             }
-            else if (string.Equals(name, "Entities", StringComparison.OrdinalIgnoreCase))
-            {
-                CheckEntitiesLevel(config, child, root, findings);
-            }
-            else if (string.Equals(name, "Values", StringComparison.OrdinalIgnoreCase))
-            {
-                CheckValuesLevel(config, child, root, model, moduleName, aggregateName, findings);
-            }
             else if (string.Equals(name, "Identifiers", StringComparison.OrdinalIgnoreCase))
             {
                 CheckIdentifiersLevel(config, child, root, findings);
@@ -129,10 +130,13 @@ internal static partial class ClosedFolderChecks
             {
                 CheckDomainUseCasesLevel(config, child, moduleName, aggregateName, useCases, model, findings);
             }
+            else if (IsConceptFolder(name))
+            {
+                CheckAggregateConceptFolderLevel(config, child, root, findings);
+            }
             else
             {
-                CheckUseCaseFilesOnly(config, child, "grouping", findings);
-                CheckGroupingEventFiles(config, child, findings);
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names neither a Domain grouping folder nor a PascalCase concept folder.", child, 1, null));
             }
         }
 
@@ -604,13 +608,70 @@ internal static partial class ClosedFolderChecks
             if (!fileName.EndsWith("DomainException.cs", StringComparison.Ordinal) || !fileName.StartsWith(root, StringComparison.Ordinal))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Exceptions/', which holds only '<Root><Refusal>DomainException.cs' files starting with '{root}'.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>Reports subfolders and non-exception files under module-shared <c>Domain/Exceptions/</c>.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="exceptions">The absolute module-shared Exceptions folder under Domain.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckModuleSharedExceptionsLevel(ConsumerConfig config, string exceptions, List<Finding> findings)
+    {
+        CheckUseCaseFilesOnly(config, exceptions, "exceptions", findings);
+        CheckCodeFilesOnly(config, exceptions, findings);
+
+        foreach (var file in ChildFiles(exceptions, findings))
+        {
+            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
                 continue;
             }
 
-            if (!Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            var fileName = CheckedFileName(Path.GetFileName(file));
+            if (!fileName.EndsWith("DomainException.cs", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Exceptions/', which holds only generated '<Root><Refusal>DomainException.generated.cs' files starting with '{root}'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Domain/Exceptions/', which holds only '*DomainException.cs' files.", file, 1, null));
             }
+        }
+    }
+
+    /// <summary>Reports subfolders, non-code files, and misplaced events or exceptions under a module-shared concept folder such as <c>Domain/Vat/</c>.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="concept">The absolute concept folder directly under Domain.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckModuleConceptFolderLevel(ConsumerConfig config, string concept, List<Finding> findings)
+    {
+        CheckUseCaseFilesOnly(config, concept, "concept", findings);
+        CheckCodeFilesOnly(config, concept, findings);
+        CheckGroupingEventFiles(config, concept, findings);
+    }
+
+    /// <summary>Reports subfolders, non-code files, misplaced events/exceptions, and unprefixed files under an aggregate concept subfolder such as <c>Domain/Invoices/Lines/</c>.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="concept">The absolute concept folder under an aggregate.</param>
+    /// <param name="root">The singular aggregate root name in PascalCase.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckAggregateConceptFolderLevel(ConsumerConfig config, string concept, string root, List<Finding> findings)
+    {
+        CheckUseCaseFilesOnly(config, concept, "concept", findings);
+        CheckCodeFilesOnly(config, concept, findings);
+        CheckGroupingEventFiles(config, concept, findings);
+
+        foreach (var file in ChildFiles(concept, findings))
+        {
+            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var fileName = Path.GetFileName(file);
+            if (fileName.EndsWith("Exception.cs", StringComparison.Ordinal) || fileName.EndsWith("Event.cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            CheckAggregateRootPrefix(config, file, fileName, root, findings);
         }
     }
 

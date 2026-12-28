@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
-/// <summary>LS2066: every stored aggregate configuration enables optimistic concurrency through Marten UseOptimisticConcurrency(true), EF Core IsConcurrencyToken or IsRowVersion on an explicit token property, or the hybrid aggregate mapping helper.</summary>
+/// <summary>LS2066: every stored aggregate persistence map preserves optimistic concurrency. LitePersist IDocumentMap&lt;T&gt; and ITableMap&lt;T&gt; enable optimistic concurrency by default unless disabled; legacy *Configuration types must call UseOptimisticConcurrency(true), IsConcurrencyToken, IsRowVersion, or MapHybridAggregate.</summary>
 /// <follows>litespec/core/backend-persistence#version-every-stored-aggregate</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
@@ -54,6 +54,17 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (IsLitePersistAggregateMap(type, out var mappedAggregate))
+        {
+            if (DisablesLitePersistConcurrency(type, context.CancellationToken))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.LS2066, type.Locations[0], type.Name, mappedAggregate));
+            }
+
+            return;
+        }
+
         if (!IsStoredAggregateConfiguration(type))
         {
             return;
@@ -69,6 +80,62 @@ public sealed class OptimisticConcurrencyAnalyzer : LayerAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS2066, type.Locations[0], type.Name, AggregateNameOf(type)));
         }
+    }
+
+    /// <summary>Returns true when the type implements LitePersist IDocumentMap&lt;T&gt; or ITableMap&lt;T&gt; for an aggregate; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="aggregateName">The mapped aggregate type name when matched.</param>
+    /// <returns>True when the type is a LitePersist aggregate map; otherwise false.</returns>
+    private static bool IsLitePersistAggregateMap(INamedTypeSymbol type, out string aggregateName)
+    {
+        aggregateName = type.Name;
+        foreach (var contract in type.AllInterfaces)
+        {
+            if ((contract.Name.Equals("IDocumentMap", StringComparison.Ordinal)
+                    || contract.Name.Equals("ITableMap", StringComparison.Ordinal))
+                && contract.TypeArguments.Length == 1
+                && !IsNonAggregateEntity(contract.TypeArguments[0]))
+            {
+                aggregateName = contract.TypeArguments[0].Name;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a LitePersist map explicitly disables optimistic concurrency; otherwise false.</summary>
+    /// <param name="type">The map type under inspection.</param>
+    /// <param name="cancellationToken">The analysis cancellation token.</param>
+    /// <returns>True when concurrency is explicitly disabled; otherwise false.</returns>
+    private static bool DisablesLitePersistConcurrency(INamedTypeSymbol type, System.Threading.CancellationToken cancellationToken)
+    {
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax(cancellationToken) is not TypeDeclarationSyntax declaration)
+            {
+                continue;
+            }
+
+            foreach (var invocation in declaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                var name = MemberNameOf(invocation);
+                if (name.Equals("WithoutConcurrency", StringComparison.Ordinal)
+                    || name.Equals("DisableOptimisticConcurrency", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (name.Equals("UseOptimisticConcurrency", StringComparison.Ordinal)
+                    && invocation.ArgumentList.Arguments.Count > 0
+                    && invocation.ArgumentList.Arguments[0].Expression.IsKind(SyntaxKind.FalseLiteralExpression))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the type is a stored aggregate configuration: its name ends in Configuration, or it implements IEntityTypeConfiguration for a non-read-model Domain entity, excluding module-level store/model registrars and read model mappings; otherwise false.</summary>

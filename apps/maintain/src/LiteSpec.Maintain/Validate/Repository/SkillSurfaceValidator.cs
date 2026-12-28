@@ -15,7 +15,7 @@ namespace LiteSpec.Maintain.Validate.Repository;
 internal sealed class SkillSurfaceValidator
 {
     /// <summary>The serve tools source, relative to the repository root.</summary>
-    private const string ServeRelative = "apps/cli/src/LiteSpec.Cli/Serve/ServeTools.cs";
+    private const string ServeRelative = "apps/mcp/src/LiteSpec.Mcp/Serve/ServeTools.cs";
 
     /// <summary>The skill guide, relative to the repository root.</summary>
     private const string SkillRelative = "templates/skill/litespec/SKILL.md";

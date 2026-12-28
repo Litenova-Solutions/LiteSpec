@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Verification;
 /// <summary>End-to-end verification of the modular LiteSpec software factory (Workspace, CodeGen, Checks, Mcp, and Cli).</summary>
 public sealed class FactoryArchitectureVerification
 {
-    /// <summary>Verifies that sync target derivation emits EF Core and Verification targets with zero legacy Marten, Withheld, or xUnit scenario targets.</summary>
+    /// <summary>Verifies that sync target derivation emits only deterministic constant-table and typed-id targets with zero imperative codegen targets.</summary>
     [Test]
     public static void DeriveTargetsEmitsCleanFactoryTargetsOnly()
     {
@@ -21,22 +21,23 @@ public sealed class FactoryArchitectureVerification
             var targets = SyncTargetDerivation.DeriveTargets(config);
             var kinds = targets.Select(t => t.Kind).ToHashSet(StringComparer.Ordinal);
 
-            Expect.That(kinds.Contains("efcore-repositories")).IsTrue();
-            Expect.That(kinds.Contains("efcore-configurations")).IsTrue();
-            Expect.That(kinds.Contains("command-handlers")).IsTrue();
-            Expect.That(kinds.Contains("query-handlers")).IsTrue();
-            Expect.That(kinds.Contains("webapi-transport")).IsTrue();
-            Expect.That(kinds.Contains("calculation-examples")).IsTrue();
+            Expect.That(kinds.Count).IsEqualTo(3);
+            Expect.That(kinds.Contains("refusal-codes")).IsTrue();
+            Expect.That(kinds.Contains("permissions")).IsTrue();
+            Expect.That(kinds.Contains("typed-ids")).IsTrue();
 
+            Expect.That(kinds.Contains("efcore-repositories")).IsFalse();
+            Expect.That(kinds.Contains("efcore-configurations")).IsFalse();
             Expect.That(kinds.Contains("marten-repositories")).IsFalse();
             Expect.That(kinds.Contains("marten-configurations")).IsFalse();
-            Expect.That(kinds.Contains("withheld-tests")).IsFalse();
-            Expect.That(kinds.Contains("scenario-tests")).IsFalse();
-            Expect.That(kinds.Contains("scenario-harness")).IsFalse();
-            Expect.That(kinds.Contains("browser-scenario-harness")).IsFalse();
-
-            var calcTarget = targets.Single(t => t.Kind == "calculation-examples");
-            Expect.That(calcTarget.Path.Contains(".Verification/Calculations", StringComparison.Ordinal)).IsTrue();
+            Expect.That(kinds.Contains("command-handlers")).IsFalse();
+            Expect.That(kinds.Contains("query-handlers")).IsFalse();
+            Expect.That(kinds.Contains("webapi-transport")).IsFalse();
+            Expect.That(kinds.Contains("domain-events")).IsFalse();
+            Expect.That(kinds.Contains("domain-exceptions")).IsFalse();
+            Expect.That(kinds.Contains("aggregate-states")).IsFalse();
+            Expect.That(kinds.Contains("svelte-use-case-hooks")).IsFalse();
+            Expect.That(targets.All(t => t.PersistenceDialect == "litepersist")).IsTrue();
         }
         finally
         {
@@ -169,7 +170,7 @@ public sealed class FactoryArchitectureVerification
               dotnet:
                 persistence:
                   provider: postgresql
-                  orm: efcore
+                  orm: litepersist
             """);
         return root;
     }

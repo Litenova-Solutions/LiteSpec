@@ -320,6 +320,12 @@ internal static partial class ClosedFolderChecks
                 return true;
             }
 
+            if (segments[index].Equals("Application", StringComparison.OrdinalIgnoreCase)
+                && index + 3 < segments.Length)
+            {
+                return true;
+            }
+
             if (MessageUseCaseLayers.Contains(segments[index]) && index + 2 < segments.Length)
             {
                 return true;

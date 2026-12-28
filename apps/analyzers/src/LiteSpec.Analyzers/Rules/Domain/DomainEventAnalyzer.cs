@@ -29,7 +29,7 @@ public sealed class DomainEventAnalyzer : LayerAnalyzer
         context.RegisterSymbolAction(c => Analyze(c, scope), SymbolKind.NamedType);
     }
 
-    /// <summary>Analyzes one named type and reports it when it implements IDomainEvent but is not a sealed immutable class with an explicit constructor.</summary>
+    /// <summary>Analyzes one named type and reports it when it implements IDomainEvent but is not a sealed immutable class.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     private static void Analyze(SymbolAnalysisContext context, FileScope scope)
@@ -69,9 +69,9 @@ public sealed class DomainEventAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is a sealed immutable class with an explicit constructor; otherwise false.</summary>
+    /// <summary>Returns true when the type is a sealed immutable class; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is a sealed immutable class with an explicit constructor; otherwise false.</returns>
+    /// <returns>True when the type is a sealed immutable class; otherwise false.</returns>
     private static bool IsImmutableSealedClass(INamedTypeSymbol type)
     {
         if (type.TypeKind != TypeKind.Class || type.IsRecord || !type.IsSealed)
@@ -79,7 +79,7 @@ public sealed class DomainEventAnalyzer : LayerAnalyzer
             return false;
         }
 
-        if (HasPrimaryConstructor(type) || !HasExplicitConstructor(type))
+        if (HasPrimaryConstructor(type))
         {
             return false;
         }
@@ -117,22 +117,6 @@ public sealed class DomainEventAnalyzer : LayerAnalyzer
         {
             if (syntaxReference.GetSyntax() is TypeDeclarationSyntax declaration
                 && declaration.ParameterList is not null)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Returns true when the type declares at least one explicit instance constructor; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type declares an explicit instance constructor; otherwise false.</returns>
-    private static bool HasExplicitConstructor(INamedTypeSymbol type)
-    {
-        foreach (var constructor in type.InstanceConstructors)
-        {
-            if (!constructor.IsImplicitlyDeclared)
             {
                 return true;
             }

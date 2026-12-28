@@ -11,7 +11,7 @@ namespace __NAMESPACE__.Platform.Persistence;
 /// envelope staged before its identifier exists deserializes cleanly instead of
 /// failing the materialization.
 /// </summary>
-/// <follows>litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries</follows>
+/// <follows>litespec/packs/dotnet/persistence#store-each-aggregate-root-as-its-own-document</follows>
 /// <typeparam name="TId">The typed identifier.</typeparam>
 /// <typeparam name="TDbValue">The stored database value.</typeparam>
 public sealed class SingleValueConverter<TId, TDbValue>

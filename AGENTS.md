@@ -25,34 +25,19 @@ LiteSpec is a closed-world agentic software factory: standards, schemas, a CLI, 
 
 ## Factory Law
 
-1. One contract across docs, schemas, templates, CLI, and analyzers. Change every instance in one change.
+1. One contract across skills, docs, schemas, CLI, checks, and analyzers. Change every instance in one change.
 2. Closed whitelists, fail loud, resolved Roslyn and syntax-tree semantics. No substring scans, no silent skip.
 3. Zero proprietary consumer names or domain vocabulary in LiteSpec. Examples: Claimwick or the library product only.
-4. Sealed generated code stays outside the eight hand-written slots. Nobody hand-edits a `*.generated.*` file.
+4. Pure deterministic sync (`litespec sync`) owns YAML formatting (88 columns), `.litespec/generated/litespec-model.json`, `.agents/skills/` and `.agents/rules/`, plus optional pure constant tables (`RefusalCodes`, `Permissions`, `TypedIds`). Domain, Application, Persistence, WebApi, and Verification code are authored cleanly against the design skills and verified by Roslyn analyzers, `litespec check`, and `LiteVerify`.
 5. Plain keyboard ASCII and literal prose per `WRITING.md`. Title Case headings, one line per paragraph.
-6. Handover-ready generated source code (`docs/core/principles.md#generate-handover-ready-enterprise-source-code`): manufacture idiomatic, high-cohesion DDD, CQRS, and LiteBus files that a human team can own offline without LiteSpec or AI. Keep one architectural concern per file (`Inputs/`, `Outputs/`, `Definitions/*`, `*Validator`, `*Parser`/`*Parsed`, separated wiring); fix YAML explicitness and renderer precision rather than collapsing or deleting generated boundaries to reduce file count.
-7. Folder structure is a core, non-negotiable contract of the software factory in LiteSpec v7, not a guideline or suggestion. Drift from declared folders, including placing domain exceptions outside their folder or nesting types, is a hard failure.
-8. Every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs`. `Exceptions/` is flat and generated-only with zero subfolders, zero hand-written exception files, and zero nested or inline `*DomainException` classes inside aggregates, builders, services, value objects, or transitions. `LS1006` and `ClosedFolderDomainChecks` enforce this contract.
-9. Strict canonical naming applies in LiteSpec v7 with no short-name or `clrType` override flexibility. Naming and folder rules stay strict and rigid in v7, and flexibility overrides are deferred to later versions once strict baselines prove out.
-
-## Eight Hand-Written Slots
-
-Four explicit partial hooks, then four pure hand-written slots. Every other generated type is sealed and non-partial.
-
-| Slot | Name | Where |
-|:---|:---|:---|
-| 1 | Aggregate Root Behavior | `Domain/{Aggregates}/{Root}.cs` partial hook |
-| 2 | Custom Cross-Field Validation | `{UseCase}Validator.cs` partial hook |
-| 3 | Custom Non-Declarative Handler | `{UseCase}Handler.cs` when `customHandler: true` |
-| 4 | Custom Module Adapter Wiring | `{Module}Module.cs` partial hook |
-| 5 | Domain Entities, Values, Policies, and Rare Domain Services | `Domain/{Aggregates}/Entities/`, `Values/`, `Policies/` |
-| 6 | Complex Read-Model Projections and SQL Readers | `ReadModels/{Plural}/Projections/`, `ReadModelMappings/` |
-| 7 | External Adapters, Migrations, and Schema Upcasters | `Infrastructure/{Port}/`, `Migrations/`, `Upgrades/` |
-| 8 | Custom UI Domain Widgets and Non-Declarative Proofs | `apps/web/src/lib/components/product/`, test projects |
+6. Concept-first module structure: Domain uses fixed lifecycle folders (`States/`, `Events/`, `Exceptions/`, optional `Policies/`) and PascalCase business-concept folders (no `ValueObjects/`, `Values/`, or `Entities/` technical buckets); Application uses flat `Application/<Aggregate>/<UseCase>/`; module options live at root `Options/` with `SectionName` and `.ValidateOnStart()`; LitePersist maps and repositories co-locate in `Infrastructure/Persistence/<Aggregate>/`; WebApi uses flat vertical slices `WebApi/<Aggregate>/<UseCase>/` plus `WebApi/Webhooks/<Vendor>/`.
+7. Zero third-party payment or external vendor names inside `Domain/` or `Application/`: store generic value objects (such as `PaymentProvider`) and translate vendor payloads strictly at outer webhook or adapter edges.
+8. Every `DomainException` subclass is a top-level, sealed class carrying a stable refusal `Code` in `Domain/<Aggregate>/Exceptions/` or module-shared `Domain/Exceptions/`.
+9. Single first-class .NET persistence binding: `postgresql` with `litepersist`, verified with co-located `LiteVerify` `*.Verification` suites.
 
 ## Surface Reference
 
-CLI commands: `init`, `record`, `sync`, `check`, `verify`, `ui`, `book`, `serve`, plus internal `hook`. Subcommands: `record new|rename|query|edges|rules`, `sync --check|--scaffold`, `check --since|--review`, `ui registry ...`. Verify flags: `--probes`, `--adversarial`, `--persistence`, `--production`, `--ui`, `--explore`. MCP tools from `litespec serve`: `litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`.
+CLI commands: `init`, `record`, `sync`, `check`, `verify`, `ui`, `serve`, plus internal `hook`. Subcommands: `record new|rename|query|edges|rules`, `sync --check|--kind`, `check --since|--module|--review`, `ui registry ...`. MCP tools from `litespec serve`: `litespec_task_packet`, `litespec_check`, and `litespec_impact`.
 
 ## Authoring and Verification Workflow
 

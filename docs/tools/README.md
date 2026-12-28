@@ -1,6 +1,6 @@
 # Tools Overview
 
-The `litespec` command line has eight user commands plus the internal `hook` callback: `init`, `record`, `sync`, `check`, `verify`, `ui`, `book`, and `serve`. Each command below does one job, and its page states the synopsis, options, exit codes, and examples for that job.
+The `litespec` command line has seven user commands plus the internal `hook` callback: `init`, `record`, `sync`, `check`, `verify`, `ui`, and `serve`. Each command below does one job, and its page states the synopsis, options, exit codes, and examples for that job.
 
 On a command page, Name and Synopsis give the quick form, and Description and Examples give the detail. The commands that maintain the standard itself live in the [Maintain overview](../maintain/README.md).
 
@@ -22,10 +22,9 @@ Every command accepts `--help`. `litespec check` also accepts `--format json`, w
 
 - [Initialize Consumer](init.md): writes `.litespec/project.yaml` for a new consumer from a preset, with an optional runnable starter.
 - [Record Commands](record.md): creates a record with `record new`, renames one with `record rename`, and answers lookups with `record query`, `record edges`, and `record rules`.
-- [Sync](sync.md): formats records, renders derived artifacts, generates sealed code for the selected stacks, writes the thin `AGENTS.md` block and the `.agents/rules/` files, and scaffolds one record slice with `--scaffold <id>`.
-- [Check](check.md): runs the closed-world static gate over the records and code, with `--review` for prose findings, `--design` for the pre-code design gate, and `--semantic` for semantic review packets.
-- [Verify](verify.md): runs the full factory verification by default, or one lane with `--probes`, `--adversarial`, `--persistence`, `--production`, `--ui`, or `--explore`.
+- [Sync](sync.md): formats records, renders deterministic constant tables and frontend contracts, writes the thin `AGENTS.md` block and `.agents/rules/` files, and scaffolds one record slice with `--scaffold <id>`.
+- [Check](check.md): runs the closed-world static gate over the records and code, with `--review` for prose findings.
+- [Verify](verify.md): runs verification stages via LiteVerify or `dotnet test`, plus `--persistence` and `--production` lanes.
 - [UI Registry Commands](ui.md): lists, shows, adds, diffs, and upgrades UI Registry items with `litespec ui registry ...`, offline.
-- [Book](book.md): serves the project book live on localhost, or writes the static book with `--out`.
 - [Serve](serve.md): keeps the project model warm and answers the four MCP tools an agent calls (`litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`), including direct `serve call` IPC access.
 - [Hook](hook.md): runs the agent harness hooks for one edit or the stop.

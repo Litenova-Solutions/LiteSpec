@@ -212,6 +212,10 @@ internal static partial class ClosedFolderChecks
                 {
                     CheckInfrastructureLevel(config, child, moduleName, aggregates, portNames, modules, homes, findings, model);
                 }
+                else if (string.Equals(name, "Options", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckModuleOptionsLevel(config, child, findings);
+                }
                 else if (string.Equals(name, "WebApi", StringComparison.OrdinalIgnoreCase))
                 {
                     CheckWebApiLevel(config, child, moduleName, aggregates, useCases, findings, model);

@@ -13,7 +13,7 @@ namespace __NAMESPACE__.Platform.Persistence;
 /// <c>null</c> and the empty GUID both read as the default identifier, the absent
 /// value an optional typed identifier carries, instead of failing the read.
 /// </summary>
-/// <follows>litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries</follows>
+/// <follows>litespec/packs/dotnet/persistence#store-each-aggregate-root-as-its-own-document</follows>
 public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
 {
     /// <inheritdoc />

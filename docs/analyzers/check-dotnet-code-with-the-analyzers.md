@@ -40,7 +40,7 @@ The analyzers read the layer from the file's top folder in the module, as the [A
 
 #### Check the Record Layer Claims
 
-The package also follows the record layers the project claims. A project that claims the record model alone gets no findings from this package, and the generator writes no source. A claim of Implementation with `own` runs only the traceability findings `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014`, so a project can mark its code in its own layout before taking on the layer rules. A claim of Implementation with `litespec` runs every rule. To name a practice for one project without changing `.litespec/project.yaml`, set the property in that project's file:
+The package also follows the record layers the project claims. A project that claims the record model alone gets no findings from this package, and the generator writes no source. A claim of Implementation with `own` runs only the traceability findings `LS5009`, `LS5011`, and `LS5012`, so a project can mark its code in its own layout before taking on the layer rules. A claim of Implementation with `litespec` runs every rule. To name a practice for one project without changing `.litespec/project.yaml`, set the property in that project's file:
 
 ```xml
 <PropertyGroup>
@@ -58,7 +58,7 @@ Build the solution:
 dotnet build apps/api/Claimwick.slnx
 ```
 
-Each finding is an error by default and fails the build, `LS1011` and `LS3005` to `LS3008` included. Each finding points at the provision it enforces. The newer rules `LS1028` (aggregate root cohesion budget), `LS2078` (outer-layer size budget), and `LS3010` (banned vague production names) report the same way. A typical first line looks like this:
+Each finding is an error by default and fails the build, `LS1011` and `LS3005` to `LS3008` included. Each finding points at the provision it enforces. The v1 rules `LS1028` (aggregate root cohesion budget), `LS2103` (retired bucket folders), `LS2104` (module options contract), `LS2105` (provider-agnostic Domain and Application), and `LS3010` (banned vague production names) report the same way. A typical first line looks like this:
 
 ```text
 error LS1002: Enum 'OrderStatus' models a closed set; use an abstract record with sealed cases and a stable Code (https://litespec.dev/7.0.0/backend/dotnet/domain/#model-every-closed-set-of-domain-values-without-enums)

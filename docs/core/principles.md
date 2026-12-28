@@ -418,7 +418,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Example:** The library checks loan placement and rule invariants in Domain, store mapping and uniqueness in Infrastructure, route and refusal contracts in Transport, and query invalidation and refusal handling in Frontend Code. Claimwick checks reimbursement placement and invariants in Application with the same blocking strength.
 
-**Checked by:** `dotnet build` reports `LS2068` and `LS2069` in claimed layers within the scope each descriptor states.
+**Checked by:** `dotnet build` reports `LS2068` in claimed layers within the scope each descriptor states.
 
 ### Close the Proof Loop Across Every Stack and Boundary
 
@@ -462,29 +462,13 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Statement:** Every solution project, module folder, layer folder, file suffix, port role, and test plane MUST sit in a closed whitelist, with anything outside the whitelist failing `dotnet build` or `litespec check`.
 
-**Rationale:** An open folder or suffix list passes one placement at a time until no reader can state where a file belongs. A closed whitelist decides placement from the path alone. The factory allows zero silent skips and zero fallback to `None`: an unrecognized file inside a claimed root raises a blocking finding on resolved symbols, types, and syntax trees, never a substring guess; the same closure keeps Domain `Events/`, `Exceptions/`, `States/`, and `Identifiers/` flat and generated-only, `Hosts/{Host}/` interiors declared and files-only, and `apps/web/src/lib/components/product/` to one kebab-case level with files only inside each folder.
+**Rationale:** An open folder or suffix list passes one placement at a time until no reader can state where a file belongs. A closed whitelist decides placement from the path alone. The factory allows zero silent skips and zero fallback to `None`: an unrecognized file inside a claimed root raises a blocking finding on resolved symbols, types, and syntax trees, never a substring guess.
 
-Folder structure is a core, non-negotiable contract in LiteSpec v7 and drift from declared folders is a hard failure. Every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs` with `Exceptions/` flat and generated-only, zero subfolders, zero hand-written files, and zero nested or inline `*DomainException` classes, enforced by `LS1006` and `ClosedFolderDomainChecks`. Settled by `decision/0001-v7-closed-world-agentic-factory`.
+Folder structure is a core contract of LiteSpec and drift from declared folders fails build or check. In .NET modules, Domain uses concept-first aggregate folders with `Exceptions/` and `Events/` beside the aggregate root, retired technical buckets (`ValueObjects/`, `Values/`, `Entities/`, `Application/Settings/`, `Persistence/Maps/`, `Persistence/Repositories/`) fail `LS2103`, and every `DomainException` subclass lives in `Domain/{Aggregate}/Exceptions/` or module-shared `Domain/Exceptions/` (`LS1006`).
 
-**Example:** Claimwick adds a folder outside its module whitelist. `dotnet build` and `litespec check` fail on that folder at once, and the fix names the folder in the whitelist with its reason or moves the file into a listed folder.
+**Example:** Claimwick adds a retired `ValueObjects/` folder inside a module. `dotnet build` fails on `LS2103` immediately, and the fix moves the type into the aggregate folder or its concept subfolder.
 
 **Reviewed for:** Does every project, folder, suffix, port role, and test plane in the change appear in its whitelist, with each whitelist addition naming its reason? Compare the changed paths with the whitelist each page states.
-
-### Keep Generated Code Sealed Outside the Eight Hand-Written Slots
-
-**ID:** `litespec/core/principles#keep-generated-code-sealed-outside-the-eight-hand-written-slots`
-
-**Strength:** required
-
-**Applies to:** artifact: any; layer: implementation
-
-**Statement:** Generated structural code MUST be emitted as non-partial sealed `*.generated.*` files, with hand-written consumer code living only inside the eight closed slots.
-
-**Rationale:** A hand-edited generated file drifts from the record that determines it, and an unauthorized partial class extends a sealed type the factory owns. The eight slots hold everything the records leave open: four explicit partial hooks (Aggregate Root Behavior, Custom Cross-Field Validation, Custom Non-Declarative Handler, and Custom Module Adapter Wiring) and four pure hand-written slots (Domain Entities, Values, Policies, and Rare Domain Services; Complex Read-Model Projections and SQL Readers; External Adapters, Migrations, and Schema Upcasters; and Custom UI Domain Widgets and Non-Declarative Proofs). Every other generated type stays sealed and non-partial, so a hand-written companion fails the build. Settled by `decision/0001-v7-closed-world-agentic-factory`.
-
-**Example:** Claimwick sets `customHandler: true` on submit-expense, so its generated handler exposes the Custom Non-Declarative Handler hook and the hand-written handler implements that hook. Its endpoint, result, and persistence types stay sealed generated files with no companion.
-
-**Reviewed for:** Does each hand-written file sit in one of the eight closed slots, and does each generated type outside the four partial hooks stay sealed with no hand-written companion? List hand-written files beside the eight slots.
 
 ### Allow One Canonical Shape per Role
 
@@ -510,13 +494,13 @@ Folder structure is a core, non-negotiable contract in LiteSpec v7 and drift fro
 
 **Applies to:** artifact: any; layer: implementation
 
-**Statement:** Generated code MUST preserve explicit, high-cohesion, single-responsibility DDD, CQRS, and LiteBus files (`Inputs/`, `Outputs/`, `Definitions/` per policy concern, `*Validator`, `*Parser`/`*Parsed`, and separated module, outbox, and store wiring) so a human engineering team can maintain the repository offline without LiteSpec or AI tooling.
+**Statement:** Source code and deterministic sync artifacts MUST preserve explicit, high-cohesion, single-responsibility DDD, CQRS, and LiteBus vertical slices so a human engineering team can maintain the repository offline without LiteSpec or AI tooling.
 
-**Rationale:** Compressing distinct architectural concerns into fewer mega-files or dropping explicit LiteBus pipeline stages hides boundaries, weakens cohesion, and turns generated code into opaque tooling output. Repetition across small explicit files is cheap for the factory to produce, and when a generated file causes a defect or overlap, the fix is sharper YAML primitives or renderer precision rather than collapsing the structure, and a payload that would sit nested inside its owner becomes its own standalone `sealed class` file with its trace mark.
+**Rationale:** Compressing distinct architectural concerns into mega-files or opaque runtime magic hides boundaries and weakens cohesion. Clean hand-written vertical slices verified by Roslyn analyzers and deterministic sync tables stay idiomatic, inspectable, and zero-lock-in.
 
-**Example:** Claimwick keeps separate `Audit`, `Authorization`, `Tenancy`, `Idempotency`, and `Hold` definition files beside `*Validator` and `*Parser`/`*Parsed` on `SubmitExpense`, and separates `ModuleWiring` from `OutboxWiring` while registering each refusal entry in one place only.
+**Example:** Claimwick keeps clean vertical slices under `Domain/{Aggregate}/`, `Application/{Aggregate}/{UseCase}/`, `Infrastructure/Persistence/{Aggregate}/`, and `WebApi/{Aggregate}/{UseCase}/`, with deterministic sync limited to YAML formatting, `litespec-model.json`, skills, and pure data tables.
 
-**Reviewed for:** Does the change keep one architectural concern per generated file without merging pipeline definitions, dropping explicit validation or parsing stages, or collapsing wiring files to reduce file count? Inspect changed renderers and generated outputs against the handover test.
+**Reviewed for:** Does the change keep one architectural concern per file without opaque codegen scaffolding or merged mega-files?
 
 ## Conventions
 

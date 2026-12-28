@@ -20,11 +20,11 @@ static partial class AgentProtocol
     internal const string FileName = "AGENTS.md";
 
     /// <summary>
-    ///     The handover-ready generated source code line of the generated region: Factory Law item 6, carried in the
-    ///     consumer agent context under <c>litespec/core/principles#generate-handover-ready-enterprise-source-code</c>.
+    ///     The authoring guidance line of the generated region: points contributors and agents at the synced design skills
+    ///     and mechanical build/check verification rather than legacy partial-hook templates.
     /// </summary>
     internal const string HandoverReadyGeneratedCode =
-        "Generated source code is handover-ready enterprise source code (`litespec/core/principles#generate-handover-ready-enterprise-source-code`): manufacture idiomatic, high-cohesion DDD, CQRS, and LiteBus files that a human team can own offline without LiteSpec or AI. Keep one architectural concern per file (`Inputs/`, `Outputs/`, `Definitions/*`, `*Validator`, `*Parser`/`*Parsed`, separated wiring); fix YAML explicitness and renderer precision rather than collapsing or deleting generated boundaries to reduce file count.";
+        "Follow the synced design skills under `.agents/skills/` (`litespec-domain-design`, `litespec-application-design`, `litespec-svelte-design`) and the project's canonical reference module; build-time Roslyn analyzers, `litespec check`, and `LiteVerify` enforce architectural and specification parity.";
 
     /// <summary>The expected project-scope skill files from the carried release, or null when the release carries none.</summary>
     /// <returns>Every file of the copy with its forward-slash path and text, or null.</returns>
@@ -289,7 +289,7 @@ static partial class AgentProtocol
         }
 
         var provider = string.IsNullOrWhiteSpace(persistenceProvider) ? "postgresql" : persistenceProvider.Trim();
-        var orm = string.IsNullOrWhiteSpace(persistenceOrm) ? "marten" : persistenceOrm.Trim();
+        var orm = string.IsNullOrWhiteSpace(persistenceOrm) ? "litepersist" : persistenceOrm.Trim();
         return $"{provider} with {orm}; extensions {extensions}";
     }
 

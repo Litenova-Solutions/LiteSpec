@@ -31,7 +31,7 @@ internal sealed partial class RepositoryValidator
     };
 
     /// <summary>The source folders whose usage texts declare the commands the command pages describe.</summary>
-    private static readonly string[] CommandSourceFolders = ["apps/cli/src/LiteSpec.Cli", "apps/maintain/src/LiteSpec.Maintain"];
+    private static readonly string[] CommandSourceFolders = ["apps/cli/src/LiteSpec.Cli", "apps/mcp/src/LiteSpec.Mcp", "apps/maintain/src/LiteSpec.Maintain"];
 
     // A lane or subcommand usage text names the head it was first written under, while the
     // command a page documents is the dispatcher that reaches it: `litespec check --design`

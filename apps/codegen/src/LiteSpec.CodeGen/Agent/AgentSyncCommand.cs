@@ -328,8 +328,8 @@ static partial class AgentSyncCommand
     internal static IReadOnlyList<string> DotnetLayerGlobs(string layer) => layer switch
     {
         "dotnet-domain" => ["**/Domain/**", "**/Rulebooks/**"],
-        "dotnet-application" => ["**/Application/**", "**/ReadModels/**"],
-        "dotnet-infrastructure" => ["**/Infrastructure/**", "**/Ports/**", "**/WebApi/**", "**/Mcp/**", "**/Contracts/**"],
+        "dotnet-application" => ["**/Application/**"],
+        "dotnet-infrastructure" => ["**/Infrastructure/**", "**/Options/**", "**/Ports/**", "**/WebApi/**", "**/Mcp/**", "**/Contracts/**"],
         _ => throw new ArgumentOutOfRangeException(nameof(layer), layer, "Unknown dotnet layer rule file."),
     };
 
@@ -771,7 +771,7 @@ static partial class AgentSyncCommand
     internal static bool CarriesGeneratedMarker(string text) =>
         text.Contains(Marker, StringComparison.Ordinal) || text.Contains(LegacyMarker, StringComparison.Ordinal);
 
-    /// <summary>The body of the single generated region: the release line, the persistence and extensions line, the three core commands and the four MCP tools in the project's command form, and the 8-Slot Hand-Written Taxonomy pointer. Nothing else stands in the region.</summary>
+    /// <summary>The body of the single generated region: the release line, the persistence and extensions line, the three core commands, the MCP tools, and the v1 design skills pointer. Nothing else stands in the region.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <returns>The region body without its fences.</returns>
     internal static string RegionBody(ConsumerConfig config) =>
@@ -794,8 +794,7 @@ static partial class AgentSyncCommand
             $"This project follows LiteSpec {release}: size {config.Size}, shape {config.Shape}, stacks {stacks}.",
             persistence,
             $"Run these commands from the consumer root: `{command} sync`, `{command} check`, and `{command} verify`.",
-            $"Start `{command} serve` once per session and call the four MCP tools: `litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`.",
-            "Hand-written code belongs only in the eight hand-written slots of the 8-Slot Hand-Written Taxonomy: four partial hooks (aggregate root behavior, custom cross-field validation, custom non-declarative handler, custom module adapter wiring) and four pure slots (domain entities, values, policies, and rare domain services; complex read-model projections and SQL readers; external adapters, migrations, and schema upcasters; custom UI domain widgets and non-declarative proofs). Every other generated file is sealed.",
+            $"Start `{command} serve` once per session and call its MCP tools: `litespec_task_packet`, `litespec_check`, and `litespec_impact`.",
             AgentProtocol.HandoverReadyGeneratedCode,
         };
 

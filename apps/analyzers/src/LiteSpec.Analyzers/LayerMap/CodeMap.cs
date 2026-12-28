@@ -33,6 +33,7 @@ internal sealed class CodeMap
         "Startup",
         "Events",
         "Exceptions",
+        "Options",
         "Persistence",
     };
 
@@ -53,7 +54,17 @@ internal sealed class CodeMap
     /// <param name="folders">The folders holding source files directly, as forward-slash directory paths.</param>
     /// <param name="declaredLayer">The declared LiteSpecLayer build property, or null when the build sets none.</param>
     /// <param name="claims">The record layers the project claims.</param>
-    private CodeMap(string assemblyName, HashSet<string> modules, string? root, HashSet<string> folders, string? declaredLayer, LayerClaims claims)
+    /// <param name="aggregateFolders">The aggregate folders that declare an AggregateRoot type in this compilation.</param>
+    /// <param name="modulesWithRoots">The module folders that declare at least one AggregateRoot type in this compilation.</param>
+    private CodeMap(
+        string assemblyName,
+        HashSet<string> modules,
+        string? root,
+        HashSet<string> folders,
+        string? declaredLayer,
+        LayerClaims claims,
+        HashSet<string> aggregateFolders,
+        HashSet<string> modulesWithRoots)
     {
         AssemblyName = assemblyName;
         Modules = modules;
@@ -61,6 +72,8 @@ internal sealed class CodeMap
         FileFolders = folders;
         DeclaredLayer = declaredLayer;
         Claims = claims;
+        AggregateFolders = aggregateFolders;
+        ModulesWithRoots = modulesWithRoots;
     }
 
     /// <summary>Gets the assembly name that names the module or modules project.</summary>
@@ -81,6 +94,12 @@ internal sealed class CodeMap
     /// <summary>Gets the folders holding source files directly, as forward-slash directory paths.</summary>
     private HashSet<string> FileFolders { get; }
 
+    /// <summary>Gets the Domain aggregate folders that declare an AggregateRoot type in this compilation.</summary>
+    private HashSet<string> AggregateFolders { get; }
+
+    /// <summary>Gets the module folders that declare at least one AggregateRoot type in this compilation.</summary>
+    private HashSet<string> ModulesWithRoots { get; }
+
     /// <summary>Gets a value indicating whether the compilation is one module project: the project root itself is the module.</summary>
     public bool IsModuleProject => Root is not null && Modules.Contains(Root);
 
@@ -100,16 +119,20 @@ internal sealed class CodeMap
         }
 
         var assemblyName = compilation.AssemblyName ?? string.Empty;
+        var modules = FindModules(paths, assemblyName);
         var root = ModuleProjectRootOf(paths, assemblyName)
             ?? ApplicationRootOf(paths, assemblyName);
+        var (aggregateFolders, modulesWithRoots) = FindDeclaredAggregateFolders(compilation, modules);
 
         return new CodeMap(
             assemblyName,
-            FindModules(paths, assemblyName),
+            modules,
             root,
             FileFoldersOf(paths),
             ClaimGate.DeclaredLayer(options.AnalyzerConfigOptionsProvider),
-            ClaimGate.Declared(options));
+            ClaimGate.Declared(options),
+            aggregateFolders,
+            modulesWithRoots);
     }
 
     /// <summary>Returns the layer of the file, classified by the shared file classification.</summary>
@@ -226,6 +249,7 @@ internal sealed class CodeMap
                 || segment.Equals("Application", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Ports", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Infrastructure", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Options", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("WebApi", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Mcp", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Contracts", StringComparison.OrdinalIgnoreCase)
@@ -294,11 +318,80 @@ internal sealed class CodeMap
         return longest;
     }
 
-    /// <summary>Returns the aggregate folder holding the file, or null when no aggregate does.</summary>
+    /// <summary>
+    ///     Returns the aggregate folder holding the file, or null when no aggregate does.
+    ///     When a module declares at least one <c>AggregateRoot&lt;T&gt;</c> type in this compilation,
+    ///     only <c>Domain/{Folder}</c> folders containing an aggregate root count as aggregate folders,
+    ///     so module-shared concept folders (such as <c>Domain/Vat/</c>) stay module-shared.
+    /// </summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
     /// <returns>The aggregate folder, or null when the file sits outside every aggregate.</returns>
-    public string? AggregateOf(string? filePath) =>
-        Aggregates.AggregateOf(filePath, Modules);
+    public string? AggregateOf(string? filePath)
+    {
+        var candidate = Aggregates.AggregateOf(filePath, Modules);
+        if (candidate is null)
+        {
+            return null;
+        }
+
+        var module = ModuleOf(filePath);
+        if (module is not null && ModulesWithRoots.Contains(module) && !AggregateFolders.Contains(candidate))
+        {
+            return null;
+        }
+
+        return candidate;
+    }
+
+    /// <summary>Finds every Domain aggregate folder that declares an AggregateRoot type in this compilation.</summary>
+    /// <param name="compilation">The compilation whose types are inspected.</param>
+    /// <param name="modules">The module folders of the compilation.</param>
+    /// <returns>The declared aggregate folders and the modules containing at least one root.</returns>
+    private static (HashSet<string> AggregateFolders, HashSet<string> ModulesWithRoots) FindDeclaredAggregateFolders(
+        Compilation compilation,
+        HashSet<string> modules)
+    {
+        var aggregateFolders = new HashSet<string>(StringComparer.Ordinal);
+        var modulesWithRoots = new HashSet<string>(StringComparer.Ordinal);
+        CollectAggregateFolders(compilation.Assembly.GlobalNamespace, compilation, modules, aggregateFolders, modulesWithRoots);
+        return (aggregateFolders, modulesWithRoots);
+    }
+
+    /// <summary>Walks a namespace subtree to record every folder declaring an AggregateRoot type.</summary>
+    /// <param name="space">The namespace to inspect.</param>
+    /// <param name="compilation">The compilation whose syntax trees place each type.</param>
+    /// <param name="modules">The module folders of the compilation.</param>
+    /// <param name="aggregateFolders">The aggregate folders collected so far.</param>
+    /// <param name="modulesWithRoots">The module folders collected so far.</param>
+    private static void CollectAggregateFolders(
+        INamespaceSymbol space,
+        Compilation compilation,
+        HashSet<string> modules,
+        HashSet<string> aggregateFolders,
+        HashSet<string> modulesWithRoots)
+    {
+        foreach (var type in space.GetTypeMembers())
+        {
+            if (Aggregates.IsRoot(type) && SourceFileOf(type, compilation) is string file)
+            {
+                var aggregate = Aggregates.AggregateOf(file, modules);
+                if (aggregate is not null)
+                {
+                    aggregateFolders.Add(aggregate);
+                    var domainIndex = aggregate.LastIndexOf("/Domain/", StringComparison.Ordinal);
+                    if (domainIndex > 0)
+                    {
+                        modulesWithRoots.Add(aggregate.Substring(0, domainIndex));
+                    }
+                }
+            }
+        }
+
+        foreach (var child in space.GetNamespaceMembers())
+        {
+            CollectAggregateFolders(child, compilation, modules, aggregateFolders, modulesWithRoots);
+        }
+    }
 
     /// <summary>
     ///     Returns the use case key holding the file: its module folder and use case folder,

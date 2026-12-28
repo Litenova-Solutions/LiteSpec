@@ -63,11 +63,13 @@ public sealed class StaticApplicationLogicAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the type holds an allowed Application role; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type name ends in Mappings, Cursor, or Schedule; otherwise false.</returns>
+    /// <returns>True when the type name ends in Mappings, Cursor, Schedule, Permissions, or RefusalCodes; otherwise false.</returns>
     private static bool IsAllowedRole(INamedTypeSymbol type) =>
         type.Name.EndsWith("Mappings", StringComparison.Ordinal)
         || type.Name.EndsWith("Cursor", StringComparison.Ordinal)
-        || type.Name.EndsWith("Schedule", StringComparison.Ordinal);
+        || type.Name.EndsWith("Schedule", StringComparison.Ordinal)
+        || type.Name.EndsWith("Permissions", StringComparison.Ordinal)
+        || type.Name.EndsWith("RefusalCodes", StringComparison.Ordinal);
 
     /// <summary>Returns true when a non-static class declares at least one static member and no instance member, constructors and nested types aside; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

@@ -274,6 +274,13 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
+            if (string.Equals(name, "Maps", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "Repositories", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' uses retired technical-bucket name 'Persistence/{name}/'; co-locate each aggregate's DocumentMap/TableMap and Repository under 'Persistence/<Aggregate>/'.", child, 1, null));
+                continue;
+            }
+
             if (string.Equals(name, "ReadModelMappings", StringComparison.OrdinalIgnoreCase))
             {
                 CheckPersistenceReadModelMappingsLevel(config, child, moduleName, homes, findings);
@@ -446,6 +453,8 @@ internal static partial class ClosedFolderChecks
         [
             root + "Configuration",
             root + "StoreConfiguration",
+            root + "DocumentMap",
+            root + "TableMap",
             root + "Repository",
             "Marten" + root + "Repository",
             "EfCore" + root + "Repository",

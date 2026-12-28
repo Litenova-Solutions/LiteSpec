@@ -253,18 +253,6 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls1017.md",
-      "path": "analyzers/rules/ls1017",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1017: Validated Value Type Offers No Non-Throwing Parse",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls1018.md",
       "path": "analyzers/rules/ls1018",
       "style": "reference",
@@ -282,30 +270,6 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS1019: Asynchronous Method in Domain",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1020.md",
-      "path": "analyzers/rules/ls1020",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1020: Stateless Class Instantiated to Call a Procedure",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1021.md",
-      "path": "analyzers/rules/ls1021",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1021: Static Pass-Through Method on an Aggregate Root",
       "intent": "",
       "sections": [
         "Reference",
@@ -366,18 +330,6 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS1026: Shared Kernel Contract Redeclared Outside Kernel",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1027.md",
-      "path": "analyzers/rules/ls1027",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1027: Aggregate Declares a Dummy Overload",
       "intent": "",
       "sections": [
         "Reference",
@@ -481,71 +433,11 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2010.md",
-      "path": "analyzers/rules/ls2010",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2010: Repository Variable Not Named After Its Interface",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2011.md",
-      "path": "analyzers/rules/ls2011",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2011: Query Handler Takes a Repository",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2012.md",
       "path": "analyzers/rules/ls2012",
       "style": "reference",
       "area": "analyzers",
       "title": "LS2012: Handler Authorizes Itself",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2013.md",
-      "path": "analyzers/rules/ls2013",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2013: Audit Value Read from the Message in the Handler",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2014.md",
-      "path": "analyzers/rules/ls2014",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2014: Command Handler Finds or Creates",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2015.md",
-      "path": "analyzers/rules/ls2015",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2015: Command Handler Changes Records in a Loop",
       "intent": "",
       "sections": [
         "Reference",
@@ -625,54 +517,6 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2023.md",
-      "path": "analyzers/rules/ls2023",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2023: Class Implements Two Message Definitions",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2024.md",
-      "path": "analyzers/rules/ls2024",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2024: Module Holds Platform-Owned Capability Code",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2025.md",
-      "path": "analyzers/rules/ls2025",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2025: Adapter Names a Type Outside Its Layer",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2026.md",
-      "path": "analyzers/rules/ls2026",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2026: Model Duplicated in Two Use Case Folders",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2027.md",
       "path": "analyzers/rules/ls2027",
       "style": "reference",
@@ -733,42 +577,6 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2032.md",
-      "path": "analyzers/rules/ls2032",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2032: Queryable Contains over Typed Identifiers",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2033.md",
-      "path": "analyzers/rules/ls2033",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2033: LoadMany on a Typed-Identifier Document",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2034.md",
-      "path": "analyzers/rules/ls2034",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2034: Mediator Call Without Explicit Mediation Settings",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2035.md",
       "path": "analyzers/rules/ls2035",
       "style": "reference",
@@ -786,18 +594,6 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS2036: Production Code Reads the Clock Directly",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2037.md",
-      "path": "analyzers/rules/ls2037",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2037: Identity Value Read in a Queryable Expression",
       "intent": "",
       "sections": [
         "Reference",
@@ -841,18 +637,6 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2041.md",
-      "path": "analyzers/rules/ls2041",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2041: Closed-Set Code Written as a String Literal",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2042.md",
       "path": "analyzers/rules/ls2042",
       "style": "reference",
@@ -877,95 +661,11 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2044.md",
-      "path": "analyzers/rules/ls2044",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2044: Ambient Execution Context Read Directly",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2045.md",
       "path": "analyzers/rules/ls2045",
       "style": "reference",
       "area": "analyzers",
       "title": "LS2045: Procedural Static Class in Application",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2046.md",
-      "path": "analyzers/rules/ls2046",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2046: Asynchronous Read Inside a Loop",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2047.md",
-      "path": "analyzers/rules/ls2047",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2047: Batch Sweep, Polling Loop, or Broad Catch in Command Handler",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2048.md",
-      "path": "analyzers/rules/ls2048",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2048: Direct Instantiation of a Domain Service",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2049.md",
-      "path": "analyzers/rules/ls2049",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2049: Application Mapper Performs I/O or Business Decisions",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2050.md",
-      "path": "analyzers/rules/ls2050",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2050: Inbound Message Parser Performs I/O or Domain Lookups",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2051.md",
-      "path": "analyzers/rules/ls2051",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2051: Read-Model Type Performs I/O",
       "intent": "",
       "sections": [
         "Reference",
@@ -997,18 +697,6 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2054.md",
-      "path": "analyzers/rules/ls2054",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2054: Event Handler Writes a Read Model by Hand",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2055.md",
       "path": "analyzers/rules/ls2055",
       "style": "reference",
@@ -1026,54 +714,6 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS2056: MCP Tool Adapter in WebApi",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2057.md",
-      "path": "analyzers/rules/ls2057",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2057: Endpoint Binds a Raw Guid Identifier",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2058.md",
-      "path": "analyzers/rules/ls2058",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2058: Endpoint Reads the Session by Hand",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2059.md",
-      "path": "analyzers/rules/ls2059",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2059: Endpoint Returns an Untyped Result",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2060.md",
-      "path": "analyzers/rules/ls2060",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2060: WebApi QueryString or Route Binding Is Malformed",
       "intent": "",
       "sections": [
         "Reference",
@@ -1105,35 +745,11 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2063.md",
-      "path": "analyzers/rules/ls2063",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2063: Tenant-Scoped Query Omits Tenant Filter",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2064.md",
       "path": "analyzers/rules/ls2064",
       "style": "reference",
       "area": "analyzers",
       "title": "LS2064: Input Validator Holds Outer Dependency or Declares No Rule",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2065.md",
-      "path": "analyzers/rules/ls2065",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2065: Command Handler Calls Multiple Acts or Branches on Root State",
       "intent": "",
       "sections": [
         "Reference",
@@ -1177,90 +793,6 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2069.md",
-      "path": "analyzers/rules/ls2069",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2069: Seed Type Compiles Without DEBUG",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2070.md",
-      "path": "analyzers/rules/ls2070",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2070: Marten Load or Delete Uses Wrong Identifier Type",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2071.md",
-      "path": "analyzers/rules/ls2071",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2071: Tenantless System Identity Dispatched to Tenant-Required Message",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2072.md",
-      "path": "analyzers/rules/ls2072",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2072: Raw Cross-Module Command Construction",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2073.md",
-      "path": "analyzers/rules/ls2073",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2073: Handler Injects a Dependency Bag",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2074.md",
-      "path": "analyzers/rules/ls2074",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2074: Handler Exceeds Its Size Budget",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2075.md",
-      "path": "analyzers/rules/ls2075",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2075: Handler Builds a Large Inline Mapping",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2076.md",
       "path": "analyzers/rules/ls2076",
       "style": "reference",
@@ -1273,57 +805,11 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2077.md",
-      "path": "analyzers/rules/ls2077",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2077: Command Handler Uses a Read Context or List Query Pages in Memory",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2078.md",
-      "path": "analyzers/rules/ls2078",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2078: Outer-Layer Type Exceeds Size Budget",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2080.md",
       "path": "analyzers/rules/ls2080",
       "style": "reference",
       "area": "analyzers",
       "title": "LS2080: Domain Clock Reference",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2081.md",
-      "path": "analyzers/rules/ls2081",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2081: Closed Set Not Closed by Nesting",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2082.md",
-      "path": "analyzers/rules/ls2082",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2082: Closed Set Lacks Persistence Constructor",
       "intent": "",
       "sections": [
         "Reference"
@@ -1352,44 +838,11 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2085.md",
-      "path": "analyzers/rules/ls2085",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2085: Anchored Domain Naming Violation",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2086.md",
       "path": "analyzers/rules/ls2086",
       "style": "reference",
       "area": "analyzers",
       "title": "LS2086: Handler Injects Pipeline Collaborator",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2087.md",
-      "path": "analyzers/rules/ls2087",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2087: Duplicate Audit Definition",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2088.md",
-      "path": "analyzers/rules/ls2088",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2088: Repository Query Lacks Scope Parameter",
       "intent": "",
       "sections": [
         "Reference"
@@ -1418,44 +871,11 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2091.md",
-      "path": "analyzers/rules/ls2091",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2091: Duplicate Cross-Module Reader or Ports Model Type",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2092.md",
-      "path": "analyzers/rules/ls2092",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2092: Unreasoned or Generatable Custom Handler",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls2093.md",
       "path": "analyzers/rules/ls2093",
       "style": "reference",
       "area": "analyzers",
       "title": "LS2093: Hand-Written Hosted Background Loop in Module Project",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2094.md",
-      "path": "analyzers/rules/ls2094",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2094: Undeclared or Duplicate HttpClient Usage",
       "intent": "",
       "sections": [
         "Reference"
@@ -1473,22 +893,88 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2096.md",
-      "path": "analyzers/rules/ls2096",
+      "file": "docs/analyzers/rules/ls2098.md",
+      "path": "analyzers/rules/ls2098",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS2096: EF Core Read Query Omits AsNoTracking",
+      "title": "LS2098: File-Scoped Type Smuggled into Application or Domain",
       "intent": "",
       "sections": [
         "Reference"
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls2097.md",
-      "path": "analyzers/rules/ls2097",
+      "file": "docs/analyzers/rules/ls2099.md",
+      "path": "analyzers/rules/ls2099",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS2097: False-Pattern Discipline Violation",
+      "title": "LS2099: Nested Type Declared Inside a Handler or Repository",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2100.md",
+      "path": "analyzers/rules/ls2100",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2100: Handler Exceeds Thin Orchestration Budget",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2101.md",
+      "path": "analyzers/rules/ls2101",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2101: Query Handler Injects a Write-Side Repository",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2102.md",
+      "path": "analyzers/rules/ls2102",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2102: Retired ContextLoader or IMessageContext Pattern Used",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2103.md",
+      "path": "analyzers/rules/ls2103",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2103: Type Placed in a Retired Technical Bucket Folder",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2104.md",
+      "path": "analyzers/rules/ls2104",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2104: Module Options Class Violates the Options Contract",
+      "intent": "",
+      "sections": [
+        "Reference"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls2105.md",
+      "path": "analyzers/rules/ls2105",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2105: Payment Processor Vendor Leaked into Domain or Application",
       "intent": "",
       "sections": [
         "Reference"
@@ -1591,18 +1077,6 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls3009.md",
-      "path": "analyzers/rules/ls3009",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3009: Message Part Data Type Declares Behavior or Injected Services",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls3010.md",
       "path": "analyzers/rules/ls3010",
       "style": "reference",
@@ -1639,154 +1113,11 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls4002.md",
-      "path": "analyzers/rules/ls4002",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4002: Scenario Phase Violates Its Role",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4003.md",
-      "path": "analyzers/rules/ls4003",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4003: Scenario When Phase Executes More Than One Proved Act",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4004.md",
-      "path": "analyzers/rules/ls4004",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4004: Test Constructs or Resolves a Handler or Repository Directly",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4005.md",
-      "path": "analyzers/rules/ls4005",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4005: Scenario Test Accesses Persistence Context Directly",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4006.md",
-      "path": "analyzers/rules/ls4006",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4006: Test Uses Polling or Sleep Wait Instead of Deterministic Drain",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls4007.md",
       "path": "analyzers/rules/ls4007",
       "style": "reference",
       "area": "analyzers",
       "title": "LS4007: Test Contains a Tautological or Negated Refusal Assertion",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4008.md",
-      "path": "analyzers/rules/ls4008",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4008: Test Method Declared Inside a Support Folder",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4009.md",
-      "path": "analyzers/rules/ls4009",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4009: Test or Support Type Violates Naming Conventions",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4010.md",
-      "path": "analyzers/rules/ls4010",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4010: Test Method Missing Arrange, Act, or Assert Comment",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4011.md",
-      "path": "analyzers/rules/ls4011",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4011: Unjustified Raw Acceptance Request",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5003.md",
-      "path": "analyzers/rules/ls5003",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5003: Code Element Carries the Wrong Number of Marks",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5004.md",
-      "path": "analyzers/rules/ls5004",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5004: Mark Uses the Undeclared Style",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5005.md",
-      "path": "analyzers/rules/ls5005",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5005: Runtime Value Differs from Its Record",
       "intent": "",
       "sections": [
         "Reference",
@@ -1830,35 +1161,11 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls5014.md",
-      "path": "analyzers/rules/ls5014",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5014: Development Shortcut Compiled Without DEBUG",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls5015.md",
       "path": "analyzers/rules/ls5015",
       "style": "reference",
       "area": "analyzers",
       "title": "LS5015: Code File Inside Claimed Root Resolves to No Layer",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5016.md",
-      "path": "analyzers/rules/ls5016",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5016: Mark Uses Invalid or Missing Facet",
       "intent": "",
       "sections": [
         "Reference",
@@ -1875,40 +1182,6 @@
       "sections": [
         "Reference",
         "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5018.md",
-      "path": "analyzers/rules/ls5018",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5018: Code Disagrees with Synced Model Bridge",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5019.md",
-      "path": "analyzers/rules/ls5019",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5019: LiteSpec Analyzer Severity Lowered Below Error",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5020.md",
-      "path": "analyzers/rules/ls5020",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5020: Synced Model Bridge Missing or Stale",
-      "intent": "",
-      "sections": [
-        "Reference"
       ]
     },
     {
@@ -3620,30 +2893,12 @@
       ]
     },
     {
-      "file": "docs/tools/book.md",
-      "path": "tools/book",
-      "style": "command",
-      "area": "tools",
-      "title": "Book Command",
-      "intent": "\u0060litespec book\u0060 - Serve the project book live from memory on localhost, or write it as a static site with \u0060--out\u0060.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
       "file": "docs/tools/check.md",
       "path": "tools/check",
       "style": "command",
       "area": "tools",
       "title": "Check",
-      "intent": "\u0060litespec check\u0060 runs the full closed-world static gate over a consumer: schema, graph, placement whitelists, design smells, sync freshness, waivers, and semantic review. With \u0060--review\u0060 it reports the prose findings a person weighs. With \u0060--design\u0060 it runs the pre-code design gate over the records only. With \u0060--semantic\u0060 it writes one semantic review packet per changed use case.",
+      "intent": "\u0060litespec check\u0060 runs the full closed-world static gate over a consumer: schema, graph, placement whitelists, sync freshness, waivers, and traceability. With \u0060--review\u0060 it reports the prose findings a person weighs.",
       "sections": [
         "Name",
         "Synopsis",
@@ -3769,7 +3024,7 @@
       "style": "command",
       "area": "tools",
       "title": "Verify",
-      "intent": "\u0060litespec verify\u0060 runs the full factory verification by default and writes one report for the run. With \u0060--probes\u0060 it runs only the scenario probes, with \u0060--adversarial\u0060 it replays the probes through the access, race, and input matrices, with \u0060--persistence\u0060 it checks stored snapshots, with \u0060--production\u0060 it probes the production containers, with \u0060--ui\u0060 it audits the routes of the running web UI in a browser, and with \u0060--explore\u0060 it walks a running API from its OpenAPI document. No \u0060--skip-*\u0060 flag exists.",
+      "intent": "\u0060litespec verify\u0060 runs the verification stages in order by default and writes one report for the run. With \u0060--persistence\u0060 it checks stored snapshots, and with \u0060--production\u0060 it probes the production containers. No \u0060--skip-*\u0060 flag exists.",
       "sections": [
         "Name",
         "Synopsis",

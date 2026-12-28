@@ -61,7 +61,7 @@ After that, `fuse check` runs the checks for changed files and `fuse build --cha
 
 **Rationale:** A project referenced in every build puts its shortcut into the release artifact, where no deployment setting removes it. A `ProjectReference` with `Condition="'$(Configuration)' == 'Debug'"` keeps the project out of release builds, and the `#if DEBUG` registration keeps the host from naming a type a release build does not have. The types themselves stay outside the directive.
 
-The compiler drops a disabled region from the compilation, so `LS5014` reports no shortcut a release build compiles. The tag gives `LS5014` one way to find each shortcut, and the environment check stops a Debug build on a shared host from running the shortcut.
+The compiler drops a disabled `#if DEBUG` region from a release compilation, and the environment check stops a Debug build on a shared host from running a development shortcut.
 
 **Example:** Claimwick's development sign-in is a project the WebApi host references only in Debug builds:
 
@@ -97,7 +97,7 @@ builder.Services.AddDevelopmentSignIn(builder.Environment);
 #endif
 ```
 
-**Checked by:** `dotnet build` reports `LS5014` for a tagged type that a compilation without `DEBUG` declares, in every project that holds a shortcut. Review the host project file for the Debug-only `ProjectReference`, and `Program.cs` for the `#if DEBUG` registration, since no rule reads the project file.
+**Reviewed for:** Are development shortcut project references conditioned on Debug and registrations guarded by `#if DEBUG` in `Program.cs`?
 
 ## Conventions
 

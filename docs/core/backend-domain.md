@@ -143,7 +143,7 @@ A use case that a step of the tenant-erasure process runs performs no act on a r
 
 **Example:** In the Claimwick product, a manager approving an expense and a delegate approving it for an absent manager both record the same approval event. One shared `Approve` method carries both `use-case/spending.approve-expense` and `use-case/spending.approve-expense-on-behalf`, and each use case finds its act by its mark.
 
-**Checked by:** `dotnet build` reports `LS5003` for a state-changing root method with no `<implements>` mark, and `litespec check` reports `mark-unknown` (level S) for a mark naming no use case or sitting on a method that changes no state.
+**Checked by:** `litespec check` reports `mark-unknown` (level S) for a mark naming no use case or sitting on a method that changes no state.
 
 ### Raise the Declared Events from the Marked Act
 
@@ -209,7 +209,7 @@ The amount serializes as a string, so no reader parses it as binary floating poi
 
 **Statement:** A domain service MUST be a rare stateless sealed class named `{Concept}DomainService` flat in the module's `Domain/Services/` folder, holding only a calculation that spans aggregates with no owning aggregate and accepting and returning Domain values only.
 
-**Rationale:** Some calculations span concepts with no natural aggregate owner. Forcing one into an aggregate couples that aggregate to another's data. A stateless service holds the calculation instead, accepting and returning Domain values with no outside call. A calculation one aggregate owns stays in that aggregate's root or in a `Policies/` policy of that aggregate. A service spanning aggregates has no aggregate folder to live in, so it sits in the module's `Domain/Services/` folder. Application invokes the service and passes its plain Domain result into a root method as an input; the aggregate root never constructs the service and never calls it inside its own method, and `dotnet build` reports `LS1020` for a `new` of a stateless class in Domain or Application.
+**Rationale:** Some calculations span concepts with no natural aggregate owner. Forcing one into an aggregate couples that aggregate to another's data. A stateless service holds the calculation instead, accepting and returning Domain values with no outside call. A calculation one aggregate owns stays in that aggregate's root or in a `Policies/` policy of that aggregate. A service spanning aggregates has no aggregate folder to live in, so it sits in the module's `Domain/Services/` folder. Application invokes the service and passes its plain Domain result into a root method as an input; the aggregate root never constructs the service and never calls it inside its own method.
 
 The caps keep the service rare and small: at most 5 services per module, at most 3 Domain-only dependencies with no repository or port dependency, at most 150 lines, at most 3 public methods, no `static` member, no stacked service suffix name, and no `Domain/Services/Models/` folder or concept subfolder. A calculation that needs a repository, a port, more collaborators, or more methods belongs in Application or in an aggregate, not in a domain service.
 
@@ -217,7 +217,7 @@ A domain service takes no port and holds no state, so its tests are Domain tests
 
 **Example:** In the library product, a loan-fee service in the Lending module's `Domain/Services/` takes a loan period and a hold count and returns the fee as `Money`, with no domain repository, clock, logger, or provider client. Application invokes the service and passes the returned fee into a root method as a plain input. The service returns no loan or hold part.
 
-**Checked by:** `dotnet build` reports `LS1023` for a domain service that is stateful, takes or returns non-Domain values, calls persistence, messaging, logging, clock, authorization, or a provider, takes an `I*Repository` or `Ports/` dependency, declares a `static` member, stacks its name as `*ServiceDomainService`, sits in `Domain/Services/Models/` or a concept subfolder, or passes the caps of 5 services per module, 3 Domain-only dependencies, 150 lines, or 3 public methods, and `LS1020` for a domain service constructed or called inside a root method.
+**Checked by:** `dotnet build` reports `LS1023` for a domain service that is stateful, takes or returns non-Domain values, calls persistence, messaging, logging, clock, authorization, or a provider, takes an `I*Repository` or `Ports/` dependency, declares a `static` member, stacks its name as `*ServiceDomainService`, sits in `Domain/Services/Models/` or a concept subfolder, or passes the caps of 5 services per module, 3 Domain-only dependencies, 150 lines, or 3 public methods.
 
 ### Place Every Part Type in Its Aggregate's Folder
 

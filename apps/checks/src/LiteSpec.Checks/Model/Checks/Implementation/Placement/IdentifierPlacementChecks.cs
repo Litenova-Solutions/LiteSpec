@@ -303,9 +303,17 @@ internal static class IdentifierPlacementChecks
         var actual = ActualPlace(model.Config, identifier.File, context);
         var expected = ExpectedPlace(model.Config, match, context, identifier, namings);
 
-        // A typed identifier sits strictly in the Identifiers folder of its aggregate: Domain/{Aggregates}/Identifiers/, or the matching Contracts folder when another module carries it.
+        var contractsDisplay = (context is not null && SameName(context.Owner, match.Value.Module)
+            ? context.ContractsDisplay
+            : null) ?? ContractsDisplayOf(model.Config, match.Value.Module);
+        var contractsAggregateHome = $"{contractsDisplay}/{match.Value.Expected}";
+
+        // A typed identifier sits either directly in its Contracts aggregate folder
+        // ({Module}.Contracts/{Aggregate}/{Root}Id.cs) or under its Identifiers/ subfolder.
         if (expected is null
-            || string.Equals(actual, expected, StringComparison.Ordinal))
+            || string.Equals(actual, expected, StringComparison.Ordinal)
+            || string.Equals(actual, contractsAggregateHome, StringComparison.Ordinal)
+            || string.Equals(actual, contractsAggregateHome + "/Identifiers", StringComparison.Ordinal))
         {
             return;
         }

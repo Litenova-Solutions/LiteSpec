@@ -96,16 +96,15 @@ The Reference group holds the `analyzers`, `reference`, `tools`, and `maintain` 
 
 ### CLI
 
-LiteSpec ships eight user commands plus the internal `hook` command. The pages below document each one.
+LiteSpec ships seven user commands plus the internal `hook` command. The pages below document each one.
 
 - [CLI overview](tools/README.md): every shipped command with its arguments, options, and exit codes.
 - [Initialize Consumer](tools/init.md): writes `.litespec/project.yaml` for a new consumer from a preset.
 - [Record](tools/record.md): creates, renames, and queries records, reports module edges, and lists the provisions that govern a path or record identifier, with `new`, `rename`, `query`, `edges`, and `rules`.
 - [Sync](tools/sync.md): formats record files, renders derived artifacts and generated regions, generates the sealed backend and frontend code the records determine, writes the per-use-case files with `--scaffold`, and writes the `AGENTS.md` block and `.agents/rules/` folder.
 - [Check](tools/check.md): runs the closed-world static gate over the consumer's records and code, with `--since` for a change set and `--review` for prose findings; it lists every finding code.
-- [Verify](tools/verify.md): runs the full factory proof against the running product, with `--probes`, `--adversarial`, `--persistence`, `--production`, `--ui`, and `--explore` stages.
+- [Verify](tools/verify.md): runs the configured verification stages via LiteVerify or `dotnet test`, with `--persistence` and `--production` lanes.
 - [UI Registry](tools/ui.md): lists, shows, adds, diffs, and upgrades UI Registry items with `ui registry`.
-- [Book](tools/book.md): serves the project book live on localhost, or writes the static book with `--out`.
 - [Serve](tools/serve.md): keeps the project model warm and answers the four MCP tools an agent calls: `litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`.
 - [Hook](tools/hook.md): runs the agent harness hooks for one edit or the stop.
 

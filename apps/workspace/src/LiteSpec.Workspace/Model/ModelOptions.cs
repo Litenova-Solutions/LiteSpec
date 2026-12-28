@@ -240,8 +240,23 @@ static class ModelOptions
     /// <param name="file">The full path of the backend file.</param>
     /// <param name="module">The module name the read keeps.</param>
     /// <returns>True when the file sits under the module's projects.</returns>
-    public static bool BelongsToModule(ConsumerConfig config, string file, string module) =>
-        SourceRoots.ModulePath(config, file) is { Length: > 0 } segments && ModuleMatches(segments[0], module);
+    public static bool BelongsToModule(ConsumerConfig config, string file, string module)
+    {
+        if (SourceRoots.ModulePath(config, file) is { Length: > 0 } segments && ModuleMatches(segments[0], module))
+        {
+            return true;
+        }
+
+        if (SourceRoots.ModuleProjectOf(config, file) is { } project
+            && !SourceRoots.IsSingleModulesProject(project)
+            && SourceRoots.ModuleNameOf(project) is { Length: > 0 } owner
+            && ModuleMatches(owner, module))
+        {
+            return true;
+        }
+
+        return false;
+    }
 
     /// <summary>Parsed v7 check output, filtering, and semantic-compile flags.</summary>
     /// <param name="GroupBy">Optional grouping mode (currently <c>root-cause</c>).</param>

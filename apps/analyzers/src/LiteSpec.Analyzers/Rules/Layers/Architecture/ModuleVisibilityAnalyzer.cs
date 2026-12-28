@@ -62,13 +62,53 @@ public sealed class ModuleVisibilityAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (CodeMap.IsContracts(file) || FileNameOf(file).Equals(entry, StringComparison.Ordinal))
+        if (CodeMap.IsContracts(file)
+            || FileNameOf(file).Equals(entry, StringComparison.Ordinal)
+            || IsAllowedPublicSurface(type, file))
         {
             return;
         }
 
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2028, type.Locations[0], type.Name, EntryTypeOf(entry)));
     }
+
+    /// <summary>
+    ///     Returns true when the type sits on an intentional public module surface outside Contracts:
+    ///     a module options class under <c>Options/</c>, a WebApi HTTP transport model (<c>*Request*</c>,
+    ///     <c>*Response*</c>, <c>*QueryString</c>, <c>*Route</c>, <c>*Dto</c>), or a module wiring entry file.
+    /// </summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="file">The source file path declaring the type.</param>
+    /// <returns>True when the type is allowed to be public; otherwise false.</returns>
+    private static bool IsAllowedPublicSurface(INamedTypeSymbol type, string file)
+    {
+        var normalized = file.Replace('\\', '/');
+        if (normalized.Contains("/Options/", StringComparison.Ordinal)
+            && type.Name.EndsWith("Options", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (normalized.Contains("/WebApi/", StringComparison.Ordinal)
+            && IsWebApiTransportContract(type.Name))
+        {
+            return true;
+        }
+
+        return type.Name.EndsWith("ModuleWiring", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when a WebApi type name denotes an HTTP transport DTO rather than an endpoint implementation; otherwise false.</summary>
+    /// <param name="name">The type name under inspection.</param>
+    /// <returns>True for transport request, response, route, query-string, or DTO types; otherwise false.</returns>
+    private static bool IsWebApiTransportContract(string name) =>
+        name.EndsWith("Request", StringComparison.Ordinal)
+        || name.Contains("Request", StringComparison.Ordinal) && !name.EndsWith("Endpoint", StringComparison.Ordinal)
+        || name.EndsWith("Response", StringComparison.Ordinal)
+        || name.Contains("Response", StringComparison.Ordinal) && !name.EndsWith("Endpoint", StringComparison.Ordinal)
+        || name.EndsWith("QueryString", StringComparison.Ordinal)
+        || name.EndsWith("Route", StringComparison.Ordinal)
+        || name.EndsWith("Dto", StringComparison.Ordinal);
 
     /// <summary>Returns the module entry file name of the assembly: its last segment with the Module suffix.</summary>
     /// <param name="assemblyName">The compilation assembly name.</param>

@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed top-level non-partial DomainException subclasses carrying a Code property in a flat Domain/{Aggregate}/Exceptions/ folder. A module subclass must sit in a .generated.cs file, while a Kernel subclass sits in Domain/Exceptions/. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
+/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed top-level non-partial DomainException subclasses carrying a Code property in a flat Domain/{Aggregate}/Exceptions/ or Domain/Exceptions/ folder. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
 /// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
 /// <follows>litespec/core/rulebooks#check-shape-at-compile-time-and-dates-at-startup</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -91,20 +91,11 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             return;
         }
 
-        var isKernel = IsKernelAssembly(context.Compilation.AssemblyName);
-        if (!type.IsSealed || IsPartialDeclaration(type) || !HasCodeProperty(type) || !IsDeclaredInFlatExceptionsFolder(type, isKernel))
+        if (!type.IsSealed || IsPartialDeclaration(type) || !HasCodeProperty(type) || !IsDeclaredInFlatExceptionsFolder(type))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1006, type.Locations[0], type.Name));
         }
     }
-
-    /// <summary>Returns true when the assembly holds shared Kernel contracts rather than a module.</summary>
-    /// <param name="assemblyName">The compilation assembly name, or null when unnamed.</param>
-    /// <returns>True for a Kernel assembly; otherwise false.</returns>
-    private static bool IsKernelAssembly(string? assemblyName) =>
-        assemblyName is not null
-        && (assemblyName.EndsWith(".Kernel", StringComparison.Ordinal)
-            || string.Equals(assemblyName, "Kernel", StringComparison.Ordinal));
 
     /// <summary>Returns true when any declaration of the type carries the partial modifier; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
@@ -128,11 +119,10 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is top-level and every source part sits directly in a flat Domain/{Aggregate}/Exceptions/ folder (or Domain/Exceptions/ in a Kernel project); otherwise false.</summary>
+    /// <summary>Returns true when the type is top-level and every source part sits directly in a flat Domain/{Aggregate}/Exceptions/ or Domain/Exceptions/ folder; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <param name="isKernel">Whether the compilation belongs to a shared Kernel assembly.</param>
     /// <returns>True when no part is nested or outside the flat Exceptions folder.</returns>
-    private static bool IsDeclaredInFlatExceptionsFolder(INamedTypeSymbol type, bool isKernel)
+    private static bool IsDeclaredInFlatExceptionsFolder(INamedTypeSymbol type)
     {
         if (type.ContainingType is not null)
         {
@@ -148,7 +138,7 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             }
 
             sawSourceFile = true;
-            if (!IsFlatExceptionsFile(location.SourceTree.FilePath, isKernel))
+            if (!IsFlatExceptionsFile(location.SourceTree.FilePath))
             {
                 return false;
             }
@@ -157,11 +147,10 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         return sawSourceFile;
     }
 
-    /// <summary>Returns true when the path ends Domain/{Aggregate}/Exceptions/{File}.generated.cs in a module (or Domain/Exceptions/{File}.cs in a Kernel project) with no folder between Exceptions and the file; otherwise false.</summary>
+    /// <summary>Returns true when the path ends Domain/{Aggregate}/Exceptions/{File}.cs or Domain/Exceptions/{File}.cs with no folder between Exceptions and the file; otherwise false.</summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
-    /// <param name="isKernel">Whether the compilation belongs to a shared Kernel assembly.</param>
     /// <returns>True for a file directly in a flat Exceptions folder.</returns>
-    private static bool IsFlatExceptionsFile(string? filePath, bool isKernel)
+    private static bool IsFlatExceptionsFile(string? filePath)
     {
         if (string.IsNullOrEmpty(filePath))
         {
@@ -177,9 +166,8 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             }
         }
 
-        if (isKernel
-            && segments.Count >= 3
-            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.Ordinal)
+        if (segments.Count >= 3
+            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
             && segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal)
             && segments[segments.Count - 3].Equals("Domain", StringComparison.Ordinal))
         {
@@ -187,7 +175,7 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         }
 
         if (segments.Contains("Rulebooks")
-            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.Ordinal))
+            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -197,7 +185,7 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             return false;
         }
 
-        if (!segments[segments.Count - 1].EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+        if (!segments[segments.Count - 1].EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
             || !segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal)
             || !segments[segments.Count - 4].Equals("Domain", StringComparison.Ordinal))
         {

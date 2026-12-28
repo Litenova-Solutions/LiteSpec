@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1025: an abstract closed-set record in Domain exposes a string Code property and a static FromCode or TryFromCode factory returning the closed-set type.</summary>
+/// <summary>LS1025: a scalar (payload-free) abstract closed-set record in Domain exposes a string Code property and a static FromCode or TryFromCode factory returning the closed-set type. Aggregate lifecycle states (IDomainState / *State) and polymorphic discriminated unions with case-specific payload fields are exempt.</summary>
 /// <follows>litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ClosedSetContractAnalyzer : LayerAnalyzer
@@ -50,7 +50,8 @@ public sealed class ClosedSetContractAnalyzer : LayerAnalyzer
             || type.TypeKind != TypeKind.Class
             || !type.IsRecord
             || !type.IsAbstract
-            || !closedBases.Contains(type))
+            || !closedBases.Contains(type)
+            || IsLifecycleState(type))
         {
             return;
         }
@@ -59,6 +60,27 @@ public sealed class ClosedSetContractAnalyzer : LayerAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1025, type.Locations[0], type.Name));
         }
+    }
+
+    /// <summary>Returns true when the abstract record models an aggregate lifecycle state; otherwise false.</summary>
+    /// <param name="type">The abstract record base under inspection.</param>
+    /// <returns>True when the type implements IDomainState or ends in State; otherwise false.</returns>
+    private static bool IsLifecycleState(INamedTypeSymbol type)
+    {
+        if (type.Name.EndsWith("State", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name.Equals("IDomainState", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the type or an ancestor declares a string Code property; otherwise false.</summary>
@@ -119,15 +141,16 @@ public sealed class ClosedSetContractAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns the abstract record bases that at least one sealed record case derives from.</summary>
+    /// <summary>Returns the abstract record bases that have sealed payload-free cases (excluding polymorphic discriminated unions where a derived case carries case-specific state).</summary>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
-    /// <returns>The abstract record bases with a sealed derived case in the compilation.</returns>
+    /// <returns>The scalar closed-set abstract record bases in the compilation.</returns>
     private static HashSet<INamedTypeSymbol> BuildClosedBases(Compilation compilation)
     {
         var types = new List<INamedTypeSymbol>();
         CollectTypes(compilation.Assembly.GlobalNamespace, types);
 
         var bases = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var polymorphicBases = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 
         foreach (var type in types)
         {
@@ -136,6 +159,7 @@ public sealed class ClosedSetContractAnalyzer : LayerAnalyzer
                 continue;
             }
 
+            var carriesPayload = HasCasePayloadProperties(type);
             for (var ancestor = type.BaseType; ancestor is not null; ancestor = ancestor.BaseType)
             {
                 if (ancestor is INamedTypeSymbol baseType
@@ -144,11 +168,57 @@ public sealed class ClosedSetContractAnalyzer : LayerAnalyzer
                     && baseType.IsAbstract)
                 {
                     bases.Add(baseType);
+                    if (carriesPayload)
+                    {
+                        polymorphicBases.Add(baseType);
+                    }
                 }
             }
         }
 
+        bases.ExceptWith(polymorphicBases);
         return bases;
+    }
+
+    /// <summary>Returns true when a sealed union case declares instance payload properties beyond overrides of base contract properties (such as Code, RatePercent, or RequiresStatutoryNote); otherwise false.</summary>
+    /// <param name="caseType">The sealed derived record case.</param>
+    /// <returns>True when the case introduces its own case-specific data property; otherwise false.</returns>
+    private static bool HasCasePayloadProperties(INamedTypeSymbol caseType)
+    {
+        foreach (var member in caseType.GetMembers())
+        {
+            if (member is IPropertySymbol property
+                && !property.IsStatic
+                && !property.IsImplicitlyDeclared
+                && !property.IsOverride
+                && !property.Name.Equals("EqualityContract", StringComparison.Ordinal)
+                && !property.Name.Equals("Code", StringComparison.Ordinal)
+                && property.SetMethod is not null)
+            {
+                return true;
+            }
+
+            if (member is IPropertySymbol getOnly
+                && !getOnly.IsStatic
+                && !getOnly.IsImplicitlyDeclared
+                && !getOnly.IsOverride
+                && !getOnly.Name.Equals("EqualityContract", StringComparison.Ordinal)
+                && !getOnly.Name.Equals("Code", StringComparison.Ordinal))
+            {
+                // Auto-properties (with compiler backing field) on a case record carry per-case state.
+                foreach (var field in caseType.GetMembers())
+                {
+                    if (field is IFieldSymbol { IsImplicitlyDeclared: true } backing
+                        && backing.AssociatedSymbol is IPropertySymbol associated
+                        && SymbolEqualityComparer.Default.Equals(associated, getOnly))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Collects the types of one namespace and its children.</summary>
