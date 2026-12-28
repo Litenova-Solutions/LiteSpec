@@ -1,7 +1,6 @@
 namespace LiteSpec.Maintain.Validate;
 
 /// <summary>How the validators walk the LiteSpec repository: the files under a folder in stable order, joined paths, and which paths are current standards material.</summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal static class RepositoryWalk
 {
     /// <summary>Gets the comparer that sorts diagnostics ordinally, so their order is identical on every machine.</summary>

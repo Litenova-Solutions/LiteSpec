@@ -6,7 +6,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The compensation checks: a reaction that undoes a committed step names that step's use case in compensates, runs another use case, and answers an event the undone use case does not raise; every committed inline or after-commit effect states its compensating action, and every process step states the command that compensates it, so a failed later step undoes the earlier steps in reverse order.</summary>
-/// <follows>litespec/core/automation#name-the-step-a-compensating-reaction-undoes</follows>
 internal static class CompensationChecks
 {
     /// <summary>The reaction field naming the use case a compensating reaction undoes.</summary>

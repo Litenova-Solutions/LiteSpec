@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior.Contracts;
 
 /// <summary>The contract event shapes: every external-system processes entry names an aggregate with a data class it declares, every module-event and integration-event field is carried by a domain event it translates with the same type and identifies target, and no outbound integration event publishes a personal or sensitive field its external system does not declare in processes.</summary>
-/// <follows>litespec/core/edges#describe-every-integration-event-the-product-sends-or-receives</follows>
 internal static class ContractEventShapes
 {
     /// <summary>Reports an external system processes entry that names no aggregate, or a data class that aggregate does not declare.</summary>

@@ -6,8 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The link direction checks: every link points from its record up to its promise, never down a layer, and every flow step naming a system actor is stood for by an external system.</summary>
-/// <follows>litespec/core/model#write-links-on-the-record-that-points</follows>
-/// <follows>litespec/core/model#point-every-link-up</follows>
 internal static class LinkDirectionChecks
 {
     /// <summary>Reports a link from a higher layer to a lower one, and a flow step naming a system actor no external system represents.</summary>

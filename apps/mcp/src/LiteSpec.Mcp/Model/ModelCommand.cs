@@ -17,7 +17,6 @@ namespace LiteSpec.Cli.Model;
 /// <summary>
 ///     The <c>litespec model</c> command: check, review, format, render, query and edges a consumer's project model.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 static partial class ModelCommand
 {
     /// <summary>The usage text for the model command, printed on help and on usage errors.</summary>

@@ -16,7 +16,6 @@ namespace LiteSpec.Cli.Serve;
 ///     and tests, synced generated files, and the structured JSON packet) that
 ///     <c>litespec_task_packet</c> appends before the raw record fields.
 /// </summary>
-/// <follows>litespec/core/agent#select-task-context</follows>
 #pragma warning disable SA1402 // The partial serve tools hooks live beside the swarm tools in this file by the wave contract.
 static partial class ServeTools
 {
@@ -214,18 +213,11 @@ static partial class ServeTools
         List<string> synced,
         string? traceJson)
     {
-        var matches = JudgmentFor(state, target);
-        var judgment = matches.Where(match => !match.IsChecked).ToList();
-        var checkedCount = matches.Count - judgment.Count;
+        var guidance = GuidanceFor(state, target);
+        var conventionsKept = guidance?.Conventions.ToList() ?? [];
         var neighbours = Neighbours(state.Config, records, target);
         var traceContext = traceJson is null ? null : JsonNode.Parse(traceJson);
 
-        // The packet renders inside PacketCap or not at all: the raw record
-        // fields go first, then the neighbours, then the tail of each kept
-        // section from the lowest priority kept section upward, so the
-        // summary, upstream intent, owned files and judgment provisions
-        // survive before any raw record JSON is trimmed.
-        var judgmentKept = judgment.ToList();
         var upstreamKept = upstream.ToList();
         var implementationKept = implementation.ToList();
         var testsKept = tests.ToList();
@@ -248,6 +240,8 @@ static partial class ServeTools
             {
                 ["target"] = target,
                 ["truncated"] = truncated,
+                ["guide"] = guidance?.Guide,
+                ["skill"] = guidance?.Skill,
                 ["records"] = new JsonArray([.. records.Select(record => (JsonNode?)new JsonObject
                 {
                     ["id"] = record.Id,
@@ -274,13 +268,13 @@ static partial class ServeTools
                 },
                 ["ownedFiles"] = CliJson.Strings([.. ownedFiles.Distinct(StringComparer.Ordinal)]),
                 ["neighbours"] = includeNeighbours ? CliJson.Strings(neighbours) : new JsonArray(),
-                ["judgmentProvisions"] = new JsonArray([.. judgmentKept.Select(match => (JsonNode?)new JsonObject
+                ["roslynRules"] = guidance is null ? new JsonArray() : CliJson.Strings(guidance.RoslynRules.Select(rule => rule.Id).ToList()),
+                ["cliRulesCount"] = guidance?.CliRules.Count ?? 0,
+                ["conventions"] = new JsonArray([.. conventionsKept.Select(entry => (JsonNode?)new JsonObject
                 {
-                    ["id"] = match.Entry.Id,
-                    ["statement"] = match.Statement,
-                    ["reasons"] = CliJson.Strings(match.Reasons),
+                    ["id"] = entry.Id,
+                    ["statement"] = entry.Statement,
                 })]),
-                ["checkedProvisionsOmitted"] = checkedCount,
                 ["traceContext"] = includeTrace ? traceContext?.DeepClone() : null,
                 ["recordFields"] = includeFields
                     ? new JsonArray([.. records.Select(record => (JsonNode?)new JsonObject
@@ -310,9 +304,9 @@ static partial class ServeTools
             return rendered;
         }
 
-        while (judgmentKept.Count > 0)
+        while (conventionsKept.Count > 0)
         {
-            judgmentKept.RemoveAt(judgmentKept.Count - 1);
+            conventionsKept.RemoveAt(conventionsKept.Count - 1);
             rendered = Render();
 
             if (rendered.Length <= PacketCap)

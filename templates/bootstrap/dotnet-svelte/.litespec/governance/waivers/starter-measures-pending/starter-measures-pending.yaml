@@ -1,19 +1,20 @@
 type: waiver
 id: waiver/starter-measures-pending
 title: Starter Measures Pending
-summary: A freshly initialized starter has recorded no passing measure run yet.
+summary: A freshly initialized starter has not yet recorded passing browser measure runs.
 kind: gap
 created: __GAP_CREATED__
 waives:
 - requirement-measure-missing
 appliesTo:
-- requirement/check-in-trail
 - requirement/ui-reflow
 - requirement/ui-target-size
-reason: A freshly initialized starter has executed no measure run, so its measured requirements have no passing run.
-exitWhen: The gap closes when the project runs its route suite and records the passing measures the checks read.
+paths:
+- .litespec/intent/requirements/ui-reflow/ui-reflow.yaml
+- .litespec/intent/requirements/ui-target-size/ui-target-size.yaml
+reason: A freshly initialized starter has not yet executed browser route-suite measure runs.
+exitWhen: The project records passing route-suite checks for reflow and target size.
 expiresOn: __GAP_EXPIRES_ON__
 closedBy:
-- requirement/check-in-trail
 - requirement/ui-reflow
 - requirement/ui-target-size

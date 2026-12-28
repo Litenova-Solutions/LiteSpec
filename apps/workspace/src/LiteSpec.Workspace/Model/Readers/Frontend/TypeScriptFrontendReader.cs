@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model.Readers.Frontend;
 ///     run: the Node reader runs once for every Svelte frontend, and this reader
 ///     takes its own frontend's facts from that run.
 /// </summary>
-/// <follows>litespec/packs/svelte/structure#mark-each-web-route-entry-with-its-screen</follows>
 sealed class TypeScriptFrontendReader : IFrontendReader
 {
     /// <summary>The frontend this reader takes its facts for.</summary>

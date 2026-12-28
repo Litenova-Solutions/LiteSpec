@@ -9,7 +9,6 @@ namespace LiteSpec.Analyzers.LayerMap;
 ///     Whether a rule applies to one file: the rule's layer predicate over the
 ///     file's layer. Built once per compilation; every analysis action gates through it.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal sealed class FileScope
 {
     /// <summary>Initializes a new instance of the <see cref="FileScope"/> class.</summary>

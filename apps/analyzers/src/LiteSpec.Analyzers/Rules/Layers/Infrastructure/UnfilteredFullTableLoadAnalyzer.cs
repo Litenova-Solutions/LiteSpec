@@ -11,7 +11,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
 /// <summary>LS2053: a load call over Set, Query or a DbSet property filters with a Where predicate before LoadListAsync, LoadListForWriteAsync, ToListAsync or ToList, unless a Take bounds it (for list loads only inside a cursor-paged job).</summary>
-/// <follows>litespec/core/backend-application#project-queries-directly</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UnfilteredFullTableLoadAnalyzer : LayerAnalyzer
 {

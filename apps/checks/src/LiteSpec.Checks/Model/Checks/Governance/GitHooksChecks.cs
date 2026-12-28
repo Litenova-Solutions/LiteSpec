@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model.Checks.Governance;
 ///     parsing the repository configuration file directly, so the check answers the same in a
 ///     plain folder with a <c>.git</c> folder as in a spawned git process.
 /// </summary>
-/// <follows>litespec/core/waivers#record-accepted-gaps-as-waivers</follows>
 internal static class GitHooksChecks
 {
     /// <summary>The folder the shipped enforcement hooks sit in, from the project root.</summary>

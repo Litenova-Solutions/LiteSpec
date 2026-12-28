@@ -7,7 +7,6 @@ namespace LiteSpec.Standards;
 ///     a byte order mark removed where a reader needs it gone, and forward slashes in
 ///     every path a message or a record shows.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 public static class FileText
 {
     /// <summary>Reads a file as UTF-8 text. A byte order mark stays in the text; <see cref="TrimBom"/> removes it.</summary>

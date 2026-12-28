@@ -3,7 +3,6 @@ using System;
 namespace LiteSpec.Model;
 
 /// <summary>Writes a <see cref="MarkStyle" /> back to its project file value.</summary>
-/// <follows>litespec/core/model#declare-one-mark-style</follows>
 public static class MarkStyleExtensions
 {
     /// <summary>Returns <c>xml</c>, <c>attribute</c>, <c>typed</c>, or <c>comment</c> for the style.</summary>

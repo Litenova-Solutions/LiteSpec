@@ -15,14 +15,23 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>
 ///     The aggregate part parity check: the parts an aggregate record declares in
-///     <c>parts</c> match the types the Domain code implements for that aggregate, one
-///     class in its <c>Entities/</c> folder per part with <c>identity: true</c> and one
-///     record in its <c>Values/</c> folder per part without an identity, named for the
-///     aggregate root and the part, with no part type left undocumented.
+///     <c>parts</c> match the types the Domain code implements directly under the
+///     aggregate folder or inside PascalCase concept folders (excluding universal
+///     lifecycle folders such as <c>States/</c>, <c>Events/</c>, <c>Exceptions/</c>,
+///     and <c>Policies/</c>).
 /// </summary>
-/// <follows>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</follows>
 internal static class AggregatePartParityCheck
 {
+    /// <summary>Lifecycle and mechanical folders whose types are not aggregate data parts.</summary>
+    private static readonly HashSet<string> NonPartFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "States",
+        "Events",
+        "Exceptions",
+        "Policies",
+        "Identifiers",
+    };
+
     /// <summary>Reports aggregate-part-drift.</summary>
     /// <param name="model">The loaded project model that holds every aggregate record, each aggregate root element and the project configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -53,38 +62,41 @@ internal static class AggregatePartParityCheck
                 : [];
 
             var parts = new List<string>();
+            var expectedNames = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var part in declared)
             {
-                var kind = part.Identity ? "Entities" : "Values";
-                var expected = root.Class + part.Pascal;
+                var expected = ExpectedTypeName(root.Class, part.Pascal);
+                expectedNames.Add(expected);
 
-                if (!implemented.Any(done => done.Kind == kind && done.Name == expected))
+                var match = implemented.Any(done =>
+                    string.Equals(done.Name, expected, StringComparison.Ordinal)
+                    && (part.Identity ? done.IsEntity : !done.IsEntity));
+
+                if (!match)
                 {
                     parts.Add(part.Identity
-                        ? $"declares identity part '{part.Written}' but no '{expected}' class implements it in Entities/"
-                        : $"declares part '{part.Written}' but no '{expected}' record implements it in Values/");
+                        ? $"declares identity part '{part.Written}' but no '{expected}' entity class implements it under '{Path.GetFileName(root.Folder)}/'"
+                        : $"declares part '{part.Written}' but no '{expected}' value record implements it under '{Path.GetFileName(root.Folder)}/'");
                 }
             }
 
             foreach (var done in implemented)
             {
-                if (done.Name == root.Class)
+                if (done.Name == root.Class || expectedNames.Contains(done.Name))
                 {
                     continue;
                 }
 
-                var segment = done.Name.StartsWith(root.Class, StringComparison.Ordinal)
-                    ? done.Name[root.Class.Length..]
-                    : done.Name;
-                var identity = done.Kind == "Entities";
-
-                if (!declared.Any(part => part.Identity == identity && part.Pascal == segment))
+                // Concrete sealed cases of a polymorphic union whose base record is a declared part belong to that part.
+                if (done.BaseTypeName is { Length: > 0 } baseName && expectedNames.Contains(baseName))
                 {
-                    parts.Add(identity
-                        ? $"type '{done.Name}' in Entities/ implements an identity part no declared part names"
-                        : $"type '{done.Name}' in Values/ implements a part no declared part names");
+                    continue;
                 }
+
+                parts.Add(done.IsEntity
+                    ? $"type '{done.Name}' implements an identity part no declared part names"
+                    : $"type '{done.Name}' implements a value part no declared part names");
             }
 
             if (parts.Count == 0)
@@ -98,6 +110,15 @@ internal static class AggregatePartParityCheck
                 aggregate.File, aggregate.Line, SubjectOf(aggregate)));
         }
     }
+
+    /// <summary>Computes the expected root-prefixed C# type name without duplicating the root prefix.</summary>
+    /// <param name="rootClass">The aggregate root class name.</param>
+    /// <param name="partPascal">The declared part name in PascalCase.</param>
+    /// <returns>The expected C# type name.</returns>
+    private static string ExpectedTypeName(string rootClass, string partPascal) =>
+        partPascal.StartsWith(rootClass, StringComparison.Ordinal)
+            ? partPascal
+            : rootClass + partPascal;
 
     /// <summary>The aggregate root each aggregate record carries in code: its class and folder, by aggregate identifier.</summary>
     /// <param name="model">The loaded project model that holds each aggregate root element and its marks.</param>
@@ -159,10 +180,10 @@ internal static class AggregatePartParityCheck
         return declared;
     }
 
-    /// <summary>Every part type the Domain code implements in the Entities or Values folder of each aggregate root, by root folder.</summary>
+    /// <summary>Every part type implemented inside each aggregate root folder or its PascalCase concept folders.</summary>
     /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
     /// <param name="roots">The aggregate roots whose folders bound the part types.</param>
-    /// <returns>Each top-level part type with its folder kind, name, file and line, by root folder, in file order.</returns>
+    /// <returns>Each top-level part type with its entity flag, name, base type name, file, and line, by root folder.</returns>
     private static Dictionary<string, List<ImplementedPart>> ImplementedPartsOf(
         ProjectModel model, Dictionary<string, RootFact> roots)
     {
@@ -200,9 +221,7 @@ internal static class AggregatePartParityCheck
                 }
 
                 var relative = PathText.Relative(folder, source.File).Split('/');
-                var kind = relative.Length > 1 ? relative[0] : string.Empty;
-
-                if (kind != "Entities" && kind != "Values")
+                if (relative.Length > 1 && NonPartFolders.Contains(relative[0]))
                 {
                     continue;
                 }
@@ -223,16 +242,18 @@ internal static class AggregatePartParityCheck
                         continue;
                     }
 
-                    // An identity part is an Entities class and a value part is a Values
-                    // record; an interface, struct or enum in either folder implements no part.
-                    if (kind == "Entities" && declared is not ClassDeclarationSyntax
-                        || kind == "Values" && declared is not RecordDeclarationSyntax)
+                    if (declared is not (ClassDeclarationSyntax or RecordDeclarationSyntax))
                     {
                         continue;
                     }
 
+                    var isEntity = declared is ClassDeclarationSyntax;
+                    var baseTypeName = declared.BaseList?.Types
+                        .Select(static t => t.Type.ToString().Split('.').Last())
+                        .FirstOrDefault(static name => !name.StartsWith('I') || (name.Length > 1 && !char.IsUpper(name[1])));
+
                     var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
-                    implemented.Add(new ImplementedPart(kind, declared.Identifier.ValueText, source.File, line));
+                    implemented.Add(new ImplementedPart(isEntity, declared.Identifier.ValueText, baseTypeName, source.File, line));
                 }
             }
         }
@@ -276,20 +297,21 @@ internal static class AggregatePartParityCheck
     }
 
     /// <summary>One aggregate root element: its class and the folder its file sits in.</summary>
-    /// <param name="Class">The root type name, such as Loan.</param>
+    /// <param name="Class">The root type name, such as ExpenseClaim.</param>
     /// <param name="Folder">The folder holding the root file.</param>
     private sealed record RootFact(string Class, string Folder);
 
     /// <summary>One declared aggregate part: its name as written, in PascalCase, and whether it carries its own identity.</summary>
     /// <param name="Written">The part name as the aggregate record writes it.</param>
-    /// <param name="Pascal">The part name in PascalCase, as its type name carries it after the root name.</param>
-    /// <param name="Identity">Whether the part carries its own identity, so its type is an Entities class.</param>
+    /// <param name="Pascal">The part name in PascalCase.</param>
+    /// <param name="Identity">Whether the part carries its own identity.</param>
     private sealed record DeclaredPart(string Written, string Pascal, bool Identity);
 
     /// <summary>One part type found in Domain code.</summary>
-    /// <param name="Kind">The folder holding the type: Entities or Values.</param>
-    /// <param name="Name">The type name, such as LoanLedgerEntry.</param>
+    /// <param name="IsEntity">Whether the type is a class implementing an identity part.</param>
+    /// <param name="Name">The type name, such as ExpenseClaimTitle.</param>
+    /// <param name="BaseTypeName">Optional base class or record name for polymorphic union cases.</param>
     /// <param name="File">The absolute file path of the type declaration.</param>
     /// <param name="Line">The 1-based line of the type name.</param>
-    private sealed record ImplementedPart(string Kind, string Name, string File, int Line);
+    private sealed record ImplementedPart(bool IsEntity, string Name, string? BaseTypeName, string File, int Line);
 }

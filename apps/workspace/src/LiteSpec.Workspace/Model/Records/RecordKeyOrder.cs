@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model.Records;
 ///     schema order, the shared links, then the entries. A key the order does
 ///     not name keeps its written place after the named keys.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class RecordKeyOrder
 {
     /// <summary>The keys that open every record.</summary>

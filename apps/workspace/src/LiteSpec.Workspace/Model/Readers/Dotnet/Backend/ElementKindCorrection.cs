@@ -14,7 +14,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     the namespace-qualified names of one read, and names a module-event contract
 ///     technical by its mark.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class ElementKindCorrection
 {
     /// <summary>The record id prefix a module event mark names.</summary>

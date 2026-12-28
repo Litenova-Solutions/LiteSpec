@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Verify.Full;
 ///     The JSON report one full verification run writes: the overall status and one entry per
 ///     stage, under .litespec/verify/full-report.json.
 /// </summary>
-/// <follows>litespec/core/release#report-verification-exactly</follows>
 internal static class FullVerifyReport
 {
     /// <summary>The report file path under the consumer root.</summary>

@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model.Code;
 ///     the type, a type in the Kernel belongs to the kernel, and anything else is orphaned.
 ///     A marked type is never a part.
 /// </summary>
-/// <follows>litespec/core/backend-domain#place-every-part-type-in-its-aggregates-folder</follows>
 static class Parts
 {
     /// <summary>Computes the parts map onto the model, keys and entries sorted.</summary>
@@ -236,7 +235,6 @@ static class Parts
     /// <param name="folder">The folder that holds the type.</param>
     /// <param name="domain">The Domain scope folder the type sits under.</param>
     /// <returns>The grouping key of the module folder, or null when the type sits in none of them.</returns>
-    /// <follows>litespec/core/backend-domain#use-stateless-domain-services-for-ownerless-rules</follows>
     private static string? ModuleDomainFolder(string folder, string domain)
     {
         var segments = Path.GetRelativePath(domain, folder)

@@ -11,8 +11,6 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Model.Ui;
 
 /// <summary>One in-process validation run: the errors it collects.</summary>
-/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</follows>
-/// <follows>litespec/packs/svelte/ui-package#define-the-theme-once-in-the-application-stylesheet</follows>
 sealed class UiSession
 {
     /// <summary>

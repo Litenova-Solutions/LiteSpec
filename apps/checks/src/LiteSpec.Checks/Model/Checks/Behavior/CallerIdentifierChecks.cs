@@ -9,7 +9,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The caller-identifier checks: every required caller-supplied identifier is returned by a query the caller reaches through the same entry point, or by a query of its module when no entry point reaches it.</summary>
-/// <follows>litespec/core/use-cases#return-every-caller-supplied-identifier-from-a-reachable-query</follows>
 internal static class CallerIdentifierChecks
 {
     /// <summary>A placeholder in an idempotency key template, written between braces.</summary>

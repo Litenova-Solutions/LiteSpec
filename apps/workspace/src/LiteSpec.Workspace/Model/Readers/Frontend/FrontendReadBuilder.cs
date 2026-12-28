@@ -20,7 +20,6 @@ namespace LiteSpec.Cli.Model.Readers.Frontend;
 ///     Each route's screen links ride along as link patterns for the screen
 ///     checks to match against the screen records.
 /// </summary>
-/// <follows>litespec/packs/svelte/structure#mark-each-web-route-entry-with-its-screen</follows>
 static class FrontendReadBuilder
 {
     /// <summary>Builds the screen read for one frontend from its facts.</summary>

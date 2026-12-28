@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>Finds the pipeline definition files of a use case: in its Definitions folder, or beside its handler.</summary>
-/// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
 internal static class DefinitionFiles
 {
     /// <summary>The optional subfolder of an Application use case folder that holds its pipeline definitions.</summary>

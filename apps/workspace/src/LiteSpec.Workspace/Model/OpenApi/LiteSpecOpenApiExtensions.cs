@@ -5,7 +5,6 @@ namespace LiteSpec.Cli.Model.OpenApi;
 ///     shared across OpenAPI transformers, <c>ApiOperationChecks</c>, <c>WebApiTransportRenderer</c>,
 ///     <c>SvelteHooksRenderer</c>, and browser scenario proof harnesses.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class LiteSpecOpenApiExtensions
 {
     /// <summary>Operation extension naming the canonical use-case record identifier, such as <c>use-case/spending.submit-expense</c>.</summary>

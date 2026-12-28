@@ -6,7 +6,6 @@ namespace LiteSpec.Cli.Model.Records;
 /// <summary>
 ///     One record: a page, an entry on a page, a term, or a derived generic result.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed class Record : IRecordFields
 {
     /// <summary>Gets the record type, kebab-case.</summary>

@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Sync;
 ///     chunked <c>fuse check &lt;paths&gt; --brief</c> verification over generated C# files
 ///     written by <c>litespec sync --verify</c>.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class SyncVerifyRunner
 {
     /// <summary>The default character budget per <c>fuse check</c> invocation to stay well below OS command-line limits.</summary>

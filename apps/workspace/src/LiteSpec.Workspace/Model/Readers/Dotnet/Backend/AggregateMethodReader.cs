@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Text;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>Reads the public methods of every aggregate root a file declares.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class AggregateMethodReader
 {
     /// <summary>

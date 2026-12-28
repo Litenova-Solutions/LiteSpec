@@ -8,7 +8,6 @@ namespace LiteSpec.Model;
 ///     A file's layer is its top folder in the module: Domain, Application,
 ///     Ports, Infrastructure or WebApi.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class ArchitectureLayerResolver
 {
     /// <summary>The analyzer config key the package's build props make visible.</summary>

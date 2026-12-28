@@ -14,7 +14,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     readers, each record link from the mark the code carries, failure codes from Code
 ///     members, and comments as text.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 sealed class DotnetBackendReader : IBackendReader
 {
     /// <summary>Reads every configured source root, parsing each file once.</summary>

@@ -17,7 +17,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     location, and rewrites a numeric literal initializer on the same declaration
 ///     with the decimal suffix. Fix All replaces every reported type in scope.
 /// </summary>
-/// <follows>litespec/core/backend-domain#keep-binary-floating-point-out-of-exact-quantities</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ReplaceFloatingPointWithDecimalCodeFixProvider))]
 [Shared]
 public sealed class ReplaceFloatingPointWithDecimalCodeFixProvider : CodeFixProvider

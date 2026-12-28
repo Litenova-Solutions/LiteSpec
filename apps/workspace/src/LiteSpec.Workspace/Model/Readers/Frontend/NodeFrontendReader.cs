@@ -17,7 +17,6 @@ namespace LiteSpec.Cli.Model.Readers.Frontend;
 ///     <c>reader-missing</c> cause. The reader is qualified when its
 ///     handshake matched; nothing in <c>.litespec/project.yaml</c> disqualifies it.
 /// </summary>
-/// <follows>litespec/packs/svelte/structure#mark-each-web-route-entry-with-its-screen</follows>
 static class NodeFrontendReader
 {
     /// <summary>The frontend facts protocol version this CLI speaks.</summary>

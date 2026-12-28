@@ -8,7 +8,6 @@ namespace LiteSpec.Standards;
 ///     <see cref="YamlText"/>, any other file as JSON, and both arrive as the same node tree, so a
 ///     reader and the schema evaluator never see which syntax the file used.
 /// </summary>
-/// <follows>litespec/core/scope#write-every-hand-written-litespec-file-in-yaml</follows>
 public static class RecordText
 {
     /// <summary>Reads a data file.</summary>

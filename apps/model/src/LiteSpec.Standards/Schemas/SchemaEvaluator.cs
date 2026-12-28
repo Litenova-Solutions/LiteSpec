@@ -21,7 +21,6 @@ namespace LiteSpec.Standards;
 ///     with the fewest errors, with every shape's first failure behind verbose. A schema
 ///     listing a rejected field in <c>x-rejected-fields</c> names the field to use instead.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal static class SchemaEvaluator
 {
     /// <summary>How deep references and subschemas may nest before the evaluation stops, so a reference cycle that consumes no instance ends.</summary>

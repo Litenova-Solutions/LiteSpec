@@ -18,7 +18,6 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     stating their <c>page.goto</c> targets and screen annotations, covers
 ///     every non-waived screen record for the frontend.
 /// </summary>
-/// <follows>litespec/core/ui-verification#run-route-health-on-every-route</follows>
 sealed class RouteCoverageChecks
 {
     /// <summary>The state of the run.</summary>
@@ -176,7 +175,7 @@ sealed class RouteCoverageChecks
 
                 foreach (var file in files)
                 {
-                    session.Add("ui-route-suite-missing", $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route '{PathText.Relative(session.Root, file)}' has no route suite at '{expected}'", file);
+                    session.Add("ui-route-suite-missing", $"{label}: route '{PathText.Relative(session.Root, file)}' has no route suite at '{expected}'", file);
                 }
             }
         }
@@ -365,8 +364,8 @@ sealed class RouteCoverageChecks
 
                 var shownRoute = route is { Length: > 0 } ? route : "(missing route)";
                 var message = hasSpec
-                    ? $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: Playwright route suite does not cover screen '{screen.Id}' ({shownRoute})"
-                    : $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: screen '{screen.Id}' has no route-suite.json covering route '{shownRoute}'";
+                    ? $"{label}: Playwright route suite does not cover screen '{screen.Id}' ({shownRoute})"
+                    : $"{label}: screen '{screen.Id}' has no route-suite.json covering route '{shownRoute}'";
                 session.Add(
                     "ui-route-suite-missing",
                     message,
@@ -388,7 +387,7 @@ sealed class RouteCoverageChecks
         {
             session.Add(
                 "ui-route-suite-missing",
-                $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' could not be parsed ({exception.Message})",
+                $"{label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' could not be parsed ({exception.Message})",
                 suiteJson);
             return;
         }
@@ -397,7 +396,7 @@ sealed class RouteCoverageChecks
         {
             session.Add(
                 "ui-route-suite-missing",
-                $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' must hold a JSON object",
+                $"{label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' must hold a JSON object",
                 suiteJson);
             return;
         }
@@ -406,7 +405,7 @@ sealed class RouteCoverageChecks
         {
             session.Add(
                 "ui-route-suite-missing",
-                $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' recorded a failing run",
+                $"{label}: route-suite.json at '{PathText.Relative(session.Root, suiteJson)}' recorded a failing run",
                 suiteJson);
         }
 
@@ -431,7 +430,7 @@ sealed class RouteCoverageChecks
             var shownRoute = route is { Length: > 0 } ? route : "(missing route)";
             session.Add(
                 "ui-route-suite-missing",
-                $"[litespec/core/ui-verification#run-route-health-on-every-route] {label}: route-suite.json does not cover screen '{screen.Id}' ({shownRoute})",
+                $"{label}: route-suite.json does not cover screen '{screen.Id}' ({shownRoute})",
                 screen.File,
                 screen.Line,
                 screen.Id);

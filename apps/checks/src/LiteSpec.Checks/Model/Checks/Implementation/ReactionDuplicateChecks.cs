@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     type, and one handler shape with its dispatched command never repeats under distinct reactions.
 ///     Partial declarations of one handler class count once.
 /// </summary>
-/// <follows>litespec/packs/dotnet/application#subscribe-each-reaction-handler-to-its-declared-triggers</follows>
 internal static class ReactionDuplicateChecks
 {
     /// <summary>Reports duplicate handlers of one reaction and event, and copied handler shapes across reactions.</summary>

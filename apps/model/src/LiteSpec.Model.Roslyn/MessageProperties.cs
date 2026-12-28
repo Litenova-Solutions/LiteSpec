@@ -13,7 +13,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     contract checks read this, so the message a handler takes meets the input its use case
 ///     declares, field by field, and the result it returns meets the declared output.
 /// </summary>
-/// <follows>litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification</follows>
 public static class MessageProperties
 {
     /// <summary>One public instance property: its name with its type as written.</summary>

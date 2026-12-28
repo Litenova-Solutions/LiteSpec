@@ -6,7 +6,6 @@ namespace LiteSpec.Model;
 ///     Project convention identifiers: <c>&lt;project&gt;/conventions#&lt;slug&gt;</c>, the form a
 ///     follows or proves mark names when code follows a standing project rule.
 /// </summary>
-/// <follows>litespec/core/system#point-every-technical-class-up-to-its-record-or-choice</follows>
 public static class ConventionIds
 {
     /// <summary>Whether the identifier names a project convention: one project segment, then <c>conventions#</c> and a slug.</summary>

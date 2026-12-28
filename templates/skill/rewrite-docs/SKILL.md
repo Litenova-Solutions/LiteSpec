@@ -25,7 +25,7 @@ An authoritative source, such as the standard that defines a term, tells you whe
 
 Before drafting, write the fact inventory for the page: requirements and their strength, permissions, conditions, exceptions, scope, dependency direction, placement rules, defined terms, commands, paths, identifiers, field names, finding codes, and the meaning of each example.
 
-Keep required structure: section headings, metadata, provision IDs, strength lines, statements, rationales, examples, and links with their anchors.
+Keep required structure: section headings, metadata, rule IDs, requirement strength, statements, rationales, examples, and links with their anchors.
 
 Small wording changes can change a rule:
 
@@ -77,7 +77,7 @@ Keep each condition when you split a long paragraph into one part per task.
 
 ## Match the Rewrite to the Page Type
 
-For a standard or reference page, state the subject and scope directly, keep definitions and constraints close to the rules they explain, and keep normative wording and provision fields exact.
+For a standard or reference page, state the subject and scope directly, keep definitions and constraints close to the rules they explain, and keep normative wording and rule metadata exact.
 
 For a guide, organize around the task, put prerequisites before instructions, and state expected results and relevant failure cases.
 

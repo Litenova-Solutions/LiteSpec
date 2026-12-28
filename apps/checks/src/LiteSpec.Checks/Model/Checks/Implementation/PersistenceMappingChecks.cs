@@ -19,9 +19,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     destructive migration operation is linked to a migration record or a waiver, and each aggregate
 ///     that raises domain events is registered for harvesting or Platform outbox delivery.
 /// </summary>
-/// <follows>litespec/core/backend-persistence#enforce-uniqueness-in-the-store</follows>
-/// <follows>litespec/core/backend-persistence#control-production-schema-changes</follows>
-/// <follows>litespec/core/outbox#decide-every-domain-event-outcome</follows>
 internal static class PersistenceMappingChecks
 {
     /// <summary>Reports uniqueness-index-missing, conflict-map-drift, migration-destructive-unwaived and outbox-harvest-missing.</summary>

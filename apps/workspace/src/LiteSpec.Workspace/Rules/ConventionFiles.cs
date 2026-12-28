@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Rules;
 ///     <c>.litespec/governance/conventions/</c>, each with an identifier,
 ///     a strength, a scope glob, and a default.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal sealed class ConventionFiles
 {
     /// <summary>One loaded convention with where its scope is stated.</summary>

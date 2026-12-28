@@ -34,7 +34,6 @@ internal static partial class ClosedFolderChecks
     /// </summary>
     /// <param name="model">The loaded project model that holds every declared module and the consumer configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckSolutionProjects(ProjectModel model, List<Finding> findings)
     {
         var config = model.Config;
@@ -109,7 +108,6 @@ internal static partial class ClosedFolderChecks
     /// <summary>Reports every project under the withheld proof folder outside its closed project folders: one withheld test project folder per project file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckWithheldProjects(ConsumerConfig config, List<Finding> findings)
     {
         var withheld = Path.Combine(config.Root, ".litespec", "proof", "withheld");
@@ -144,7 +142,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="workspacePaths">The normalized relative paths the workspace entries declare.</param>
     /// <returns>The closed-folder projects under <c>deploy/</c>, in read order.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static List<string> CheckDeploymentProjects(ConsumerConfig config, string product, List<Finding> findings, IReadOnlyList<string> workspacePaths)
     {
         var deployRoot = Path.Combine(config.Root, "deploy");
@@ -600,7 +597,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="project">The absolute host project file.</param>
     /// <param name="hostKind">The host kind, <c>WebApi</c> or <c>Worker</c>.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckHostProject(ConsumerConfig config, string project, string hostKind, List<Finding> findings)
     {
         var document = LoadProjectOrNull(project);
@@ -638,7 +634,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="shortcutFolders">The absolute DevelopmentShortcuts project folders.</param>
     /// <param name="hosts">The host folders, project files and kinds that passed the closed folder check.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckDevelopmentShortcutReferences(
         ConsumerConfig config,
         HashSet<string> shortcutFolders,
@@ -716,7 +711,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="hostFolder">The absolute host folder.</param>
     /// <param name="hostProject">The absolute host project file.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckHostProgramGuard(ConsumerConfig config, string hostFolder, string hostProject, List<Finding> findings)
     {
         var program = Path.Combine(hostFolder, "Program.cs");
@@ -888,7 +882,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="rulebookModels">The rulebook model folder names on disk.</param>
     /// <param name="workspacePaths">The normalized relative paths the workspace entries declare.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckProjectsOutsideClosedFolders(
         ProjectModel model,
         string apiRoot,
@@ -1004,7 +997,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="apiRoot">The absolute <c>apps/api/</c> folder.</param>
     /// <param name="closedProjects">The closed-folder project files on disk.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckSolutionFileParity(ProjectModel model, string apiRoot, List<string> closedProjects, List<Finding> findings)
     {
         var config = model.Config;
@@ -1197,7 +1189,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="projects">The closed-folder project files to audit.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckProjectCompileItems(ConsumerConfig config, List<string> projects, List<Finding> findings)
     {
         foreach (var project in projects.Distinct(StringComparer.OrdinalIgnoreCase))

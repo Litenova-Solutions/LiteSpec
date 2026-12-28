@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Model.Checks.Governance;
 ///     writes for the carried release, and the skill copy under <c>.agents/skills/</c>
 ///     matches what the carried release generates.
 /// </summary>
-/// <follows>litespec/core/agent#keep-the-agent-protocol-current</follows>
 internal static class AgentProtocolChecks
 {
     /// <summary>The finding code for an <c>AGENTS.md</c> with no region.</summary>

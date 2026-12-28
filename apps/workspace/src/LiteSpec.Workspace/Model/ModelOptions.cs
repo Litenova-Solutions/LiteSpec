@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model;
 ///     parallel worker owns, the <c>--changed</c> base the changed files are read against,
 ///     and the <c>--module</c> name the backend read is limited to.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 static class ModelOptions
 {
     /// <summary>The <c>--only-paths</c> flag: every following path belongs to it until the next option.</summary>

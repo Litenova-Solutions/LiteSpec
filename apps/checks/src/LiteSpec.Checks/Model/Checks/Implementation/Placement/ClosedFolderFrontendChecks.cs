@@ -1117,7 +1117,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The consumer configuration the check reads.</param>
     /// <param name="i18n">The absolute <c>i18n/</c> folder.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/svelte/data#keep-dictionaries-in-one-folder-per-locale</follows>
     private static void CheckLocaleFolders(ConsumerConfig config, string i18n, List<Finding> findings)
     {
         foreach (var file in ChildFiles(i18n))

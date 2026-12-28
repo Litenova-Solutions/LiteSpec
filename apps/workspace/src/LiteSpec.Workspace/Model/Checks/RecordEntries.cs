@@ -5,7 +5,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model.Checks;
 
 /// <summary>Reads the values the checks judge out of records: string fields, id links, exception and effect entries, reaction triggers, aggregate transitions and data, and the screens and claims they reach.</summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class RecordEntries
 {
     /// <summary>The declared data scope of an aggregate, defaulting to <c>tenant</c>.</summary>

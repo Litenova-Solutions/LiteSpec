@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The freshness decider check: a decidedBy names the command use case or aggregate that decides the figure, in the module that owns the figure's source.</summary>
-/// <follows>litespec/core/use-cases#name-the-use-case-that-decides-a-stale-figure</follows>
 internal static class FreshnessChecks
 {
     /// <summary>The freshness field naming the use case or aggregate that decides the figure.</summary>

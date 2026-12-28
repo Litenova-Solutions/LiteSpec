@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Serve;
 ///     stops listening and deletes its socket files when the session ends. Fuse owns
 ///     C# compiler diagnostics; this server never reports them.
 /// </summary>
-/// <follows>litespec/core/agent#select-task-context</follows>
 public static partial class ServeCommand
 {
     /// <summary>The usage text for the serve command, printed on help and on usage errors.</summary>

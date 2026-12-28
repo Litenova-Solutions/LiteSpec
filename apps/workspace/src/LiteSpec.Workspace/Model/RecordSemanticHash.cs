@@ -5,7 +5,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model;
 
 /// <summary>Computes the stable eight-character semantic hash of a specification record.</summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 internal static class RecordSemanticHash
 {
     /// <summary>Fields the semantic hash skips: identity and nested entries, which carry their own hash.</summary>

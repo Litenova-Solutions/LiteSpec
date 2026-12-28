@@ -22,7 +22,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckPublicUseCaseFiles(ConsumerConfig config, string modulesRoot, IReadOnlyList<string> allRoots, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, List<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings, ProjectModel? model = null)
     {
         if (publicUseCases.Count == 0)
@@ -214,7 +213,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="useCases">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/core/backend-architecture#give-each-use-case-its-own-models</follows>
     private static void CheckMessageFiles(ConsumerConfig config, string modulesRoot, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string Name)> domainTypes, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, List<Finding> findings, ProjectModel? model = null)
     {
         var single = SourceRoots.IsSingleModulesProject(modulesRoot);
@@ -275,9 +273,9 @@ internal static partial class ClosedFolderChecks
             var layer = suffix is "Request.cs" or "Response.cs" ? "WebApi" : suffix is "McpToolInput.cs" or "McpToolOutput.cs" ? "Mcp" : "Application";
             var useCaseFolder = Naming.Pascal(match.Name);
             var home = layer == "Application" && match.Aggregate is null
-                ? $"Application/UseCases/Module/{useCaseFolder}"
+                ? $"Application/Module/{useCaseFolder}"
                 : layer == "Application"
-                    ? $"Application/UseCases/{ExpectedOf(aggregates, match.Module, match.Aggregate!)}/{useCaseFolder}"
+                    ? $"Application/{ExpectedOf(aggregates, match.Module, match.Aggregate!)}/{useCaseFolder}"
                     : match.Aggregate is null
                         ? $"{layer}/Module/{useCaseFolder}"
                         : $"{layer}/{ExpectedOf(aggregates, match.Module, match.Aggregate)}/{useCaseFolder}";

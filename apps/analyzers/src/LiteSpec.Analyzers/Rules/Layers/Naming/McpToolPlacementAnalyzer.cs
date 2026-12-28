@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Naming;
 
 /// <summary>LS2056: an MCP tool adapter or MCP transport type lives in the module Mcp folder, never under WebApi.</summary>
-/// <follows>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class McpToolPlacementAnalyzer : LayerAnalyzer
 {

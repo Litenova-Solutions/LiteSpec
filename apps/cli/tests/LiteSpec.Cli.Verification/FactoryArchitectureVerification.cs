@@ -63,8 +63,8 @@ public sealed class FactoryArchitectureVerification
             var errors = new List<string>();
             var warnings = new List<string>();
 
-            var hit = registry.Render(model, new SyncTarget("sample-kind", "dotnet", "src", "Ns", "efcore"), errors, warnings);
-            var miss = registry.Render(model, new SyncTarget("unknown-kind", "dotnet", "src", "Ns", "efcore"), errors, warnings);
+            var hit = registry.Render(model, new SyncTarget("sample-kind", "dotnet", "src", "Ns", "litepersist"), errors, warnings);
+            var miss = registry.Render(model, new SyncTarget("unknown-kind", "dotnet", "src", "Ns", "litepersist"), errors, warnings);
 
             Expect.That(hit.Count).IsEqualTo(1);
             Expect.That(hit[0].AbsolutePath).IsEqualTo("out.cs");
@@ -168,6 +168,34 @@ public sealed class FactoryArchitectureVerification
         var (unknownExit, _, unknownErr) = RunCli(["explain", "does-not-exist"]);
         Expect.That(unknownExit).IsEqualTo(1);
         Expect.That(unknownErr.Contains("Unknown LiteSpec rule", StringComparison.Ordinal)).IsTrue();
+    }
+
+    /// <summary>Verifies <c>litespec record rules</c> resolves owning architecture guides, design skills, and compiled rules without prose provision indexes.</summary>
+    [Test]
+    public static void CliRecordRulesResolvesArchitectureGuidesSkillsAndCompiledRules()
+    {
+        var tempDir = CreateTempConsumer();
+        var domainFile = Path.Combine(tempDir, "apps", "api", "Modules", "Spending", "Claimwick.Spending", "Domain", "ExpenseClaims", "ExpenseClaim.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(domainFile)!);
+        File.WriteAllText(domainFile, "namespace Claimwick.Spending.Domain.ExpenseClaims; internal sealed class ExpenseClaim { }");
+
+        try
+        {
+            var (pathExit, pathOut, _) = RunCli(["record", "rules", "--root", tempDir, domainFile, "--all"]);
+            Expect.That(pathExit).IsEqualTo(0);
+            Expect.That(pathOut.Contains("Guide: docs/architecture/domain.md", StringComparison.Ordinal)).IsTrue();
+            Expect.That(pathOut.Contains("Skill: litespec-domain-design", StringComparison.Ordinal)).IsTrue();
+            Expect.That(pathOut.Contains("LS1002", StringComparison.Ordinal)).IsTrue();
+
+            var (ruleExit, ruleOut, _) = RunCli(["record", "rules", "LS2104"]);
+            Expect.That(ruleExit).IsEqualTo(0);
+            Expect.That(ruleOut.Contains("LS2104:", StringComparison.Ordinal)).IsTrue();
+            Expect.That(ruleOut.Contains("Guide:    docs/architecture/application.md", StringComparison.Ordinal)).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
     }
 
     /// <summary>Verifies the default CLI checker runs disjoint from Roslyn C# style checks and respects unmarked v1 modules.</summary>

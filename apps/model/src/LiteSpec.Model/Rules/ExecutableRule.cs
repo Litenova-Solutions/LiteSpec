@@ -16,7 +16,9 @@ public sealed class ExecutableRule
     /// <param name="guidance">How to fix a violation.</param>
     /// <param name="hasCodeFix">Whether an automated Roslyn <c>CodeFixProvider</c> exists for this rule.</param>
     /// <param name="analyzerClass">The implementing Roslyn analyzer or generator class name, or null for CLI rules.</param>
-    /// <param name="provision">The linked documentation provision identifier when present, or null.</param>
+    /// <param name="docPage">The owning documentation page under <c>docs/</c> without extension (for example <c>architecture/domain</c>), or null.</param>
+    /// <param name="invalidExample">Compact code snippet illustrating a rule violation, or null.</param>
+    /// <param name="validExample">Compact code snippet illustrating compliant code, or null.</param>
     public ExecutableRule(
         string id,
         RuleEngine engine,
@@ -27,7 +29,9 @@ public sealed class ExecutableRule
         string guidance,
         bool hasCodeFix,
         string? analyzerClass = null,
-        string? provision = null)
+        string? docPage = null,
+        string? invalidExample = null,
+        string? validExample = null)
     {
         Id = id;
         Engine = engine;
@@ -38,7 +42,9 @@ public sealed class ExecutableRule
         Guidance = guidance;
         HasCodeFix = hasCodeFix;
         AnalyzerClass = analyzerClass;
-        Provision = provision;
+        DocPage = docPage;
+        InvalidExample = invalidExample;
+        ValidExample = validExample;
     }
 
     /// <summary>Gets the stable rule identifier.</summary>
@@ -68,6 +74,12 @@ public sealed class ExecutableRule
     /// <summary>Gets the implementing Roslyn analyzer class name when enforced by Roslyn.</summary>
     public string? AnalyzerClass { get; }
 
-    /// <summary>Gets the linked provision identifier when declared.</summary>
-    public string? Provision { get; }
+    /// <summary>Gets the owning documentation page under <c>docs/</c> without extension, or null.</summary>
+    public string? DocPage { get; }
+
+    /// <summary>Gets a compact invalid snippet illustrating a violation, or null.</summary>
+    public string? InvalidExample { get; }
+
+    /// <summary>Gets a compact valid snippet illustrating compliant code, or null.</summary>
+    public string? ValidExample { get; }
 }

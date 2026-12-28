@@ -7,7 +7,6 @@ namespace LiteSpec.Model;
 ///     The casing conversions between code names and record identifiers. The CLI, the
 ///     analyzers and the code fixes all convert here, so a name reads the same in each.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 public static class Naming
 {
     /// <summary>The characters that separate the words of a kebab-case or snake_case name.</summary>

@@ -119,7 +119,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="declared">The declared use cases by module, aggregate and name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckUseCasesLevel(ConsumerConfig config, string useCases, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings, ProjectModel? model = null)
     {
         var owned = declared
@@ -204,7 +203,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     private static void CheckReactionsLevel(ConsumerConfig config, string reactions, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
         var wanted = homes
@@ -240,7 +238,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="onFact">The absolute On fact folder under Reactions.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     private static void CheckReactionOnLevel(ConsumerConfig config, string onFact, List<Finding> findings)
     {
         var fact = Path.GetFileName(onFact);
@@ -354,7 +351,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     private static void CheckJobsLevel(ConsumerConfig config, string jobs, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
         var wanted = homes
@@ -384,7 +380,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="job">The absolute job folder under Jobs.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     private static void CheckJobHomeLevel(ConsumerConfig config, string job, List<Finding> findings)
     {
         var name = Path.GetFileName(job);
@@ -442,7 +437,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</follows>
     private static void CheckProcessesLevel(ConsumerConfig config, string processes, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
         var wanted = homes
@@ -497,7 +491,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="homes">The declared trigger, process, notification and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckNotificationsLevel(ConsumerConfig config, string notifications, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
         var wanted = homes
@@ -1024,7 +1017,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="layer">The layer folder holding the use case folder: Application, WebApi or Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
     private static void CheckUseCaseFolder(ConsumerConfig config, string useCase, string layer, List<Finding> findings, ProjectModel? model = null)
     {
         if (string.Equals(layer, "Application", StringComparison.OrdinalIgnoreCase))
@@ -1041,17 +1033,15 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>File name suffixes of the actor files one Application use case folder holds at its root: the handler, validator, mappings, parser, context and context loader entries of the use case root suffixes.</summary>
+    /// <summary>File name suffixes of the actor files one Application use case folder holds at its root: the handler, validator, mappings, and parser entries of the use case root suffixes.</summary>
     private static readonly string[] ActorRootSuffixes =
     [
-        .. ApplicationUseCaseRootSuffixes.Where(suffix => suffix is "Handler.cs" or "Validator.cs" or "Parser.cs" or "Mappings.cs" or "Context.cs" or "ContextLoader.cs"),
+        .. ApplicationUseCaseRootSuffixes.Where(suffix => suffix is "Handler.cs" or "Validator.cs" or "Parser.cs" or "Mappings.cs"),
         "Handler.generated.cs",
         "Validator.generated.cs",
         "Parser.generated.cs",
         "Parsed.generated.cs",
         "Mappings.generated.cs",
-        "Context.generated.cs",
-        "ContextLoader.generated.cs",
     ];
 
     /// <summary>Reports the layout of one Application use case folder: any subfolder outside Inputs, Outputs and Definitions, each message or result beside the actor, each invented helper or flat sub-type, and each nested record inside its messages and results. Inputs, Outputs and Definitions are the only allowed homes for sub-types, and each exists only when it holds a part.</summary>
@@ -1059,7 +1049,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="useCase">The absolute use case folder under Application UseCases.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
     private static void CheckApplicationUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);
@@ -1134,14 +1123,6 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (string.Equals(fileName, name + "Mappings.cs", StringComparison.Ordinal)
-                && model is not null
-                && !HasCustomHandlerRecord(model, name))
-            {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' is a hand-written mappings companion; it exists only when the use case record sets 'customHandler: true'.", file, 1, null));
-                continue;
-            }
-
             if (!ActorRootSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal) || normalizedFileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits flat in use case '{name}'; keep files prefixed with '{name}' or place sub-types in 'Inputs/' or 'Outputs/'.", file, 1, null));
@@ -1211,15 +1192,6 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Whether one use case record declares <c>customHandler: true</c>: the record whose name the use case folder takes and whose raw fields set the flag.</summary>
-    /// <param name="model">The loaded project model holding the parsed backend trees.</param>
-    /// <param name="useCaseName">The use case folder name as written on disk.</param>
-    /// <returns>True when a use case record for the folder sets <c>customHandler: true</c>; otherwise false.</returns>
-    private static bool HasCustomHandlerRecord(ProjectModel model, string useCaseName) =>
-        model.Records.Any(record => record.Type == RecordTypes.UseCase
-            && string.Equals(Naming.Pascal(NameOf(record)), useCaseName, StringComparison.Ordinal)
-            && record.Flag("customHandler"));
-
     /// <summary>Decides whether a file name is a hand-written pipeline definition for one message: the message name, a non-empty PascalCase ASCII concern, and the Definition suffix.</summary>
     /// <param name="fileName">The file name as written on disk.</param>
     /// <param name="message">The use case message name, such as BorrowCopyCommand.</param>
@@ -1284,7 +1256,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="useCase">The absolute use case folder under WebApi.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/api#keep-endpoint-models-in-requests-and-responses-folders</follows>
     private static void CheckWebApiUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);
@@ -1395,7 +1366,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="useCase">The absolute use case folder under Mcp.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/api#place-mcp-tool-adapters-in-the-mcp-folder</follows>
     private static void CheckMcpUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);

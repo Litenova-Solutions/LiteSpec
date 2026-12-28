@@ -22,7 +22,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     enclosing namespace only when the file imports nothing, and otherwise stays a simple name. An
 ///     <c>IgnoreDomainEvent&lt;T&gt;()</c> call produces nothing.
 /// </summary>
-/// <follows>litespec/core/outbox#decide-every-domain-event-outcome</follows>
 public static class EventProducers
 {
     /// <summary>The method name that raises an event on an aggregate.</summary>

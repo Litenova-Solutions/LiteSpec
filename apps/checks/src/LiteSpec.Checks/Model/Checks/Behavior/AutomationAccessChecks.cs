@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The automation access checks: every use case a reaction or job runs or queries admits the system identity through its grant or runsAs.</summary>
-/// <follows>litespec/core/access#admit-the-system-identity-on-every-system-run-use-case</follows>
 internal static class AutomationAccessChecks
 {
     /// <summary>The access field stating the identity a use case runs as without a person.</summary>

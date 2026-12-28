@@ -15,7 +15,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
 
 /// <summary>The refusal declaration check: every refusal code a handler, a root method it calls or a one-hop helper throws is one its use case declares in a result, and every code a module's code throws is one its refusal catalog declares, and conversely.</summary>
-/// <follows>litespec/core/backend-application#return-only-declared-results-and-refusals</follows>
 internal static class RefusalDeclarationChecks
 {
     /// <summary>Reports each refusal code thrown for a use case that no result of the use case declares.</summary>

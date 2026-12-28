@@ -31,7 +31,7 @@ stackConfig:
     platform: apps/api/src/__PROJECT__.Platform
     persistence:
       provider: postgresql
-      orm: marten
+      orm: litepersist
 frontends:
 - name: web
   path: apps/web

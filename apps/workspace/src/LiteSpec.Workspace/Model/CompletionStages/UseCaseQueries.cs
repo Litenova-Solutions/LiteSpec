@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model.CompletionStages;
 ///     inputs carry rules, whether it runs in the background, and the aggregate
 ///     whose folder holds its page.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class UseCaseQueries
 {
     /// <summary>Whether the use case lets anonymous callers in.</summary>

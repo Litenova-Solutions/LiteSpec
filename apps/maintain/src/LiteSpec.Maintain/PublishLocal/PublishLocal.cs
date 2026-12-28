@@ -11,7 +11,6 @@ namespace LiteSpec.Maintain.PublishLocal;
 ///     package files, the LiteSpec npm tarball references, and the reviewed release version
 ///     in the consumer project file.
 /// </summary>
-/// <follows>litespec/core/release#run-one-litespec-build</follows>
 static class PublishLocal
 {
     /// <summary>The NuGet source key the command adds to the consumer's config.</summary>

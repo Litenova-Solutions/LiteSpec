@@ -1,9 +1,8 @@
-// Tests for the docs navigation: the README list order, the per-folder page
-// and folder order with their fallbacks, the breadcrumb trail, the pager
-// neighbors, and the reading time.
+// Tests for the docs navigation: README list order, explicit folder order,
+// breadcrumb trail, pager neighbors, reading time, Rules Explorer, and UI Registry.
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { groups, registryCatalogUrl, registryLabel } from "./areas.ts";
+import { groups, registryCatalogUrl, registryLabel, rulesExplorerUrl, rulesLabel } from "./areas.ts";
 import {
   crumbTrail,
   folderOrder,
@@ -34,7 +33,7 @@ describe("readmeLinkOrder", () => {
     const markdown = [
       "- [Scoped](scope.md#layer-claims): an anchor.",
       "- [Site](https://example.com/page.md): external.",
-      "- [Root](/docs/core/scope.md): absolute.",
+      "- [Root](/docs/architecture/domain.md): absolute.",
       "- [Image](./diagram.svg): not Markdown.",
     ].join("\n");
     assert.deepStrictEqual(readmeLinkOrder(markdown), ["scope.md"]);
@@ -42,58 +41,24 @@ describe("readmeLinkOrder", () => {
 });
 
 describe("pageOrder", () => {
-  it("follows docs/core/README.md after its overview", () => {
-    const files = pageOrder("docs/core").map((page) => page.file);
-    assert.strictEqual(files[0], "docs/core/README.md");
+  it("orders docs/start in canonical onboarding order", () => {
     assert.deepStrictEqual(
-      files.slice(1).map((file) => file.slice("docs/core/".length)),
+      pageOrder("docs/start").map((page) => page.file),
       [
-        "system.md",
-        "scope.md",
-        "stacks.md",
-        "scopes.md",
-        "principles.md",
-        "model.md",
-        "waivers.md",
-        "layers.md",
-        "intent.md",
-        "behavior.md",
-        "domain-model.md",
-        "use-cases.md",
-        "automation.md",
-        "edges.md",
-        "backend-architecture.md",
-        "backend-domain.md",
-        "backend-application.md",
-        "backend-persistence.md",
-        "backend-api.md",
-        "rulebooks.md",
-        "testing.md",
-        "privacy.md",
-        "access.md",
-        "audit.md",
-        "tenancy.md",
-        "concurrency.md",
-        "integrations.md",
-        "outbox.md",
-        "jobs.md",
-        "lifecycle.md",
-        "locale.md",
-        "ui-ia.md",
-        "ui-page-types.md",
-        "ui-patterns.md",
-        "ui-content.md",
-        "ui-verification.md",
-        "agent.md",
-        "authoring.md",
-        "language.md",
-        "writing.md",
-        "maintaining.md",
-        "designing.md",
-        "evolution.md",
-        "release.md",
+        "docs/start/overview.md",
+        "docs/start/install.md",
+        "docs/start/quickstart.md",
+        "docs/start/golden-slice.md",
       ],
     );
+  });
+
+  it("orders docs/architecture in canonical reading order", () => {
+    const files = pageOrder("docs/architecture").map((page) => page.file);
+    assert.strictEqual(files[0], "docs/architecture/layers-and-records.md");
+    assert.ok(files.includes("docs/architecture/domain.md"));
+    assert.ok(files.includes("docs/architecture/persistence.md"));
+    assert.strictEqual(files[files.length - 1], "docs/architecture/extensions.md");
   });
 
   it("follows docs/packs/svelte/README.md after its overview", () => {
@@ -101,110 +66,81 @@ describe("pageOrder", () => {
     assert.strictEqual(files[0], "docs/packs/svelte/README.md");
     assert.strictEqual(files[files.length - 1], "docs/packs/svelte/golden-slice.md");
   });
-
-  it("keeps path order in a folder with no README", () => {
-    assert.deepStrictEqual(
-      pageOrder("docs/tutorial").map((page) => page.file),
-      ["docs/tutorial/getting-started.md", "docs/tutorial/model-domain.md"],
-    );
-  });
 });
 
 describe("folderOrder", () => {
-  it("follows the parent README lists, in pack order", () => {
-    assert.deepStrictEqual(folderOrder("docs/packs"), [
-      "docs/packs/dotnet",
-      "docs/packs/svelte",
-    ]);
-  });
-
-  it("lists the analyzer rules folder", () => {
-    assert.deepStrictEqual(folderOrder("docs/analyzers"), ["docs/analyzers/rules"]);
+  it("lists the svelte stack pack under docs/packs", () => {
+    assert.deepStrictEqual(folderOrder("docs/packs"), ["docs/packs/svelte"]);
   });
 });
 
 describe("groupHomeUrl", () => {
-  it("points each group at its overview", () => {
+  it("points each docs group at its first page or overview", () => {
     const home = new Map(groups.map((group) => [group.key, groupHomeUrl(group)]));
-    assert.strictEqual(home.get("learn"), `/${version}/learn/`);
-    assert.strictEqual(home.get("tutorial"), `/${version}/tutorial/getting-started/`);
-    assert.strictEqual(home.get("guides"), `/${version}/guide/`);
-    assert.strictEqual(home.get("standard"), `/${version}/standard/`);
-    assert.strictEqual(home.get("reference"), `/${version}/reference/`);
+    assert.strictEqual(home.get("start"), `/${version}/start/overview/`);
+    assert.strictEqual(home.get("architecture"), `/${version}/architecture/layers-and-records/`);
+    assert.strictEqual(home.get("cli"), `/${version}/cli/`);
   });
 });
 
 describe("crumbTrail", () => {
-  it("links the group and area overviews of a standards page", () => {
-    const page = pageByFile("docs/core/backend-domain.md");
+  it("collapses the group crumb on its home page", () => {
+    const page = pageByFile("docs/start/overview.md");
+    assert.deepStrictEqual(crumbTrail(page!), [{ name: "Start", url: null }]);
+  });
+
+  it("links a start page back to the Start group home", () => {
+    const page = pageByFile("docs/start/quickstart.md");
+    assert.deepStrictEqual(crumbTrail(page!), [{ name: "Start", url: `/${version}/start/overview/` }]);
+  });
+
+  it("includes the area and stack subfolder for Svelte stack pack pages", () => {
+    const page = pageByFile("docs/packs/svelte/components.md");
     assert.deepStrictEqual(crumbTrail(page!), [
-      { name: "Standard", url: `/${version}/standard/` },
-      { name: "Core", url: `/${version}/core/` },
+      { name: "Architecture", url: `/${version}/architecture/layers-and-records/` },
+      { name: "Svelte Stack Pack", url: null },
+      { name: "Svelte", url: `/${version}/packs/svelte/` },
     ]);
   });
 
-  it("collapses the group and area into one crumb on a group home", () => {
-    const page = pageByFile("docs/learn/README.md");
-    assert.deepStrictEqual(crumbTrail(page!), [{ name: "Learn", url: null }]);
-  });
-
-  it("links a learn page to the Learn group home", () => {
-    const page = pageByFile("docs/learn/why-litespec.md");
-    assert.deepStrictEqual(crumbTrail(page!), [{ name: "Learn", url: `/${version}/learn/` }]);
-  });
-
-  it("links the first tutorial page from the second", () => {
-    const page = pageByFile("docs/tutorial/model-domain.md");
-    assert.deepStrictEqual(crumbTrail(page!), [{ name: "Tutorial", url: `/${version}/tutorial/getting-started/` }]);
-  });
-
-  it("walks every folder between the area and the page", () => {
-    const page = pageByFile("docs/analyzers/rules/ls1001.md");
-    assert.deepStrictEqual(crumbTrail(page!), [
-      { name: "Reference", url: `/${version}/reference/` },
-      { name: "Analyzers", url: `/${version}/analyzers/` },
-      { name: "Rules", url: `/${version}/analyzers/rules/` },
-    ]);
-  });
-
-  it("keeps pages outside the groups under their area label", () => {
-    const page = pageByFile("docs/intent/decisions/0001-keep-release-reasoning-as-records/0001-keep-release-reasoning-as-records.md");
-    assert.deepStrictEqual(crumbTrail(page!), [
-      { name: "Research and Decisions", url: `/${version}/intent/` },
-      { name: "Decisions", url: null },
-    ]);
+  it("links a CLI command page back to the CLI & Agent group home", () => {
+    const page = pageByFile("docs/cli/check.md");
+    assert.deepStrictEqual(crumbTrail(page!), [{ name: "CLI & Agent", url: `/${version}/cli/` }]);
   });
 });
 
 describe("pageNeighbors", () => {
-  it("walks the reading order within one group", () => {
-    const page = pageByFile("docs/core/system.md");
+  it("walks the reading order within Start", () => {
+    const page = pageByFile("docs/start/install.md");
     const { prev, next, nextGroup } = pageNeighbors(page!);
-    assert.strictEqual(prev!.file, "docs/core/README.md");
-    assert.strictEqual(next!.file, "docs/core/scope.md");
+    assert.strictEqual(prev!.file, "docs/start/overview.md");
+    assert.strictEqual(next!.file, "docs/start/quickstart.md");
     assert.strictEqual(nextGroup, null);
   });
 
   it("starts a group with no previous page", () => {
-    const page = pageByFile("docs/learn/README.md");
+    const page = pageByFile("docs/start/overview.md");
     const { prev, next } = pageNeighbors(page!);
     assert.strictEqual(prev, null);
-    assert.strictEqual(next!.file, "docs/learn/why-litespec.md");
+    assert.strictEqual(next!.file, "docs/start/install.md");
   });
 
-  it("ends a group at the next group's overview labelled with its name", () => {
-    const learn = groups.find((group) => group.key === "learn")!;
-    const last = groupPages(learn).at(-1)!;
+  it("steps from the last Start page to the Architecture group home", () => {
+    const start = groups.find((group) => group.key === "start")!;
+    const last = groupPages(start).at(-1)!;
     const { prev, next, nextGroup } = pageNeighbors(last);
-    assert.strictEqual(last.file, "docs/learn/lineage.md");
+    assert.strictEqual(last.file, "docs/start/golden-slice.md");
     assert.ok(prev);
     assert.strictEqual(next, null);
-    assert.deepStrictEqual(nextGroup, { url: `/${version}/tutorial/getting-started/`, label: "Tutorial" });
+    assert.deepStrictEqual(nextGroup, {
+      url: `/${version}/architecture/layers-and-records/`,
+      label: "Architecture",
+    });
   });
 
   it("ends the last group with no next page", () => {
-    const reference = groups.find((group) => group.key === "reference")!;
-    const last = groupPages(reference).at(-1)!;
+    const cli = groups.find((group) => group.key === "cli")!;
+    const last = groupPages(cli).at(-1)!;
     const { next, nextGroup } = pageNeighbors(last);
     assert.strictEqual(next, null);
     assert.strictEqual(nextGroup, null);
@@ -221,21 +157,25 @@ describe("readingTime", () => {
     assert.strictEqual(readingTime(page(0)), 1);
   });
 
-  it("agrees with the select page rule on a real page", () => {
-    const learn = pageByFile("docs/learn/why-litespec.md")!;
-    assert.strictEqual(readingTime(learn), Math.max(1, Math.round(learn.markdown.split(/\s+/).length / 220)));
-    assert.strictEqual(pageUrl(learn), `/${version}/learn/why-litespec/`);
+  it("matches a real documentation page", () => {
+    const overview = pageByFile("docs/start/overview.md")!;
+    assert.strictEqual(readingTime(overview), Math.max(1, Math.round(overview.markdown.split(/\s+/).length / 220)));
+    assert.strictEqual(pageUrl(overview), `/${version}/start/overview/`);
   });
 });
 
-describe("registry catalog navigation", () => {
-  it("names the catalog at the version UI Registry URL", () => {
+describe("Rules Explorer and UI Registry navigation", () => {
+  it("names Rules Explorer and UI Registry at their versioned URLs", () => {
+    assert.strictEqual(rulesLabel, "Rules");
+    assert.strictEqual(rulesExplorerUrl(), `/${version}/rules/`);
     assert.strictEqual(registryLabel, "UI Registry");
     assert.strictEqual(registryCatalogUrl(), `/${version}/ui-registry/`);
   });
 
-  it("is no docs page and no group home", () => {
-    assert.strictEqual(pages.some((page) => pageUrl(page) === registryCatalogUrl()), false);
-    assert.strictEqual(groups.some((group) => groupHomeUrl(group) === registryCatalogUrl()), false);
+  it("keeps catalog URLs disjoint from docs pages and group homes", () => {
+    for (const url of [rulesExplorerUrl(), registryCatalogUrl()]) {
+      assert.strictEqual(pages.some((page) => pageUrl(page) === url), false);
+      assert.strictEqual(groups.some((group) => groupHomeUrl(group) === url), false);
+    }
   });
 });

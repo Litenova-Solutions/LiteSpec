@@ -12,9 +12,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Proof;
 
 /// <summary>The proof checks: every use case has a success result and, at the large size, a scenario, every written refusal is thrown, and every claimed proof is reached and steady.</summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
-/// <follows>litespec/core/use-cases#end-every-use-case-in-named-results</follows>
-/// <follows>litespec/core/model#report-unverified-use-cases</follows>
 internal static class ProofChecks
 {
     /// <summary>
@@ -179,8 +176,8 @@ internal static class ProofChecks
         }
 
         var folder = path.Aggregate is null
-            ? Path.Combine("Application", "UseCases", "Module", Naming.Pascal(path.Name))
-            : Path.Combine("Application", "UseCases", PlacementPath.ExpectedAggregateFolder(model, path.Module, path.Aggregate), Naming.Pascal(path.Name));
+            ? Path.Combine("Application", "Module", Naming.Pascal(path.Name))
+            : Path.Combine("Application", PlacementPath.ExpectedAggregateFolder(model, path.Module, path.Aggregate), Naming.Pascal(path.Name));
 
         foreach (var directory in ModuleDirectories(model, path.Module))
         {

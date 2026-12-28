@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <param name="Aggregate">The aggregate folder under the module, or null when the record sits in no aggregate folder.</param>
 /// <param name="Name">The record name the code folder takes, or null when the folder states none.</param>
 /// <param name="IsUseCase">Whether the path ends in a use case folder of its own.</param>
-/// <follows>litespec/core/model#match-each-backend-mark-to-its-folder</follows>
 internal readonly record struct PlacementPath(string? Module, string? Aggregate, string? Name, bool IsUseCase)
 {
     /// <summary>The module, aggregate and name a record's placement states: its module folder, the aggregate folder under it, and its identifier name.</summary>
@@ -59,7 +58,6 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
     /// <param name="model">The loaded project model, kept so trigger homes read the same shape everywhere.</param>
     /// <param name="record">The reaction or job record whose trigger is read.</param>
     /// <returns>The container folder, the PascalCase folder name under it, and null for the aggregate, or null when the trigger names no home.</returns>
-    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     internal static (string Container, string Name, string? Aggregate)? TriggerHomeOf(ProjectModel model, Record record)
     {
         var homes = TriggerHomesOf(model, record).ToList();
@@ -76,7 +74,6 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
     /// <param name="model">The loaded project model, kept so trigger homes read the same shape everywhere.</param>
     /// <param name="record">The reaction or job record whose triggers are read.</param>
     /// <returns>Each container folder, the PascalCase folder name under it, and null for the aggregate, or none when the trigger names no home.</returns>
-    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     internal static IEnumerable<(string Container, string Name, string? Aggregate)> TriggerHomesOf(ProjectModel model, Record record)
     {
         if (record.Type is RecordTypes.Reaction)
@@ -135,7 +132,6 @@ internal readonly record struct PlacementPath(string? Module, string? Aggregate,
     /// <summary>The folder name a read model takes under its module ReadModels folder: the PascalCase plural of the read model name.</summary>
     /// <param name="name">The read model name segment of its identifier, such as reimbursed-expense.</param>
     /// <returns>The plural folder name, such as ReimbursedExpenses.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
     internal static string ReadModelFolderOf(string name)
     {
         return Naming.PluralPascal(name);

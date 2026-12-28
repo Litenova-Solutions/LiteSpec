@@ -17,9 +17,6 @@ namespace LiteSpec.Cli.Model.Refusals;
 ///     under <c>scope: shared</c>, owned by the shared kernel rather than any single module. The seven generic
 ///     refusals are derived from a use case's access, inputs, kind and rulebook reads, and are never written.
 /// </summary>
-/// <follows>litespec/core/use-cases#declare-each-modules-refusals-once</follows>
-/// <follows>litespec/core/use-cases#derive-generic-refusals-instead-of-writing-them</follows>
-/// <follows>litespec/core/rulebooks#refuse-a-missing-rule-with-a-reason</follows>
 static class RefusalSetReader
 {
     /// <summary>The home of the shared kernel refusal namespace: codes named <c>shared.&lt;name&gt;</c>, owned by no module.</summary>

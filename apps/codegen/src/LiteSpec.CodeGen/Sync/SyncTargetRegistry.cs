@@ -4,7 +4,6 @@ using LiteSpec.Cli.Model.Configuration;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>Registry dispatching sync target kinds to their <see cref="ISyncTargetRenderer"/> implementations in O(1).</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal sealed class SyncTargetRegistry
 {
     /// <summary>Lookup table of renderers keyed by canonical target kind.</summary>

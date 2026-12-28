@@ -9,13 +9,6 @@ using static LiteSpec.Cli.Model.Checks.Behavior.RuleTable.RuleTableKeys;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The rule-table checks: every row value stays within its closed set, every cross-reference names a row key its table holds, every required role is played by a row, the rows leave no date uncovered, each overlap finding names the shared range, and the use cases computing one value agree on its sign.</summary>
-/// <follows>litespec/core/domain-model#state-what-an-empty-table-will-hold</follows>
-/// <follows>litespec/core/domain-model#close-the-value-set-of-every-meaning-column</follows>
-/// <follows>litespec/core/rulebooks#name-a-role-not-a-row</follows>
-/// <follows>litespec/core/rulebooks#validate-rule-tables-before-serving</follows>
-/// <follows>litespec/core/domain-model#cover-every-date-in-use</follows>
-/// <follows>litespec/core/domain-model#state-the-sign-of-every-amount</follows>
-/// <follows>litespec/core/rulebooks#localize-explained-rule-table-rows</follows>
 internal static class RuleTableChecks
 {
     /// <summary>Reports a rule-table row whose value is outside the closed set its table lists in choices.</summary>

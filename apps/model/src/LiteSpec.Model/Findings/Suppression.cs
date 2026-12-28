@@ -13,8 +13,6 @@ namespace LiteSpec.Model;
 ///     paths, a gap waiver ends within thirty days, and a lasting waiver never
 ///     holds a placement, naming, or analyzer finding.
 /// </summary>
-/// <follows>litespec/core/agent#apply-guidance-precedence</follows>
-/// <follows>litespec/core/waivers#record-accepted-gaps-as-waivers</follows>
 public static class Suppression
 {
     /// <summary>The longest span, in days, a gap waiver may run from its start to its <c>expiresOn</c> date.</summary>
@@ -73,22 +71,14 @@ public static class Suppression
         "use-case-verb-invalid",
         "use-case-verb-unknown",
         "permission-verb-unknown",
-        "analyzer-lowering-unrecorded",
         "sync-suppressed",
-        "sync-suppression-wide",
         "sync-drift",
         "refusal-catalog-drift",
         "use-case-endpoint-missing",
         "reader-missing",
-        "reader-registration-missing",
         "sync-target-unproduced",
         "semantic-read-degraded",
         "hooks-not-activated",
-        "storage-access-foreign",
-        "cross-module-reader-duplicate",
-        "custom-handler-unreasoned",
-        "external-client-undeclared",
-        "endpoint-contract-drift",
     };
 
     /// <summary>

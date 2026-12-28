@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS2084: Domain methods take no expected revision/version, aggregate bases own no Version/CreatedAt/UpdatedAt, and Domain exceptions name no version conflict.</summary>
-/// <follows>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 #pragma warning disable SA1600, SA1611, SA1615
 public sealed class DomainRevisionAnalyzer : LayerAnalyzer

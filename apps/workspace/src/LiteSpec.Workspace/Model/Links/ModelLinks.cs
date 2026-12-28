@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model.Links;
 ///     links with their targets, the implements and follows links the code marks
 ///     carry, and the declared refusals those marks name.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class ModelLinks
 {
     /// <summary>The record's links with their targets, for model.json.</summary>

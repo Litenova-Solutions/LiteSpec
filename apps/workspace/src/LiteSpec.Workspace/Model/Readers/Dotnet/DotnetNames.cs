@@ -3,7 +3,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Readers.Dotnet;
 
 /// <summary>The names of .NET declarations, as the backend reader writes them.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class DotnetNames
 {
     /// <summary>The namespace-qualified name of a type, including each containing type.</summary>

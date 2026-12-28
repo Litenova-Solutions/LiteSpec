@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>Renders generated source files for one sync target kind.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal interface ISyncTargetRenderer
 {
     /// <summary>Gets the canonical sync target kind handled by this renderer (for example, <c>command-handlers</c>).</summary>

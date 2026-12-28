@@ -6,7 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The erasure participant check: every domain module that erases tenant data takes part in the tenant-erasure process.</summary>
-/// <follows>litespec/core/privacy#name-every-erasing-module-in-the-tenant-erasure-process</follows>
 internal static class ErasureParticipantChecks
 {
     /// <summary>The onErasure positions that erase tenant data.</summary>

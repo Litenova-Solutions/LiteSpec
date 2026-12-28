@@ -11,7 +11,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>LS2018: an Application, Ports, ReadModels, WebApi or Mcp file names no type outside its layer, and a Domain file names no ReadModels type. A WebApi file names no Rulebooks type and no Application result type, and a Ports file names no ReadModels type, read database context, database context or Entity Framework Core type. A transport Mcp file reads as WebApi. A Ports file may name a module-wide generated refusal-code catalog in Application/Refusals.</summary>
-/// <follows>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 {

@@ -6,7 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Proof;
 
 /// <summary>The measured checks: every measured requirement names a check with a passing run, and a statement naming a number names a measure. The token limit checks of the same run measure token-limits, so those requirements need no result file.</summary>
-/// <follows>litespec/core/intent#state-the-measure-on-a-counted-requirement</follows>
 internal static class MeasuredChecks
 {
     /// <summary>Reports requirement-measure-missing.</summary>

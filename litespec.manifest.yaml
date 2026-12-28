@@ -5,7 +5,7 @@ name: litespec
 agentsEntry: AGENTS.md
 stacks:
   dotnet:
-    folder: docs/packs/dotnet
+    folder: docs/architecture
     kind: backend
   svelte:
     folder: docs/packs/svelte
@@ -16,28 +16,27 @@ shapes:
   client-only:
     backendStacks: 0
     backendPages:
-    - docs/core/backend-architecture.md
-    - docs/core/backend-domain.md
-    - docs/core/backend-application.md
-    - docs/core/backend-persistence.md
-    - docs/core/outbox.md
-    - docs/core/testing.md
+    - docs/architecture/domain.md
+    - docs/architecture/application.md
+    - docs/architecture/persistence.md
+    - docs/architecture/webapi.md
+    - docs/architecture/verification.md
   records-only:
     backendStacks: 0
 # An extension with activationScope project may list registryItems: the UI Registry items it owns, which registry add installs only when a project selects it.
 extensions:
   delivery:
-    path: docs/ext/delivery.md
+    path: docs/architecture/extensions.md#delivery
     activationScope: project
     replaces: []
     switchesOn: []
   ai-mcp:
-    path: docs/ext/ai-mcp.md
+    path: docs/architecture/extensions.md#ai-mcp
     activationScope: project
     replaces: []
     switchesOn: []
   realtime:
-    path: docs/ext/realtime.md
+    path: docs/architecture/extensions.md#realtime
     activationScope: local
     applicableKinds:
     - use-case
@@ -55,7 +54,6 @@ extensions:
 stack:
   dotnet: '11'
   postgresql: '18'
-  sqlite: '3'
   node: 24.22.0
   pnpm: 11.28.5
 packages:
@@ -63,24 +61,12 @@ packages:
     Aspire.Hosting.AppHost: 13.x
     Aspire.Hosting.JavaScript: 13.x
     Aspire.Hosting.PostgreSQL: 13.x
-    AwesomeAssertions: 9.x
-    dotnet-stryker: 5.x
-    EFCore.NamingConventions: 10.x
-    FsCheck: 3.x
     LiteBus.Analyzers: 8.3+
     LiteBus.Auditing: 8.3+
     LiteBus.Auditing.Abstractions: 8.3+
-    LiteBus.Auditing.Storage.EntityFrameworkCore: 8.3+
-    LiteBus.Auditing.Storage.Marten: 8.3+
-    LiteBus.Auditing.Storage.Sqlite: 8.3+
     LiteBus.Commands: 8.3+
     LiteBus.Commands.Abstractions: 8.3+
     LiteBus.Commands.Recurring: 8.3+
-    LiteBus.Commands.Recurring.Storage.EntityFrameworkCore: 8.3+
-    LiteBus.Commands.Recurring.Storage.Sqlite: 8.3+
-    LiteBus.Commands.Storage.EntityFrameworkCore: 8.3+
-    LiteBus.Commands.Storage.Marten: 8.3+
-    LiteBus.Commands.Storage.Sqlite: 8.3+
     LiteBus.Events: 8.3+
     LiteBus.Events.Abstractions: 8.3+
     LiteBus.Extensions.AspNetCore: 8.3+
@@ -88,22 +74,17 @@ packages:
     LiteBus.Inbox: 8.3+
     LiteBus.Inbox.Abstractions: 8.3+
     LiteBus.Inbox.Dispatch.InProcess: 8.3+
-    LiteBus.Inbox.Storage.Sqlite: 8.3+
     LiteBus.Messaging: 8.3+
     LiteBus.Messaging.Abstractions: 8.3+
-    # The pinned pipeline binding needs the LiteBus 8.3+ APIs, including context loaders, result audit selectors, enriched projections, auditing, dispatch, storage, extensions, ASP.NET Core problem details, and durable-messaging test pins.
+    # The pinned pipeline binding uses LiteBus 8.3+ APIs for commands, queries, events, auditing, outbox, inbox, ASP.NET Core problem details, and durable messaging.
     LiteBus.Outbox: 8.3+
     LiteBus.Outbox.Abstractions: 8.3+
     LiteBus.Outbox.Dispatch.Amqp: 8.3+
     LiteBus.Outbox.Dispatch.InProcess: 8.3+
     LiteBus.Outbox.Dispatch.Kafka: 8.3+
     LiteBus.Outbox.Extensions.OpenTelemetry: 8.3+
-    LiteBus.Outbox.Storage.EntityFrameworkCore: 8.3+
-    LiteBus.Outbox.Storage.Marten: 8.3+
     LiteBus.Outbox.Storage.PostgreSql: 8.3+
-    LiteBus.Outbox.Storage.Sqlite: 8.3+
     LiteBus.Projections: 8.3+
-    LiteBus.Projections.Storage.EntityFrameworkCore: 8.3+
     LiteBus.Queries: 8.3+
     LiteBus.Queries.Abstractions: 8.3+
     LiteBus.Runtime: 8.3+
@@ -111,26 +92,29 @@ packages:
     LiteBus.Saga: 8.3+
     LiteBus.Saga.Abstractions: 8.3+
     LiteBus.Saga.OutboxIntegration: 8.3+
-    LiteBus.Saga.Storage.EntityFrameworkCore: 8.3+
-    LiteBus.Saga.Storage.Sqlite: 8.3+
-    LiteBus.Storage.EntityFrameworkCore: 8.3+
-    LiteBus.Storage.EntityFrameworkCore.Sqlite: 8.3+
     LiteBus.Storage.PostgreSql: 8.3+
-    LiteBus.Storage.Sqlite: 8.3+
     LiteBus.Testing.DurableMessaging: 8.3+
     LiteBus.Testing.Hosting: 8.3+
     LiteBus.Testing.Mediation: 8.3+
+    LitePersist.Abstractions: 0.x
+    LitePersist.Core: 0.x
+    LitePersist.LiteBus: 0.x
+    LitePersist.PostgreSql: 0.x
+    LitePersist.Serialization: 0.x
+    LitePersist.SourceGen: 0.x
+    LitePersist.Testing.PostgreSql: 0.x
     LiteSpec.Analyzers: 7.0.0
-    Marten: 9.x
+    LiteVerify: 0.x
+    LiteVerify.Abstractions: 0.x
+    LiteVerify.LiteBus: 0.x
+    LiteVerify.SourceGen: 0.x
+    LiteVerify.TestingPlatform: 0.x
+    LiteVerify.Z3: 0.x
     Microsoft.AspNetCore.Authentication.JwtBearer: 11.x
     Microsoft.AspNetCore.Authentication.OpenIdConnect: 11.x
     Microsoft.AspNetCore.DataProtection: 11.x
     Microsoft.AspNetCore.Mvc.Testing: 11.x
     Microsoft.AspNetCore.OpenApi: 11.x
-    Microsoft.Data.Sqlite: 11.x
-    Microsoft.EntityFrameworkCore: 11.x
-    Microsoft.EntityFrameworkCore.Design: 11.x
-    Microsoft.EntityFrameworkCore.Sqlite: 11.x
     Microsoft.Extensions.ApiDescription.Server: 11.x
     Microsoft.Extensions.Configuration.Abstractions: 11.x
     Microsoft.Extensions.DependencyInjection.Abstractions: 11.x
@@ -146,8 +130,7 @@ packages:
     Microsoft.Testing.Extensions.CodeCoverage: 18.x
     Microsoft.Testing.Extensions.TrxReport: 2.x
     ModelContextProtocol.AspNetCore: 1.x
-    Npgsql: 10.x
-    Npgsql.EntityFrameworkCore.PostgreSQL: 11.x
+    Npgsql: 11.x
     OpenTelemetry.Exporter.OpenTelemetryProtocol: 1.x
     OpenTelemetry.Extensions.Hosting: 1.x
     OpenTelemetry.Instrumentation.AspNetCore: 1.x
@@ -157,7 +140,6 @@ packages:
     Testcontainers.PostgreSql: 4.x
     WireMock.Net: 2.x
     YamlDotNet: 18.x
-    xunit.v3: 4.x
   npm:
     "@astrojs/svelte": 9.x
     "@axe-core/playwright": 4.x

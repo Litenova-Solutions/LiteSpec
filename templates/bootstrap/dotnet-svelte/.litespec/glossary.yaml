@@ -1,23 +1,29 @@
+# yaml-language-server: $schema=https://litespec.dev/__LITESPEC_VERSION__/schemas/glossary.schema.yaml
 schemaVersion: 2
 terms:
-- id: term/check-in
-  term: Check-in
-  meaning: A recorded health entry the backend sample holds.
+- id: term/expense-claim
+  term: Expense Claim
+  meaning: >-
+    An employee reimbursement request with a title, monetary amount, optional
+    receipt reference, and draft, submitted, or approved state.
   layer: behavior
-- id: term/health-check
-  term: Health check
-  meaning: A single recorded visit the Health module shows.
+- id: term/receipt-threshold
+  term: Receipt Threshold
+  meaning: >-
+    The configured EUR amount above which an expense claim requires an attached
+    receipt reference before submission.
   layer: behavior
-- id: term/self-scope
-  term: Self Scope
-  meaning: The reach of a grant over the records the caller recorded themselves.
+- id: term/spending-scope
+  term: Spending Scope
+  meaning: The workspace boundary within which expense claim permissions apply.
   layer: intent
+- id: term/submit
+  term: submit
+  meaning: A command verb moving a drafted expense claim into manager review.
+  layer: behavior
+  verbKind: command
 mannered:
 - term: load-bearing
   instead: required
 - term: one-way door
   instead: irreversible
-- term: earns its keep
-  instead: still matters
-- term: a dial worth turning
-  instead: a parameter worth varying

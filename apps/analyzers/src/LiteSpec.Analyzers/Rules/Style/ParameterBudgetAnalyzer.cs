@@ -14,7 +14,6 @@ namespace LiteSpec.Analyzers.Rules.Style;
 ///     CancellationToken, framework-injected parameters and DI services on endpoint and middleware methods
 ///     stay outside the budget.
 /// </summary>
-/// <follows>litespec/packs/dotnet/naming#keep-implementation-style-consistent</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ParameterBudgetAnalyzer : LayerAnalyzer
 {

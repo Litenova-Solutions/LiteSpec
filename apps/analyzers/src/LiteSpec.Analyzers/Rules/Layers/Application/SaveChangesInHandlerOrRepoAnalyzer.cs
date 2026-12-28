@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2062: a handler or repository never commits persistence directly; the command pipeline post-handler commits once.</summary>
-/// <follows>litespec/core/backend-persistence#commit-each-command-pipeline-once</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
 {

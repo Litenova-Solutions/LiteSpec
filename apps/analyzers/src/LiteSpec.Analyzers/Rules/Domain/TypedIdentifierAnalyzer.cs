@@ -11,7 +11,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1012: an aggregate identity is a readonly record struct wrapping one Guid, implementing ITypedId and IParsable, with a private constructor, a Guid.Empty guard, and no implicit conversion. Typed identifiers declared in a Contracts assembly or folder are checked here as well, because the file classification places Contracts in Application.</summary>
-/// <follows>litespec/packs/dotnet/domain#use-strongly-typed-version-7-identifiers</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TypedIdentifierAnalyzer : LayerAnalyzer
 {

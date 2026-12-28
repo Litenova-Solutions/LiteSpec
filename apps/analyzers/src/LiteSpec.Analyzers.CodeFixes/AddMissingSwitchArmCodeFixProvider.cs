@@ -19,8 +19,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     throws, so the switch compiles before the handler writes the case
 ///     behavior. Fix All adds the missing arms in every reported switch.
 /// </summary>
-/// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
-/// <follows>litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddMissingSwitchArmCodeFixProvider))]
 [Shared]
 public sealed class AddMissingSwitchArmCodeFixProvider : CodeFixProvider

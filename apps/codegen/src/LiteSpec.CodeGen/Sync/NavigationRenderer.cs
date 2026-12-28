@@ -6,7 +6,6 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders the navigation the records declare as plain TypeScript: the sidebar groups,
 ///     detail levels and storage of one browser entry point, with no framework import.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class NavigationRenderer
 {
     /// <summary>The provision identifier a generated navigation file implements when the caller names no entry point record.</summary>

@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
 /// <summary>LS2093: a module project never declares a hand-written BackgroundService or IHostedService hosted loop; recurring work runs through a job instead.</summary>
-/// <follows>litespec/core/backend-application#issue-per-record-work-from-a-job</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class HostedLoopAnalyzer : LayerAnalyzer
 {

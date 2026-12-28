@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     <c>Type.Method</c>, each under its declaring type and under every interface it
 ///     implements.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class CalledMethodIndex
 {
     /// <summary>

@@ -14,7 +14,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     Implementation or Proof, an aggregate root is also found by its aggregate mark and
 ///     its state record, so a project that keeps its own aggregate base still reads.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class KindClosure
 {
     /// <summary>

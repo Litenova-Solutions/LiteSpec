@@ -17,8 +17,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     fix keeps every trivia and changes nothing else. Fix All seals every
 ///     reported type in scope.
 /// </summary>
-/// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
-/// <follows>litespec/packs/dotnet/naming#keep-implementation-style-consistent</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(SealTypeCodeFixProvider))]
 [Shared]
 public sealed class SealTypeCodeFixProvider : CodeFixProvider

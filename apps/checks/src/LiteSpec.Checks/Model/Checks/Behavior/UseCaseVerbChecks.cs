@@ -5,8 +5,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The use-case verb checks: each use-case name opens with a declared verb of its own kind, no glossary verb restates a baseline verb, and each retaken retired synonym names the baseline verb it differs from.</summary>
-/// <follows>litespec/core/use-cases#start-every-use-case-with-a-declared-verb</follows>
-/// <follows>litespec/core/use-cases#keep-one-kind-per-verb</follows>
 internal static class UseCaseVerbChecks
 {
     /// <summary>The glossary term field holding the use-case kind a verb term opens.</summary>

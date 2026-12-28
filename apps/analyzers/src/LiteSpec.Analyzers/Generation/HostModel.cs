@@ -4,25 +4,22 @@ using LiteSpec.Model;
 namespace LiteSpec.Analyzers.Generation;
 
 /// <summary>
-/// The compilation facts the generator reads beside the records and the marks: the project layer,
-/// whether the compilation is a module project, and whether xUnit v3 is referenced.
+/// The compilation facts the generator reads beside the records and the marks: the project layer
+/// and whether the compilation is a module project or a module host.
 /// The layer follows the assembly name suffix: a module project names no layer.
 /// The Kernel and Platform assemblies are product-wide projects and generate nothing.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal sealed class HostModel : IEquatable<HostModel>
 {
-    /// <summary>Initializes a new instance of the <see cref="HostModel"/> class.Creates a host model.</summary>
+    /// <summary>Initializes a new instance of the <see cref="HostModel"/> class.</summary>
     /// <param name="layer">The project layer.</param>
     /// <param name="moduleProject">Whether the compilation is a module project.</param>
-    /// <param name="xunitV3">Whether the compilation references xUnit v3.</param>
     /// <param name="moduleHost">Whether the compilation is a host beside a module project.</param>
-    public HostModel(ArchitectureLayer layer, bool moduleProject, bool xunitV3, bool moduleHost = false)
+    public HostModel(ArchitectureLayer layer, bool moduleProject, bool moduleHost = false)
     {
         ModuleHost = moduleHost;
         Layer = layer;
         ModuleProject = moduleProject;
-        XunitV3 = xunitV3;
     }
 
     /// <summary>Gets the project layer.</summary>
@@ -38,14 +35,10 @@ internal sealed class HostModel : IEquatable<HostModel>
     /// </summary>
     public bool ModuleHost { get; }
 
-    /// <summary>Gets a value indicating whether the compilation references xUnit v3.</summary>
-    public bool XunitV3 { get; }
-
-    /// <summary>Creates a host model from the assembly name and the xUnit probe.</summary>
+    /// <summary>Creates a host model from the assembly name.</summary>
     /// <param name="assemblyName">The compilation assembly name.</param>
-    /// <param name="xunitV3">Whether the compilation references xUnit v3.</param>
     /// <returns>The host model.</returns>
-    public static HostModel Create(string assemblyName, bool xunitV3)
+    public static HostModel Create(string assemblyName)
     {
         var layer = ArchitectureLayerResolver.FromAssemblyName(assemblyName);
 
@@ -56,7 +49,7 @@ internal sealed class HostModel : IEquatable<HostModel>
         var moduleProject = layer == ArchitectureLayer.None && !productWide;
         var moduleHost = layer != ArchitectureLayer.None && !productWide;
 
-        return new HostModel(layer, moduleProject, xunitV3, moduleHost);
+        return new HostModel(layer, moduleProject, moduleHost);
     }
 
     /// <summary>
@@ -74,7 +67,7 @@ internal sealed class HostModel : IEquatable<HostModel>
     /// <inheritdoc />
     public bool Equals(HostModel? other) =>
         other is not null && Layer == other.Layer
-        && ModuleProject == other.ModuleProject && XunitV3 == other.XunitV3 && ModuleHost == other.ModuleHost;
+        && ModuleProject == other.ModuleProject && ModuleHost == other.ModuleHost;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is HostModel other && Equals(other);
@@ -87,7 +80,6 @@ internal sealed class HostModel : IEquatable<HostModel>
             var hash = 17;
             hash = hash * 31 + Layer.GetHashCode();
             hash = hash * 31 + ModuleProject.GetHashCode();
-            hash = hash * 31 + XunitV3.GetHashCode();
             hash = hash * 31 + ModuleHost.GetHashCode();
 
             return hash;

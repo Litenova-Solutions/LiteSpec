@@ -8,7 +8,6 @@ namespace LiteSpec.Model;
 ///     <see cref="ArchitectureLayer"/> everywhere or returns <see cref="ArchitectureLayer.Unknown"/>
 ///     instead of silently dropping out.
 /// </summary>
-/// <follows>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</follows>
 public static class FileClassification
 {
     /// <summary>Classifies one C# source file using declared layer metadata, assembly name, folder structure, and role suffix.</summary>

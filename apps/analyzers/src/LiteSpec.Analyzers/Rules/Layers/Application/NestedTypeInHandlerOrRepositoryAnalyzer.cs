@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2099: forbids nested type declarations inside handler classes or repository interfaces.</summary>
-/// <follows>litespec/packs/dotnet/naming#match-c-files-and-primary-types</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NestedTypeInHandlerOrRepositoryAnalyzer : LayerAnalyzer
 {

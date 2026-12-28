@@ -4,7 +4,6 @@ namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 ///     Builds the route of a custom screen, or of a screen with no archetype: the record states nothing the
 ///     route can fill, so the route composes the page frame with the layout primitives and leaves the content to the person.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class CustomRoute
 {
     /// <summary>Renders the custom route: the page frame, one stack and one empty section named by the screen title.</summary>

@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     targets and frontend clients exists and matches what the records render now, and no
 ///     orphan <c>*.generated.cs</c> or <c>*.generated.ts</c> file remains on disk.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class SyncFileChecks
 {
     /// <summary>Reports each synced file that is missing, differs from what the records render, or is an orphan generated file still on disk.</summary>

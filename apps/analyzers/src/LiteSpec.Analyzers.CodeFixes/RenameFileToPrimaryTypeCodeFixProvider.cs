@@ -20,7 +20,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     type would strand the primary type. The provider offers no Fix All:
 ///     each file rename applies on its own.
 /// </summary>
-/// <follows>litespec/packs/dotnet/naming#match-c-files-and-primary-types</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(RenameFileToPrimaryTypeCodeFixProvider))]
 [Shared]
 public sealed class RenameFileToPrimaryTypeCodeFixProvider : CodeFixProvider

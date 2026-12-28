@@ -12,8 +12,6 @@ namespace LiteSpec.Model;
 ///     unbacked-section check skips it: Capabilities and Consumers restate computed facts, and
 ///     Example only illustrates.
 /// </summary>
-/// <follows>litespec/core/model#make-explanation-files-optional-human-notes</follows>
-/// <follows>litespec/core/model#keep-the-whole-specification-in-the-records</follows>
 public static class ExplanationSections
 {
     /// <summary>One fixed section: its H2 name, whether it may be left out, and the record fields it explains.</summary>

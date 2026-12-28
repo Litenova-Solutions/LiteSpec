@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     The frontend refusal checks: every refusal switch in a frontend route or slice handles each
 ///     refusal code the use case it serves declares, or the offered use cases of the screen it sits in.
 /// </summary>
-/// <follows>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</follows>
 internal static class FrontendRefusalChecks
 {
     /// <summary>Reports frontend-refusal-unhandled for each declared refusal code no switch handles.</summary>

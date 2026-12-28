@@ -5,7 +5,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 
 /// <summary>The schema refusal rules: every named refusal is a refusal identifier the module refusal set declares, and no result states a generic refusal by hand.</summary>
-/// <follows>litespec/core/model#state-the-common-fields-on-every-record</follows>
 internal static class SchemaRefusalRules
 {
     /// <summary>The refusal names a product derives for every use case, which no result states by hand.</summary>

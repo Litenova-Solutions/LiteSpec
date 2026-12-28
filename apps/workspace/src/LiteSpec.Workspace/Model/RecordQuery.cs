@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Model;
 /// <summary>
 ///     Prints one record with its links in both directions, and lists records by text or by type.
 /// </summary>
-/// <follows>litespec/core/agent#select-task-context</follows>
 static class RecordQuery
 {
     /// <summary>Queries one record id, or returns null when no record holds it.</summary>

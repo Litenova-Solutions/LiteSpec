@@ -3,13 +3,10 @@ using static LiteSpec.Cli.Scaffold.AggregateScaffoldPlan;
 namespace LiteSpec.Cli.Scaffold;
 
 /// <summary>
-///     Renders one aggregate scaffold as C#: the hand-written partial aggregate root holding
-///     one custom body stub per declared transition, and its repository interface staging
-///     through Store and Remove, in the Domain folder of the aggregate. The generated
-///     companion of the aggregate-transition-guards sync kind declares the root state, its
-///     typed properties, and the guard methods that call these bodies.
+///     Renders one concept-first aggregate scaffold as C#: the sealed aggregate root holding
+///     one domain method per declared transition, and its repository interface staging
+///     through Store and Remove, directly under the aggregate's Domain folder.
 /// </summary>
-/// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
 static class AggregateScaffoldRender
 {
     /// <summary>Renders every scaffold file of the plan, in write order.</summary>
@@ -47,14 +44,13 @@ static class AggregateScaffoldRender
         var kebab = LiteSpec.Model.Naming.Kebab(plan.Root);
         var lines = new List<string>
         {
-            $"using {domain}.Identifiers;",
             $"using {RootSegmentOf(plan)}.Kernel.Domain;",
             "",
             $"namespace {domain};",
             "",
             plan.Title.Length > 0 ? $"/// <summary>{plan.Title}.</summary>" : $"/// <summary>The {kebab} aggregate.</summary>",
             ScaffoldNaming.ImplementsLine(plan.AggregateId),
-            $"internal sealed partial class {plan.Root} : AggregateRoot<{plan.Root}Id>",
+            $"internal sealed class {plan.Root} : AggregateRoot<{plan.Root}Id>",
             "{",
         };
         var first = true;
@@ -101,10 +97,12 @@ static class AggregateScaffoldRender
         }
 
         var parameters = string.Join(", ", transition.Arguments.Select(argument => $"{ArgumentType(argument)} {LiteSpec.Model.Naming.Camel(argument.Name)}"));
-        var signature = $"    private partial void {transition.Act}Body({parameters})";
+        var signature = transition.Creation
+            ? $"    public static {plan.Root} {transition.Act}({parameters})"
+            : $"    public void {transition.Act}({parameters})";
         var body = transition.Creation
-            ? $"        throw new InvalidOperationException(\"Create the {plan.Root} and raise its creation event.\");"
-            : $"        throw new InvalidOperationException(\"Move the {plan.Root} from {ScaffoldNaming.Escape(transition.From)} to {ScaffoldNaming.Escape(transition.To)}.\");";
+            ? $"        throw new NotImplementedException(\"Create the {plan.Root} and raise its creation event.\");"
+            : $"        throw new NotImplementedException(\"Move the {plan.Root} from {ScaffoldNaming.Escape(transition.From)} to {ScaffoldNaming.Escape(transition.To)}.\");";
 
         lines.Add(signature);
         lines.Add("    {");
@@ -146,12 +144,10 @@ static class AggregateScaffoldRender
         var variable = LiteSpec.Model.Naming.Camel(plan.Root);
         var lines = new List<string>
         {
-            $"using {domain}.Identifiers;",
-            "",
             $"namespace {domain};",
             "",
             $"/// <summary>Loads and stages {LiteSpec.Model.Naming.PluralKebab(plan.Root)}: load and stage only, no queries beyond the load",
-            "/// the record use case needs; reads project through the read session.</summary>",
+            "/// the record use case needs; reads project through LitePersist IReadSession.</summary>",
             ScaffoldNaming.ImplementsLine(plan.AggregateId, "repository"),
             $"internal interface I{plan.Root}Repository",
             "{",

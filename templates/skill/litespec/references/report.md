@@ -4,20 +4,20 @@ Every LiteSpec task closes with a report answering three questions: what changed
 
 ## Commands and Results
 
-Name each exact command run with its result, and say what the evidence covers. A check that passed on files the change never touched proves nothing about the change. Name the warm-service tools called (`litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`) with the target of each, and the `sync --scaffold`, `sync`, `check --review`, or `verify --ui` runs with what each wrote.
+Name each exact command run with its result and state what the evidence covers. A check that passed on files the change never touched proves nothing about the change. List the warm-service tools called (`litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`, `litespec_explain_rule`) with each target, plus any `sync --scaffold`, `sync`, `check --review`, or `verify` runs and what each wrote.
 
 ## Skipped Checks
 
-Name every check you skipped, with its reason. A skipped check without a reason reads as a check never considered.
+Name every check skipped and its reason. A skipped check without a reason reads as a check never considered.
 
-## Judged Provisions
+## Checked Rules and Guides
 
-Name the provisions `rules` and the `post-edit` hook returned and how each was judged. Quote the evidence: the file and line following the provision, or the waiver setting it aside, with its kind and, for a gap, its closing records in `closedBy`.
+Name the architecture guides, executable rule diagnostics (`LSxxxx` or CLI finding codes), and waivers returned by `litespec record rules`, `litespec explain`, `dotnet build`, or `hook post-edit`, and state how each was satisfied. Cite the file and line following each rule, or cite the live waiver setting it aside together with its kind and closing records in `closedBy`.
 
 ## Verification
 
-Name the `check` or `verify_slice` run that proves the change, the `hook pre-stop` run that gated the stop, and whatever stays red. A route change also names the `verify --ui` or Playwright route-health result; a docs change names the `check --review` packet.
+Name the `dotnet build`, `litespec check`, `litespec verify`, or `litespec_verify_slice` run that proves the change, the `litespec hook pre-stop` result, and anything still failing. A UI change also reports its Playwright viewport and theme results; a documentation change reports its `litespec check --review` output.
 
 ## Open Needs
 
-Name what the task leaves open: gaps the specification does not answer, tests believed wrong, and conflicts needing an owner decision. Take each to the owner or the backlog instead of answering it.
+Name what the task leaves open: specification gaps, tests believed wrong, and conflicts needing an owner decision. Escalate each item instead of guessing silently.

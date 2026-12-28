@@ -5,7 +5,6 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Model.Readers.Dotnet;
 
 /// <summary>The backend source roots of a consumer, as the reader walks them.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class SourceRoots
 {
     /// <summary>Layer folders that state the layer of the files under them: the top folder of a file in its module.</summary>
@@ -273,7 +272,6 @@ static class SourceRoots
     /// <summary>The rulebooks root holding the rulebook model and set projects: the Rulebooks folder beside Modules, or empty when no source root sits beside one.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <returns>The absolute Rulebooks folder, or an empty string when none exists.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#compile-each-rulebook-as-a-model-project-with-its-set-projects</follows>
     public static string RulebookRoot(ConsumerConfig config)
     {
         foreach (var src in SrcDirs(config))

@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model;
 ///     The generated region in a consumer's AGENTS.md, owned by <c>litespec sync</c>: the region the sync writes, the
 ///     template fill <c>litespec init</c> starts from, and the expected skill copy the checks compare against.
 /// </summary>
-/// <follows>litespec/core/agent#keep-the-agent-protocol-current</follows>
 static partial class AgentProtocol
 {
     /// <summary>The region name inside its fences: the single generated region <c>litespec sync</c> owns.</summary>
@@ -259,8 +258,8 @@ static partial class AgentProtocol
     /// <param name="layers">The claimed layers with their practices.</param>
     /// <param name="docs">The docs of the carried release the protocol points at.</param>
     /// <param name="command">The command that runs the CLI in the project: dotnet litespec or litespec.</param>
-    /// <param name="persistenceProvider">Optional .NET persistence provider (<c>postgresql</c> or <c>sqlite</c>).</param>
-    /// <param name="persistenceOrm">Optional .NET persistence ORM (<c>marten</c> or <c>efcore</c>).</param>
+    /// <param name="persistenceProvider">Optional .NET persistence provider (<c>postgresql</c>).</param>
+    /// <param name="persistenceOrm">Optional .NET persistence ORM (<c>litepersist</c>).</param>
     /// <returns>The text with each placeholder replaced by its value.</returns>
     internal static string Fill(string text, string version, string packageVersion, string size, string shape, string stacks, string extensions, string layers, string docs, string command, string? persistenceProvider = null, string? persistenceOrm = null) =>
         text.Replace("__LITESPEC_PACKAGE_VERSION__", packageVersion, StringComparison.Ordinal)

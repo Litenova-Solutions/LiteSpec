@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model.Checks.Behavior;
 ///     The module event subscriber check: each module event a module publishes is named by a
 ///     reaction, a read model projection or a process trigger that answers, copies or starts from it.
 /// </summary>
-/// <follows>litespec/core/automation#subscribe-to-every-module-event</follows>
 internal static class ModuleEventSubscriberChecks
 {
     /// <summary>Reports each module event that no reaction, read model, process trigger or other consumer names.</summary>

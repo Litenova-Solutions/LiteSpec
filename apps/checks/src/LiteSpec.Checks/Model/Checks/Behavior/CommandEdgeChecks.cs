@@ -6,7 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The command-edge checks: every runs edge naming another module's command use case lists the sending module in via, and every module a use case lists runs it from a record.</summary>
-/// <follows>litespec/core/model#connect-across-modules-only-through-declared-dependencies</follows>
 internal static class CommandEdgeChecks
 {
     /// <summary>Reports a runs edge naming no command use case, and a public use case no listed module runs.</summary>

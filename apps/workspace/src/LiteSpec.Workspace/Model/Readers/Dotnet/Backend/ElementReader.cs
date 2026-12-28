@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     Reads every recognized element of one file into the model: the element itself
 ///     with its marks, and the handler, reaction, job, event or endpoint row its kind owns.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class ElementReader
 {
     /// <summary>

@@ -6,48 +6,33 @@ using static LiteSpec.Maintain.Validate.RepositoryWalk;
 namespace LiteSpec.Maintain.Validate.Repository;
 
 /// <summary>
-///     The bootstrap contract checks, with zero exemptions for either template:
-///     each template declares the trimmed <c>schemaVersion: 2</c> project shape
-///     for its persistence binding and no obsolete sync knob, its generated
-///     health-module files sit sealed under <c>Generated/</c> with module-prefixed stems, its agent context
-///     stays under 60 lines with <c>.agents/rules/</c> only, its test projects
-///     hold the closed layout on <c>xunit.v3</c> and <c>AwesomeAssertions</c> with
-///     no banned test package, its OpenAPI operation IDs are PascalCase and match
-///     the endpoint <c>WithName</c> calls exactly, no file carries a placeholder
-///     token the init command does not fill, and no typed identifier is
-///     duplicated under a <c>Values</c> folder.
+///     Validates the single official bootstrap starter (<c>templates/bootstrap/dotnet-svelte/</c>):
+///     <c>schemaVersion: 2</c> with <c>postgresql</c> and <c>litepersist</c>, modular
+///     <c>Modules/Spending/</c> layout with startup-validated <c>Options/</c> and a co-located
+///     LiteVerify verification project, an <c>AGENTS.md</c> under 60 lines with no duplicate agent
+///     stubs, zero banned legacy packages, exact PascalCase OpenAPI <c>operationId</c> parity with
+///     endpoint <c>WithName</c> calls, filled placeholders only, and package versions satisfying
+///     <c>litespec.manifest.yaml</c>.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed class BootstrapContractValidator
 {
-    /// <summary>The bootstrap templates and the closed persistence pairing (provider, orm) each one ships.</summary>
+    /// <summary>The single official bootstrap template and its persistence pairing.</summary>
     private static readonly (string Relative, string Provider, string Orm)[] Templates =
     [
-        ("templates/bootstrap/dotnet-svelte", "postgresql", "marten"),
-        ("templates/bootstrap/dotnet-svelte-efcore", "sqlite", "efcore"),
-        ("templates/bootstrap/dotnet-svelte-efcore-postgresql", "postgresql", "efcore"),
+        ("templates/bootstrap/dotnet-svelte", "postgresql", "litepersist"),
     ];
 
-    /// <summary>The test-project suffixes every bootstrap template ships.</summary>
-    private static readonly string[] TestProjectSuffixes =
+    /// <summary>Legacy packages forbidden anywhere in the bootstrap starter (split to avoid self-triggers).</summary>
+    private static readonly string[] BannedPackages =
     [
-        ".Health.UnitTests",
-        ".IntegrationTests",
-        ".AcceptanceTests",
-        ".ArchitectureTests",
+        "Light" + "BDD",
+        "N" + "Substitute",
+        "xunit." + "v3",
+        "Awesome" + "Assertions",
+        "Fs" + "Check",
+        "Mar" + "ten",
+        "EntityFramework" + "Core",
     ];
-
-    /// <summary>The closed role suffixes a hand-written test file name ends with.</summary>
-    private static readonly string[] TestRoleSuffixes =
-    [
-        "DomainTests", "TransitionsTests", "CalculationExamplesTests", "RuleTests", "ScenarioTests",
-        "PipelineTests", "ReactionTests", "JobTests", "ProcessTests", "SeamContractTests",
-        "HttpTests", "AdapterTests", "PlumbingTests", "ParityTests", "ConcurrencyTests",
-        "WithheldTests", "FlowFeatureTests", "ArchitectureTests",
-    ];
-
-    /// <summary>The test packages the v7 stack forbids.</summary>
-    private static readonly string[] BannedTestPackages = ["LightBDD", "NSubstitute"];
 
     /// <summary>The placeholder tokens the init command fills in starter text and paths.</summary>
     private static readonly HashSet<string> FilledTokens = new(StringComparer.Ordinal)
@@ -60,7 +45,7 @@ internal sealed class BootstrapContractValidator
         "__GAP_EXPIRES_ON__",
     };
 
-    /// <summary>The file extensions the placeholder scan reads.</summary>
+    /// <summary>The file extensions the placeholder and package scans read.</summary>
     private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".cs",
@@ -85,40 +70,46 @@ internal sealed class BootstrapContractValidator
         ".sql",
     };
 
-    /// <summary>The pattern that captures the schema version a bootstrap project declares.</summary>
+    /// <summary>Forbidden technical bucket folder names under module projects.</summary>
+    private static readonly string[] ForbiddenFolders =
+    [
+        "UseCases",
+        "ValueObjects",
+        "ReadModels",
+        "Generated",
+    ];
+
+    /// <summary>Pattern capturing the declared schema version in project.bootstrap.yaml.</summary>
     private static readonly Regex SchemaVersionPattern = new(@"^schemaVersion:\s*(\S+)", RegexOptions.Compiled);
 
-    /// <summary>The pattern that captures an obsolete top-level project knob.</summary>
+    /// <summary>Pattern capturing obsolete top-level keys in project.bootstrap.yaml.</summary>
     private static readonly Regex ObsoleteKeyPattern = new(@"^(sync|marks|sharedKernel):", RegexOptions.Compiled);
 
-    /// <summary>The pattern that captures a persistence provider value.</summary>
+    /// <summary>Pattern capturing the persistence provider value.</summary>
     private static readonly Regex ProviderPattern = new(@"^\s*provider:\s*(\S+)", RegexOptions.Compiled);
 
-    /// <summary>The pattern that captures a persistence ORM value.</summary>
+    /// <summary>Pattern capturing the persistence ORM value.</summary>
     private static readonly Regex OrmPattern = new(@"^\s*orm:\s*(\S+)", RegexOptions.Compiled);
 
-    /// <summary>The pattern that captures a generated type declaration, its modifiers, its kind, and its name.</summary>
-    private static readonly Regex TypeDeclarationPattern = new(@"^\s*(?:public|internal)\s+((?:(?:sealed|static|abstract|partial|readonly|ref)\s+)*)(class|record\s+(?:struct|class)|record|struct|interface)\s+(\w+)", RegexOptions.Compiled);
-
-    /// <summary>The pattern that matches one XML comment.</summary>
+    /// <summary>Pattern matching XML comments to strip before package scans.</summary>
     private static readonly Regex XmlCommentPattern = new(@"<!--.*?-->", RegexOptions.Compiled | RegexOptions.Singleline);
 
-    /// <summary>The pattern that captures an endpoint name.</summary>
+    /// <summary>Pattern capturing Minimal API endpoint names.</summary>
     private static readonly Regex WithNamePattern = new(@"\.WithName\(""([^""]+)""\)", RegexOptions.Compiled);
 
-    /// <summary>The pattern that captures an OpenAPI operation ID.</summary>
+    /// <summary>Pattern capturing OpenAPI operationId entries.</summary>
     private static readonly Regex OperationIdPattern = new(@"""operationId""\s*:\s*""([^""]+)""", RegexOptions.Compiled);
 
-    /// <summary>The pattern that finds a placeholder token.</summary>
+    /// <summary>Pattern matching placeholder tokens.</summary>
     private static readonly Regex PlaceholderPattern = new(@"__[A-Z][A-Z0-9_]*?__", RegexOptions.Compiled);
 
-    /// <summary>The pattern that accepts a PascalCase operation name.</summary>
+    /// <summary>Pattern verifying PascalCase operation names.</summary>
     private static readonly Regex PascalCasePattern = new(@"^[A-Z][A-Za-z0-9]*$", RegexOptions.Compiled);
 
-    /// <summary>The pattern that captures a package include identifier.</summary>
+    /// <summary>Pattern capturing MSBuild PackageReference or PackageVersion Include values.</summary>
     private static readonly Regex PackageIncludePattern = new(@"Include\s*=\s*""([^""]+)""", RegexOptions.Compiled);
 
-    /// <summary>The pattern that captures a package version.</summary>
+    /// <summary>Pattern capturing MSBuild PackageVersion Version values.</summary>
     private static readonly Regex PackageVersionPattern = new(@"Version\s*=\s*""([^""]+)""", RegexOptions.Compiled);
 
     /// <summary>Initializes a new instance of the <see cref="BootstrapContractValidator"/> class.</summary>
@@ -131,26 +122,35 @@ internal sealed class BootstrapContractValidator
     /// <summary>Gets the shared validation context.</summary>
     private ValidationContext Context { get; }
 
-    /// <summary>
-    ///     Whether a resolved version satisfies a manifest pin, using the same
-    ///     major, minor-floor, and minor-wildcard rules as the manifest.
-    /// </summary>
-    /// <param name="pin">The manifest pin.</param>
+    /// <summary>Checks whether a resolved version satisfies a manifest pin.</summary>
+    /// <param name="pin">The manifest pin specification.</param>
     /// <param name="version">The resolved package version text.</param>
-    /// <returns>True when the version is inside the pin; otherwise false.</returns>
+    /// <returns>True when the version satisfies the pin; otherwise false.</returns>
     internal static bool SatisfiesPin(string pin, string version) => ManifestValidator.SatisfiesPin(pin, version);
 
     /// <summary>Checks every bootstrap template the repository holds.</summary>
     internal void CheckBootstrapContracts()
     {
+        var bootstrapRoot = JoinRoot(Context.Root, "templates/bootstrap");
+        if (Directory.Exists(bootstrapRoot))
+        {
+            var allowed = Templates.Select(t => Path.GetFileName(t.Relative)).ToHashSet(StringComparer.Ordinal);
+            foreach (var dir in Directory.GetDirectories(bootstrapRoot))
+            {
+                var name = Path.GetFileName(dir);
+                if (!allowed.Contains(name))
+                {
+                    Context.Add($"templates/bootstrap/{name}", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"unexpected bootstrap template folder '{name}'; only 'dotnet-svelte' is supported");
+                }
+            }
+        }
+
         foreach (var (relative, provider, orm) in Templates)
         {
             var folder = JoinRoot(Context.Root, relative);
             if (!Directory.Exists(folder))
             {
-                // A repository that holds bootstrap templates and loses one fails loud;
-                // a repository with no bootstrap templates stands aside.
-                if (Directory.Exists(JoinRoot(Context.Root, "templates/bootstrap")))
+                if (Directory.Exists(bootstrapRoot))
                 {
                     Context.Add(relative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the bootstrap template folder is missing");
                 }
@@ -159,22 +159,21 @@ internal sealed class BootstrapContractValidator
             }
 
             CheckProjectShape(relative, provider, orm);
-            CheckGeneratedLayout(relative, folder);
+            CheckModuleLayout(relative, folder);
             CheckAgentContext(relative, folder);
-            CheckTestProjects(relative, folder);
+            CheckVerificationProject(relative, folder);
             CheckOperationIds(relative, folder);
             CheckPlaceholderTokens(relative, folder);
-            CheckDuplicateIdentifiers(relative, folder);
-            CheckBannedTestPackages(folder);
+            CheckBannedPackages(folder);
         }
 
         CheckBootstrapPackageVersions();
     }
 
-    /// <summary>Checks that one template declares the trimmed v7 project shape for its persistence binding and no obsolete knob.</summary>
-    /// <param name="relative">The template path, relative to the repository root.</param>
-    /// <param name="expectedProvider">The persistence database provider the template ships.</param>
-    /// <param name="expectedOrm">The persistence ORM the template ships.</param>
+    /// <summary>Checks that the starter declares schemaVersion 2 and postgresql + litepersist persistence.</summary>
+    /// <param name="relative">Template path relative to repository root.</param>
+    /// <param name="expectedProvider">Expected persistence provider.</param>
+    /// <param name="expectedOrm">Expected persistence ORM.</param>
     private void CheckProjectShape(string relative, string expectedProvider, string expectedOrm)
     {
         var add = Context.Add;
@@ -187,10 +186,11 @@ internal sealed class BootstrapContractValidator
         }
 
         var lines = PageText.SplitLines(FileText.ReadText(yamlFile));
-        var version = -1;
+        var versionLine = -1;
         string? declaredVersion = null;
         string? declaredProvider = null;
         string? declaredOrm = null;
+
         for (var index = 0; index < lines.Length; index++)
         {
             var obsolete = ObsoleteKeyPattern.Match(lines[index]);
@@ -203,7 +203,7 @@ internal sealed class BootstrapContractValidator
             if (foundVersion.Success && declaredVersion is null)
             {
                 declaredVersion = foundVersion.Groups[1].Value;
-                version = index + 1;
+                versionLine = index + 1;
             }
 
             var foundProvider = ProviderPattern.Match(lines[index]);
@@ -221,115 +221,58 @@ internal sealed class BootstrapContractValidator
 
         if (!string.Equals(declaredVersion, "2", StringComparison.Ordinal))
         {
-            add(yamlRelative, version < 0 ? 1 : version, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"bootstrap project declares schemaVersion '{declaredVersion ?? "none"}'; the trimmed shape declares 2");
+            add(yamlRelative, versionLine < 0 ? 1 : versionLine, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"bootstrap project declares schemaVersion '{declaredVersion ?? "none"}'; expected 2");
         }
 
         if (!string.Equals(declaredProvider, expectedProvider, StringComparison.Ordinal) || !string.Equals(declaredOrm, expectedOrm, StringComparison.Ordinal))
         {
-            add(yamlRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"bootstrap project declares persistence '{declaredProvider ?? "none"}' with '{declaredOrm ?? "none"}'; this template ships '{expectedProvider}' with '{expectedOrm}'");
+            add(yamlRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"bootstrap project declares persistence '{declaredProvider ?? "none"}' with '{declaredOrm ?? "none"}'; expected '{expectedProvider}' with '{expectedOrm}'");
         }
     }
 
-    /// <summary>Checks that generated health-module files sit sealed under Generated/ with module-prefixed stems, and that no other file sits there.</summary>
-    /// <param name="relative">The template path, relative to the repository root.</param>
-    /// <param name="folder">The template folder.</param>
-    private void CheckGeneratedLayout(string relative, string folder)
+    /// <summary>Checks the Spending module structure, Options/SectionName, and absence of forbidden technical buckets.</summary>
+    /// <param name="relative">Template path relative to repository root.</param>
+    /// <param name="folder">Absolute template folder path.</param>
+    private void CheckModuleLayout(string relative, string folder)
     {
         var add = Context.Add;
-        var modulesFolder = Path.Combine(folder, "apps", "api", "src", "Modules");
+        var modulesFolder = Path.Combine(folder, "apps", "api", "Modules");
         if (!Directory.Exists(modulesFolder))
         {
-            add(relative + "/apps/api/src/Modules", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the template holds no Modules folder");
+            add(relative + "/apps/api/Modules", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the starter holds no apps/api/Modules folder");
             return;
         }
 
-        foreach (var moduleFolder in Directory.GetDirectories(modulesFolder))
+        var spendingFolder = Path.Combine(modulesFolder, "Spending");
+        if (!Directory.Exists(spendingFolder))
         {
-            var moduleName = Path.GetFileName(moduleFolder);
-            if (!moduleName.EndsWith(".Health", StringComparison.Ordinal))
+            add(relative + "/apps/api/Modules/Spending", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the starter holds no Spending reference module");
+            return;
+        }
+
+        var optionsFile = Path.Combine(spendingFolder, "__NAMESPACE__.Spending", "Options", "SpendingOptions.cs");
+        if (!File.Exists(optionsFile))
+        {
+            add(relative + "/apps/api/Modules/Spending/__NAMESPACE__.Spending/Options/SpendingOptions.cs", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "Spending module is missing Options/SpendingOptions.cs");
+        }
+        else if (!FileText.ReadText(optionsFile).Contains("public const string SectionName", StringComparison.Ordinal))
+        {
+            add(FileText.Slash(PathText.Relative(Context.Root, optionsFile)), 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "SpendingOptions must declare public const string SectionName");
+        }
+
+        foreach (var dir in Directory.GetDirectories(modulesFolder, "*", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileName(dir);
+            if (ForbiddenFolders.Contains(name, StringComparer.Ordinal))
             {
-                continue;
-            }
-
-            var generatedFolder = Path.Combine(moduleFolder, "Generated");
-            var moduleRelative = FileText.Slash(PathText.Relative(Context.Root, moduleFolder));
-            if (Directory.Exists(generatedFolder))
-            {
-                add(moduleRelative + "/Generated", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "module Generated/ catch-all folder is retired; place generated files in their architectural homes");
-                continue;
-            }
-
-            // The four module files carry the module name as their stem, so a bare
-            // file name drifts. Split wiring files beside them pass this check.
-            var moduleStem = moduleName[(moduleName.LastIndexOf('.') + 1)..];
-            foreach (var (home, bare, prefixed) in new (string Home, string Bare, string Prefixed)[]
-            {
-                ("Application/Refusals", "RefusalCodes.generated.cs", $"{moduleStem}RefusalCodes.generated.cs"),
-                ("Application/Security", "Permissions.generated.cs", $"{moduleStem}Permissions.generated.cs"),
-                ("Application/Telemetry", "TelemetryWiring.generated.cs", $"{moduleStem}TelemetryWiring.generated.cs"),
-                ("Infrastructure/Messaging", "EventDecisions.generated.cs", $"{moduleStem}EventDecisions.generated.cs"),
-            })
-            {
-                var bareFile = Path.Combine(moduleFolder, home.Replace('/', Path.DirectorySeparatorChar), bare);
-                if (File.Exists(bareFile))
-                {
-                    add(moduleRelative + "/" + home + "/" + bare, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"module file '{bare}' is retired; place '{prefixed}' in its architectural home");
-                }
-            }
-
-            var generatedFiles = Directory.GetFiles(moduleFolder, "*.generated.cs", SearchOption.AllDirectories);
-            if (generatedFiles.Length == 0)
-            {
-                add(moduleRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "health module holds no generated files in its architectural homes");
-                continue;
-            }
-
-            foreach (var file in generatedFiles)
-            {
-                var fileRelative = FileText.Slash(PathText.Relative(Context.Root, file));
-                var name = Path.GetFileName(file);
-                var stem = name[..^".generated.cs".Length];
-                var lines = PageText.SplitLines(FileText.ReadText(file));
-                for (var index = 0; index < lines.Length; index++)
-                {
-                    var declaration = TypeDeclarationPattern.Match(lines[index]);
-                    if (!declaration.Success)
-                    {
-                        continue;
-                    }
-
-                    var modifiers = declaration.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    bool Has(string word) => modifiers.Contains(word, StringComparer.Ordinal);
-                    var kind = declaration.Groups[2].Value;
-                    var typeName = declaration.Groups[3].Value;
-
-                    // The module hook file declares the partial module type its file
-                    // names. Any other partial declaration is a non-hook type that
-                    // must seal, whatever its file stem ends with.
-                    var isHook = stem.EndsWith("Module", StringComparison.Ordinal)
-                        && string.Equals(typeName, stem, StringComparison.Ordinal)
-                        && Has("partial");
-                    if (isHook)
-                    {
-                        continue;
-                    }
-
-                    // A struct is sealed by its kind, and an interface cannot be sealed.
-                    // A class or record must state sealed, static, or abstract beside any partial modifier.
-                    var implicitlySealed = kind.Contains("struct", StringComparison.Ordinal)
-                        || kind.Contains("interface", StringComparison.Ordinal);
-                    if (!implicitlySealed && !Has("sealed") && !Has("static") && !Has("abstract"))
-                    {
-                        add(fileRelative, index + 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"non-hook generated type '{typeName}' is not sealed");
-                    }
-                }
+                add(FileText.Slash(PathText.Relative(Context.Root, dir)), 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"forbidden technical bucket folder '{name}/' found under Modules/");
             }
         }
     }
 
-    /// <summary>Checks that the agent context stays under 60 lines with .agents/rules/ only and no duplicate rule tree.</summary>
-    /// <param name="relative">The template path, relative to the repository root.</param>
-    /// <param name="folder">The template folder.</param>
+    /// <summary>Checks that AGENTS.md stays under 60 lines with no duplicate agent instruction trees or stubs.</summary>
+    /// <param name="relative">Template path relative to repository root.</param>
+    /// <param name="folder">Absolute template folder path.</param>
     private void CheckAgentContext(string relative, string folder)
     {
         var add = Context.Add;
@@ -337,7 +280,7 @@ internal sealed class BootstrapContractValidator
         var agentsFile = Path.Combine(folder, "AGENTS.md");
         if (!File.Exists(agentsFile))
         {
-            add(agentsRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the template holds no AGENTS.md");
+            add(agentsRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the starter holds no AGENTS.md");
             return;
         }
 
@@ -345,12 +288,6 @@ internal sealed class BootstrapContractValidator
         if (lineCount >= 60)
         {
             add(agentsRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"AGENTS.md holds {lineCount} lines; fewer than 60 lines are required");
-        }
-
-        var rulesFolder = Path.Combine(folder, ".agents", "rules");
-        if (!Directory.Exists(rulesFolder) || Directory.GetFiles(rulesFolder, "*.md").Length == 0)
-        {
-            add(agentsRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the template holds no .agents/rules/ folder");
         }
 
         foreach (var forbidden in new[] { ".claude/rules", ".cursor/rules", ".github/instructions" })
@@ -370,72 +307,50 @@ internal sealed class BootstrapContractValidator
         }
     }
 
-    /// <summary>Checks that the test projects hold the closed layout on xunit.v3 and AwesomeAssertions, with closed role suffixes.</summary>
-    /// <param name="relative">The template path, relative to the repository root.</param>
-    /// <param name="folder">The template folder.</param>
-    private void CheckTestProjects(string relative, string folder)
+    /// <summary>Checks that the co-located LiteVerify verification project exists and references LiteVerify and LiteVerify.Z3.</summary>
+    /// <param name="relative">Template path relative to repository root.</param>
+    /// <param name="folder">Absolute template folder path.</param>
+    private void CheckVerificationProject(string relative, string folder)
     {
         var add = Context.Add;
-        var testsFolder = Path.Combine(folder, "apps", "api", "tests");
-        var testsRelative = relative + "/apps/api/tests";
-        if (!Directory.Exists(testsFolder))
+        var verificationProject = Path.Combine(
+            folder,
+            "apps",
+            "api",
+            "Modules",
+            "Spending",
+            "__NAMESPACE__.Spending.Verification",
+            "__NAMESPACE__.Spending.Verification.csproj.template");
+
+        if (!File.Exists(verificationProject))
         {
-            add(testsRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the template holds no tests folder");
+            add(relative + "/apps/api/Modules/Spending/__NAMESPACE__.Spending.Verification", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "co-located LiteVerify verification project is missing");
             return;
         }
-        var projectNames = Directory.GetDirectories(testsFolder).Select(Path.GetFileName).ToList();
-        foreach (var suffix in TestProjectSuffixes)
+
+        var fileRelative = FileText.Slash(PathText.Relative(Context.Root, verificationProject));
+        var text = StripXmlComments(FileText.ReadText(verificationProject));
+        var includes = PackageIncludePattern.Matches(text).Select(match => match.Groups[1].Value).ToList();
+
+        if (!includes.Any(include => string.Equals(include, "LiteVerify", StringComparison.OrdinalIgnoreCase)))
         {
-            if (!projectNames.Any(name => name is not null && name.EndsWith(suffix, StringComparison.Ordinal)))
-            {
-                add(testsRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"test project ending '{suffix}' is missing");
-            }
+            add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "verification project does not reference LiteVerify");
         }
 
-        foreach (var file in Walk(testsFolder, entry => entry.EndsWith(".csproj.template", StringComparison.OrdinalIgnoreCase) || entry.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)))
+        if (!includes.Any(include => string.Equals(include, "LiteVerify.Z3", StringComparison.OrdinalIgnoreCase)))
         {
-            var fileRelative = FileText.Slash(PathText.Relative(Context.Root, file));
-
-            // A package named only inside an XML comment is not a package reference.
-            var text = StripXmlComments(FileText.ReadText(file));
-            var includes = PackageIncludePattern.Matches(text).Select(match => match.Groups[1].Value).ToList();
-            if (!includes.Any(include => string.Equals(include, "xunit.v3", StringComparison.OrdinalIgnoreCase)))
-            {
-                add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "test project does not use xunit.v3");
-            }
-
-            if (!includes.Any(include => string.Equals(include, "AwesomeAssertions", StringComparison.OrdinalIgnoreCase)))
-            {
-                add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "test project does not use AwesomeAssertions");
-            }
-        }
-
-        foreach (var file in Walk(testsFolder, entry => entry.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
-        {
-            var name = Path.GetFileName(file);
-            if (name.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var stem = name[..^3];
-            if (stem.EndsWith("Tests", StringComparison.Ordinal) && !TestRoleSuffixes.Any(suffix => stem.EndsWith(suffix, StringComparison.Ordinal)))
-            {
-                add(FileText.Slash(PathText.Relative(Context.Root, file)), 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"test file '{name}' ends in no closed role suffix");
-            }
+            add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "verification project does not reference LiteVerify.Z3");
         }
     }
 
-    /// <summary>Checks that no template file names a banned test package.</summary>
-    /// <param name="folder">The template folder.</param>
-    private void CheckBannedTestPackages(string folder)
+    /// <summary>Checks that no starter file references banned legacy test or persistence packages.</summary>
+    /// <param name="folder">Absolute template folder path.</param>
+    private void CheckBannedPackages(string folder)
     {
         var add = Context.Add;
         foreach (var file in Walk(folder, entry => TextExtensions.Contains(Path.GetExtension(entry))))
         {
             var fileRelative = FileText.Slash(PathText.Relative(Context.Root, file));
-
-            // An XML comment in a project file names no package the project carries.
             var text = file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
                 || file.EndsWith(".csproj.template", StringComparison.OrdinalIgnoreCase)
                 ? StripXmlComments(FileText.ReadText(file))
@@ -443,20 +358,20 @@ internal sealed class BootstrapContractValidator
             var lines = PageText.SplitLines(text);
             for (var index = 0; index < lines.Length; index++)
             {
-                foreach (var package in BannedTestPackages)
+                foreach (var package in BannedPackages)
                 {
-                    if (lines[index].Contains(package, StringComparison.Ordinal))
+                    if (lines[index].Contains(package, StringComparison.OrdinalIgnoreCase))
                     {
-                        add(fileRelative, index + 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"banned test package '{package}' is declared");
+                        add(fileRelative, index + 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"banned legacy package '{package}' is referenced");
                     }
                 }
             }
         }
     }
 
-    /// <summary>Checks that endpoint names and OpenAPI operation IDs are PascalCase and match exactly.</summary>
-    /// <param name="relative">The template path, relative to the repository root.</param>
-    /// <param name="folder">The template folder.</param>
+    /// <summary>Checks that module endpoint WithName calls and OpenAPI operationId entries are PascalCase and match 1-to-1.</summary>
+    /// <param name="relative">Template path relative to repository root.</param>
+    /// <param name="folder">Absolute template folder path.</param>
     private void CheckOperationIds(string relative, string folder)
     {
         var endpoints = new Dictionary<string, (string File, int Line)>(StringComparer.Ordinal);
@@ -524,9 +439,9 @@ internal sealed class BootstrapContractValidator
         }
     }
 
-    /// <summary>Checks that no template file carries a placeholder token the init command does not fill.</summary>
-    /// <param name="relative">The template path, relative to the repository root.</param>
-    /// <param name="folder">The template folder.</param>
+    /// <summary>Checks that no starter file carries an unrecognized placeholder token.</summary>
+    /// <param name="relative">Template path relative to repository root.</param>
+    /// <param name="folder">Absolute template folder path.</param>
     private void CheckPlaceholderTokens(string relative, string folder)
     {
         foreach (var file in Walk(folder, entry => TextExtensions.Contains(Path.GetExtension(entry))))
@@ -553,39 +468,8 @@ internal sealed class BootstrapContractValidator
         }
     }
 
-    /// <summary>Checks that no typed identifier file under a Values folder duplicates an Identifiers file.</summary>
-    /// <param name="relative">The template path, relative to the repository root.</param>
-    /// <param name="folder">The template folder.</param>
-    private void CheckDuplicateIdentifiers(string relative, string folder)
-    {
-        var files = Walk(folder, entry => entry.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-            .Select(file => FileText.Slash(PathText.Relative(Context.Root, file)))
-            .ToList();
-        foreach (var file in files)
-        {
-            if (!file.Contains("/Values/", StringComparison.Ordinal) || !file.EndsWith("Id.cs", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var stem = IdentifierStemOf(file);
-            if (string.Equals(stem, "ITyped", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var duplicate = files.Any(candidate =>
-                candidate.Contains("/Identifiers/", StringComparison.Ordinal)
-                && string.Equals(IdentifierStemOf(candidate), stem, StringComparison.Ordinal));
-            if (duplicate)
-            {
-                Context.Add(file, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"typed identifier '{Path.GetFileName(file)}' duplicates the identifier under Identifiers/");
-            }
-        }
-    }
-
-    /// <summary>Checks that every bootstrap template package version satisfies the manifest pin.</summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "CheckBootstrapPackageVersions skips the package-version check when the manifest cannot be read or parsed instead of crashing the validation run on malformed repository input.")]
+    /// <summary>Checks that every package version in Directory.Packages.props satisfies the manifest pin.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "CheckBootstrapPackageVersions skips the package-version check when the manifest cannot be read or parsed.")]
     internal void CheckBootstrapPackageVersions()
     {
         var root = Context.Root;
@@ -656,18 +540,8 @@ internal sealed class BootstrapContractValidator
         }
     }
 
-    /// <summary>Removes every XML comment from one project file text.</summary>
+    /// <summary>Strips XML comments from project file text before scanning package references.</summary>
     /// <param name="text">The project file text.</param>
-    /// <returns>The text with its XML comments removed.</returns>
+    /// <returns>The project file text without XML comments.</returns>
     private static string StripXmlComments(string text) => XmlCommentPattern.Replace(text, "");
-
-    /// <summary>Reads the identifier stem of one source file, without a generated suffix.</summary>
-    /// <param name="file">The slash-separated file path.</param>
-    /// <returns>The identifier stem.</returns>
-    private static string IdentifierStemOf(string file)
-    {
-        var name = Path.GetFileName(file.Replace('/', Path.DirectorySeparatorChar));
-        var stem = name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) ? name[..^3] : name;
-        return stem.EndsWith(".generated", StringComparison.OrdinalIgnoreCase) ? stem[..^".generated".Length] : stem;
-    }
 }

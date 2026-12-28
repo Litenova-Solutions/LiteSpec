@@ -12,11 +12,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
 /// <summary>The closed-folder check: the Kernel, the Platform, each module project, each Contracts project, each aggregate and use case folder, each port folder with its adapter folder, and each frontend modules root hold only their fixed folders and the folders a declared record names; each kind of place groups past 12 files into its closed grouping folders.</summary>
-/// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
-/// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-/// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
-/// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
-/// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
 internal static partial class ClosedFolderChecks
 {
     /// <summary>Fixed folders at the Platform root: one folder per technical capability.</summary>
@@ -70,8 +65,8 @@ internal static partial class ClosedFolderChecks
     /// <summary>File name suffixes of the invented flat helpers an Application use case folder never holds: each helper moves into Inputs/ or Outputs/ under its use case name.</summary>
     static readonly string[] HelperSuffixes = ["Enrichment.cs", "Figures.cs", "Loads.cs", "Writes.cs", "Maintenance.cs", "Mapper.cs"];
 
-    /// <summary>File name suffixes of the pure files an Application use case folder holds at its root: its message, its result, its handler, its validator, its parser, its mappings, and its use-case-local context and context loader.</summary>
-    static readonly string[] ApplicationUseCaseRootSuffixes = ["CommandResult.cs", "QueryResult.cs", "Command.cs", "Query.cs", "Handler.cs", "Validator.cs", "Parser.cs", "Mappings.cs", "Context.cs", "ContextLoader.cs"];
+    /// <summary>File name suffixes of the pure files an Application use case folder holds at its root: its message, its result, its handler, its validator, its parser, and its mappings.</summary>
+    static readonly string[] ApplicationUseCaseRootSuffixes = ["CommandResult.cs", "QueryResult.cs", "Command.cs", "Query.cs", "Handler.cs", "Validator.cs", "Parser.cs", "Mappings.cs"];
 
     /// <summary>The file count past which a folder groups into its allowed grouping folders.</summary>
     const int UngroupedFileLimit = 12;
@@ -85,10 +80,10 @@ internal static partial class ClosedFolderChecks
     /// <summary>The sorted C# source files of each model, built once per model so a folder lookup slices the sorted files instead of scanning every file.</summary>
     static readonly ConditionalWeakTable<ProjectModel, SourceFileIndex> SourceFileIndexes = new();
 
-    /// <summary>Fixed folders at a module project root: the layers, module-root Options/, optional ReadModels/, and Mcp/.</summary>
+    /// <summary>Fixed folders at a module project root: the layers, module-root Options/, and Mcp/.</summary>
     static readonly HashSet<string> ModuleFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "Options", "WebApi", "Mcp",
+        "Domain", "Application", "Ports", "Infrastructure", "Options", "WebApi", "Mcp",
     };
 
     /// <summary>Fixed grouping folders under one aggregate in Domain: its states, typed identifiers, events, refusals, policies, and optional UseCases; concept subfolders hold multi-file value objects and entities.</summary>

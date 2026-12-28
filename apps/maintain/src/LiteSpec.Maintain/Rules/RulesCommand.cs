@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LiteSpec.Maintain.Validate;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
@@ -12,10 +13,10 @@ namespace LiteSpec.Maintain.Rules;
 
 /// <summary>
 ///     Generates the Rule-as-Code artifacts directly from C# analyzer descriptors, generator diagnostics,
-///     CodeFix providers, and <see cref="FindingCodes" /> so rule metadata, <c>.globalconfig</c>, and
-///     reference documentation stay synchronized with zero hand-maintained drift.
+///     CodeFix providers, <see cref="FindingCodes" />, and the documentation page index so rule metadata,
+///     <c>.globalconfig</c>, <c>docs/reference/rules.json</c>, <c>docs/reference/rules.md</c>, and
+///     <c>docs/reference/pages.json</c> stay synchronized with zero hand-maintained drift.
 /// </summary>
-/// <follows>litespec/core/authoring#regenerate-the-provision-index</follows>
 internal static class RulesCommand
 {
     /// <summary>Relative path to the analyzer descriptors source file.</summary>
@@ -42,6 +43,9 @@ internal static class RulesCommand
     /// <summary>Relative path to the generated Markdown rules reference page.</summary>
     private const string RulesMarkdownRelative = "docs/reference/rules.md";
 
+    /// <summary>Relative path to the generated documentation page index.</summary>
+    private const string PagesJsonRelative = "docs/reference/pages.json";
+
     /// <summary>Pattern matching canonical LiteSpec diagnostic identifiers.</summary>
     private static readonly Regex DiagnosticIdPattern = new(@"LS\d{4}", RegexOptions.Compiled);
 
@@ -59,7 +63,7 @@ internal static class RulesCommand
             {
                 case "--help" or "-h" or "help":
                     Console.WriteLine("Usage: litespec-maintain rules [--check] [--root <path>]");
-                    Console.WriteLine("Generates RoslynRuleCatalog.generated.cs, LiteSpec.Analyzers.globalconfig, docs/reference/rules.json, and docs/reference/rules.md from executable C# rules.");
+                    Console.WriteLine("Generates RoslynRuleCatalog.generated.cs, LiteSpec.Analyzers.globalconfig, docs/reference/rules.json, docs/reference/rules.md, and docs/reference/pages.json.");
                     return 0;
                 case "--check":
                     check = true;
@@ -80,19 +84,7 @@ internal static class RulesCommand
             return 2;
         }
 
-        var roslynRules = ExtractRoslynRules(repoRoot);
-        var cliRules = ExtractCliRules();
-        var allRules = new List<ExecutableRule>(roslynRules.Count + cliRules.Count);
-        allRules.AddRange(roslynRules);
-        allRules.AddRange(cliRules);
-
-        var outputs = new (string Relative, string Content)[]
-        {
-            (GeneratedCatalogRelative, RenderRoslynCatalogCSharp(roslynRules)),
-            (GlobalConfigRelative, RenderGlobalConfig(roslynRules)),
-            (RulesJsonRelative, RenderRulesJson(allRules)),
-            (RulesMarkdownRelative, RenderRulesMarkdown(roslynRules, cliRules)),
-        };
+        var (roslynRules, cliRules, outputs) = BuildOutputs(repoRoot, includePages: check);
 
         var stale = new List<string>();
         foreach (var (relative, expected) in outputs)
@@ -124,14 +116,76 @@ internal static class RulesCommand
             }
         }
 
+        var wroteCount = outputs.Count;
+        if (!check && Directory.Exists(Path.Combine(repoRoot, "docs")))
+        {
+            var pagesPath = Path.Combine(repoRoot, PagesJsonRelative.Replace('/', Path.DirectorySeparatorChar));
+            var pagesExpected = Provisions.BuildPages(repoRoot) + "\n";
+            Directory.CreateDirectory(Path.GetDirectoryName(pagesPath)!);
+            File.WriteAllText(pagesPath, pagesExpected, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            wroteCount++;
+        }
+
         if (check)
         {
             return stale.Count == 0 ? 0 : 1;
         }
 
         Console.WriteLine(
-            $"Wrote {outputs.Length} rule artifacts ({roslynRules.Count} Roslyn rules, {cliRules.Count} CLI rules, {roslynRules.Count(r => r.HasCodeFix)} with CodeFixes).");
+            $"Wrote {wroteCount} rule artifacts ({roslynRules.Count} Roslyn rules, {cliRules.Count} CLI rules, {roslynRules.Count(r => r.HasCodeFix)} with CodeFixes).");
         return 0;
+    }
+
+    /// <summary>Checks every generated rule and page artifact for drift against the source tree.</summary>
+    /// <param name="repoRoot">The resolved repository root.</param>
+    /// <param name="add">The diagnostic sink for reporting stale or missing generated files.</param>
+    internal static void CheckDrift(string repoRoot, Action<string, int, string, string> add)
+    {
+        if (!File.Exists(Path.Combine(repoRoot, DescriptorsRelative.Replace('/', Path.DirectorySeparatorChar))))
+        {
+            return;
+        }
+
+        var (_, _, outputs) = BuildOutputs(repoRoot);
+        foreach (var (relative, expected) in outputs)
+        {
+            var fullPath = Path.Combine(repoRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+            var existing = File.Exists(fullPath)
+                ? File.ReadAllText(fullPath).Replace("\r\n", "\n", StringComparison.Ordinal)
+                : null;
+            if (!string.Equals(existing, expected, StringComparison.Ordinal))
+            {
+                add(relative, 1, MaintainerDiagnostics.Codes.GeneratedStale, $"generated artifact '{relative}' is out of date; run 'litespec-maintain rules'");
+            }
+        }
+    }
+
+    /// <summary>Extracts every executable rule and renders all deterministic output files.</summary>
+    /// <param name="repoRoot">The LiteSpec repository root.</param>
+    /// <param name="includePages">Whether to include <c>docs/reference/pages.json</c> in the returned list.</param>
+    /// <returns>The extracted Roslyn rules, CLI rules, and rendered artifacts.</returns>
+    internal static (List<ExecutableRule> RoslynRules, List<ExecutableRule> CliRules, IReadOnlyList<(string Relative, string Content)> Outputs) BuildOutputs(string repoRoot, bool includePages = true)
+    {
+        var roslynRules = ExtractRoslynRules(repoRoot);
+        var cliRules = ExtractCliRules();
+        var allRules = new List<ExecutableRule>(roslynRules.Count + cliRules.Count);
+        allRules.AddRange(roslynRules);
+        allRules.AddRange(cliRules);
+
+        var outputs = new List<(string Relative, string Content)>
+        {
+            (GeneratedCatalogRelative, RenderRoslynCatalogCSharp(roslynRules)),
+            (GlobalConfigRelative, RenderGlobalConfig(roslynRules)),
+            (RulesJsonRelative, RenderRulesJson(allRules)),
+            (RulesMarkdownRelative, RenderRulesMarkdown(roslynRules, cliRules)),
+        };
+
+        if (includePages && Directory.Exists(Path.Combine(repoRoot, "docs")))
+        {
+            outputs.Add((PagesJsonRelative, Provisions.BuildPages(repoRoot) + "\n"));
+        }
+
+        return (roslynRules, cliRules, outputs);
     }
 
     /// <summary>Extracts every active Roslyn analyzer and generator rule from source files.</summary>
@@ -164,7 +218,9 @@ internal static class RulesCommand
                 TitleFromKebab(code.Code),
                 code.Meaning,
                 code.Fix,
-                hasCodeFix: false));
+                hasCodeFix: false,
+                analyzerClass: null,
+                docPage: RuleCatalog.DocPageForCliLayer(code.Layer)));
         }
 
         return rules;
@@ -185,7 +241,7 @@ internal static class RulesCommand
         var root = tree.GetCompilationUnitRoot();
 
         var stringConstants = new Dictionary<string, string>(StringComparer.Ordinal);
-        var provisionConstants = new Dictionary<string, string>(StringComparer.Ordinal);
+        var guideConstants = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var field in root.DescendantNodes().OfType<FieldDeclarationSyntax>())
         {
@@ -202,12 +258,11 @@ internal static class RulesCommand
                     stringConstants[name] = literal;
                 }
                 else if (variable.Initializer.Value is InvocationExpressionSyntax inv
-                    && inv.Expression.ToString().EndsWith("Provision.Of", StringComparison.Ordinal)
-                    && inv.ArgumentList.Arguments.Count >= 2
-                    && TryEvalString(inv.ArgumentList.Arguments[0].Expression, stringConstants) is { } page
-                    && TryEvalString(inv.ArgumentList.Arguments[1].Expression, stringConstants) is { } slug)
+                    && inv.Expression.ToString().EndsWith("RuleGuide.Of", StringComparison.Ordinal)
+                    && inv.ArgumentList.Arguments.Count >= 1
+                    && TryEvalString(inv.ArgumentList.Arguments[0].Expression, stringConstants) is { } docPage)
                 {
-                    provisionConstants[name] = $"litespec/{page}#{slug}";
+                    guideConstants[name] = docPage;
                 }
             }
         }
@@ -230,8 +285,8 @@ internal static class RulesCommand
 
                 var id = TryEvalString(args[0].Expression, stringConstants);
                 var category = TryEvalString(args[1].Expression, stringConstants);
-                var provision = args[2].Expression is IdentifierNameSyntax provId && provisionConstants.TryGetValue(provId.Identifier.ValueText, out var provVal)
-                    ? provVal
+                var docPage = args[2].Expression is IdentifierNameSyntax guideId && guideConstants.TryGetValue(guideId.Identifier.ValueText, out var guideVal)
+                    ? guideVal
                     : null;
                 var title = TryEvalString(args[3].Expression, stringConstants) ?? string.Empty;
                 var message = TryEvalString(args[4].Expression, stringConstants) ?? string.Empty;
@@ -253,6 +308,7 @@ internal static class RulesCommand
                 }
 
                 analyzerById.TryGetValue(id, out var analyzerClass);
+                var example = RuleExamples.Find(id);
                 rules[id] = new ExecutableRule(
                     id,
                     RuleEngine.Roslyn,
@@ -263,7 +319,9 @@ internal static class RulesCommand
                     message,
                     fixableIds.Contains(id),
                     analyzerClass,
-                    provision);
+                    docPage,
+                    example?.Invalid,
+                    example?.Valid);
             }
         }
     }
@@ -285,19 +343,18 @@ internal static class RulesCommand
         var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(filePath));
         var root = tree.GetCompilationUnitRoot();
         var stringConstants = new Dictionary<string, string>(StringComparer.Ordinal);
-        var provisionConstants = new Dictionary<string, string>(StringComparer.Ordinal);
+        var guideConstants = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var field in root.DescendantNodes().OfType<FieldDeclarationSyntax>())
         {
             foreach (var variable in field.Declaration.Variables)
             {
                 if (variable.Initializer?.Value is InvocationExpressionSyntax inv
-                    && inv.Expression.ToString().EndsWith("Provision.Of", StringComparison.Ordinal)
-                    && inv.ArgumentList.Arguments.Count >= 2
-                    && TryEvalString(inv.ArgumentList.Arguments[0].Expression, stringConstants) is { } page
-                    && TryEvalString(inv.ArgumentList.Arguments[1].Expression, stringConstants) is { } slug)
+                    && inv.Expression.ToString().EndsWith("RuleGuide.Of", StringComparison.Ordinal)
+                    && inv.ArgumentList.Arguments.Count >= 1
+                    && TryEvalString(inv.ArgumentList.Arguments[0].Expression, stringConstants) is { } docPage)
                 {
-                    provisionConstants[variable.Identifier.ValueText] = $"litespec/{page}#{slug}";
+                    guideConstants[variable.Identifier.ValueText] = docPage;
                 }
             }
         }
@@ -328,7 +385,7 @@ internal static class RulesCommand
                 }
 
                 string? description = null;
-                string? provision = null;
+                string? docPage = null;
                 foreach (var arg in args)
                 {
                     if (arg.NameColon?.Name.Identifier.ValueText == "description")
@@ -339,27 +396,30 @@ internal static class RulesCommand
                     {
                         foreach (var access in arg.Expression.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
                         {
-                            if (access.Expression is IdentifierNameSyntax provId
-                                && provisionConstants.TryGetValue(provId.Identifier.ValueText, out var provVal))
+                            if (access.Expression is IdentifierNameSyntax guideId
+                                && guideConstants.TryGetValue(guideId.Identifier.ValueText, out var guideVal))
                             {
-                                provision = provVal;
+                                docPage = guideVal;
                                 break;
                             }
                         }
                     }
                 }
 
+                var example = RuleExamples.Find(id);
                 rules[id] = new ExecutableRule(
                     id,
                     RuleEngine.Roslyn,
                     category,
                     severity,
                     title,
-                    CleanProvisionSuffix(description ?? message),
+                    (description ?? message).Trim(),
                     message,
                     fixableIds.Contains(id),
                     "LiteSpecGenerator",
-                    provision);
+                    docPage ?? "architecture/analyzers",
+                    example?.Invalid,
+                    example?.Valid);
             }
         }
     }
@@ -487,15 +547,6 @@ internal static class RulesCommand
         }
     }
 
-    /// <summary>Removes trailing generated provision suffixes from generator diagnostic descriptions.</summary>
-    /// <param name="text">The raw description text.</param>
-    /// <returns>The trimmed description.</returns>
-    private static string CleanProvisionSuffix(string text)
-    {
-        var idx = text.IndexOf(" Provision:", StringComparison.Ordinal);
-        return idx >= 0 ? text[..idx].Trim() : text.Trim();
-    }
-
     /// <summary>Renders <c>RoslynRuleCatalog.generated.cs</c> from the extracted Roslyn rules.</summary>
     /// <param name="roslynRules">The ordered list of Roslyn rules.</param>
     /// <returns>The generated C# source text.</returns>
@@ -528,7 +579,9 @@ internal static class RulesCommand
             sb.Append(Quote(rule.Guidance)).Append(", ");
             sb.Append(rule.HasCodeFix ? "true" : "false").Append(", ");
             sb.Append(rule.AnalyzerClass is null ? "null" : Quote(rule.AnalyzerClass)).Append(", ");
-            sb.Append(rule.Provision is null ? "null" : Quote(rule.Provision)).AppendLine("),");
+            sb.Append(rule.DocPage is null ? "null" : Quote(rule.DocPage)).Append(", ");
+            sb.Append(rule.InvalidExample is null ? "null" : Quote(rule.InvalidExample)).Append(", ");
+            sb.Append(rule.ValidExample is null ? "null" : Quote(rule.ValidExample)).AppendLine("),");
         }
 
         sb.AppendLine("    };");
@@ -567,6 +620,7 @@ internal static class RulesCommand
             writer.WriteNumber("count", allRules.Count);
             writer.WriteNumber("roslynCount", allRules.Count(r => r.Engine == RuleEngine.Roslyn));
             writer.WriteNumber("cliCount", allRules.Count(r => r.Engine == RuleEngine.Cli));
+            writer.WriteNumber("codeFixCount", allRules.Count(r => r.HasCodeFix));
             writer.WriteStartArray("rules");
 
             foreach (var rule in allRules)
@@ -585,9 +639,17 @@ internal static class RulesCommand
                     writer.WriteString("analyzerClass", rule.AnalyzerClass);
                 }
 
-                if (rule.Provision is not null)
+                if (rule.DocPage is not null)
                 {
-                    writer.WriteString("provision", rule.Provision);
+                    writer.WriteString("docPage", rule.DocPage);
+                }
+
+                if (rule.InvalidExample is not null && rule.ValidExample is not null)
+                {
+                    writer.WriteStartObject("examples");
+                    writer.WriteString("invalid", rule.InvalidExample);
+                    writer.WriteString("valid", rule.ValidExample);
+                    writer.WriteEndObject();
                 }
 
                 writer.WriteEndObject();
@@ -608,37 +670,40 @@ internal static class RulesCommand
         List<ExecutableRule> roslynRules,
         List<ExecutableRule> cliRules)
     {
+        var codeFixCount = roslynRules.Count(r => r.HasCodeFix);
         var sb = new StringBuilder();
         sb.AppendLine("# Executable Rules");
         sb.AppendLine();
-        sb.AppendLine(CultureInfo.InvariantCulture, $"This index is generated directly from C# rule definitions (`litespec-maintain rules`): {roslynRules.Count} compile-time Roslyn rules and {cliRules.Count} cross-repository CLI checks.");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: {roslynRules.Count} compile-time Roslyn analyzer rules ({codeFixCount} with CodeFixes) and {cliRules.Count} cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.");
         sb.AppendLine();
-        sb.AppendLine("## Reference");
+        sb.AppendLine("## Roslyn Analyzer Rules");
         sb.AppendLine();
-        sb.AppendLine("### Roslyn Analyzer Rules");
-        sb.AppendLine();
-        sb.AppendLine("| ID | Category | Severity | CodeFix | Title |");
-        sb.AppendLine("|:---|:---|:---|:---|:---|");
+        sb.AppendLine("| ID | Category | Severity | CodeFix | Guide | Title |");
+        sb.AppendLine("|:---|:---|:---|:---|:---|:---|");
 
         foreach (var rule in roslynRules)
         {
+            var guideCell = rule.DocPage is { Length: > 0 } page ? $"[{page}](../{page}.md)" : "-";
             sb.Append("| `").Append(rule.Id).Append("` | `").Append(rule.Category)
                 .Append("` | ").Append(rule.Severity)
                 .Append(" | ").Append(rule.HasCodeFix ? "yes" : "no")
+                .Append(" | ").Append(guideCell)
                 .Append(" | ").Append(EscapeMarkdown(rule.Title)).AppendLine(" |");
         }
 
         sb.AppendLine();
-        sb.AppendLine("### Cross-Repository CLI Checks");
+        sb.AppendLine("## Cross-Repository CLI Checks");
         sb.AppendLine();
-        sb.AppendLine("| Code | Level | Category | Meaning |");
-        sb.AppendLine("|:---|:---|:---|:---|");
+        sb.AppendLine("| Code | Level | Category | Guide | Meaning |");
+        sb.AppendLine("|:---|:---|:---|:---|:---|");
 
         foreach (var rule in cliRules)
         {
+            var guideCell = rule.DocPage is { Length: > 0 } page ? $"[{page}](../{page}.md)" : "-";
             sb.Append("| `").Append(rule.Id).Append("` | `").Append(rule.Severity)
                 .Append("` | `").Append(rule.Category)
-                .Append("` | ").Append(EscapeMarkdown(rule.Summary)).AppendLine(" |");
+                .Append("` | ").Append(guideCell)
+                .Append(" | ").Append(EscapeMarkdown(rule.Summary)).AppendLine(" |");
         }
 
         return sb.ToString();

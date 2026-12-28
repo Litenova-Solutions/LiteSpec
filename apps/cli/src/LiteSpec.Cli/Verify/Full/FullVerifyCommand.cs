@@ -20,8 +20,6 @@ namespace LiteSpec.Cli.Verify.Full
     ///     continuing through every stage, and writes one summary report. With <c>--release</c>,
     ///     the command also runs the production smoke check.
     /// </summary>
-    /// <follows>litespec/core/release#report-verification-exactly</follows>
-    /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
     internal static class FullVerifyCommand
     {
         /// <summary>The usage text for the full verification command, printed on help and on usage errors.</summary>

@@ -10,7 +10,6 @@ namespace LiteSpec.Cli;
 ///     <c>error</c> string on standard output; otherwise it is the message on standard
 ///     error, with the usage text after a usage error.
 /// </summary>
-/// <follows>litespec/core/release#report-verification-exactly</follows>
 internal static class CommandFailure
 {
     /// <summary>Runs a command under the last-resort handler, choosing the output format from the arguments.</summary>

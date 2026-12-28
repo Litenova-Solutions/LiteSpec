@@ -1,17 +1,13 @@
-// Renders one standard page from Markdown to the HTML the site serves.
-//
-// The pipeline is: createMarkdownProcessor from @astrojs/markdown-remark with
-// no syntax highlighting and no smart quotes, then post-processing that keeps
-// the site and the standard in agreement: heading ids come from the same slug
-// the CLI uses, relative links between docs pages become site URLs, inline
-// code naming a registry block becomes a link to its UI Registry page,
-// and each provision heading gains its card, badges and ID.
+// Renders one documentation page from Markdown to HTML for litespec.dev:
+// Shiki syntax highlighting (dual light/dark themes), relative docs link rewriting,
+// inline SVG diagrams, trail diagrams, accessible scrollable tables, inline linking
+// of LSxxxx rule IDs to /<version>/rules/<id>/, and inline linking of UI Registry slugs.
 import { createMarkdownProcessor, type MarkdownRenderer } from "@astrojs/markdown-remark";
 import path from "node:path";
 import { escape } from "./html";
-import { pageByFile, pageUrl, slug, version, type Page } from "./spec";
+import { pageByFile, pageUrl, ruleUrl, slug, version, type Page } from "./spec";
 import { loadRegistry } from "./registry";
-import { paths } from "./icons";
+import { ruleById } from "./rules";
 import { decorateCodeBlocks } from "./code-blocks";
 import { inlineDiagrams } from "./diagrams";
 import { parseTrail, renderTrail } from "./trail";
@@ -20,8 +16,6 @@ let processor: MarkdownRenderer | null = null;
 
 async function renderer(): Promise<MarkdownRenderer> {
   if (!processor) {
-    // Shiki highlights every fenced block except trails, which become drawings.
-    // Both themes are emitted as CSS variables; code.css picks one per color scheme.
     processor = await createMarkdownProcessor({
       syntaxHighlight: { type: "shiki", excludeLangs: ["trail"] },
       shikiConfig: { themes: { light: "github-light-default", dark: "github-dark-default" }, defaultColor: false, wrap: false },
@@ -39,10 +33,8 @@ export interface TocEntry {
 
 export interface RenderedPage {
   html: string;
-  /** The opening Intent or Purpose section, rendered, or empty. */
   intro: string;
   toc: TocEntry[];
-  /** The page scope block under the title: the Stack and Concern pairs, in order. */
   meta: { label: string; value: string }[];
 }
 
@@ -60,45 +52,14 @@ function unescape(value: string): string {
     .replace(/&amp;/g, "&");
 }
 
-// One inline line icon on the 24px grid, drawn like the Icon component draws it.
-function iconSvg(body: string): string {
-  return (
-    `<svg class="icon icon-sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ` +
-    `stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
-  );
-}
-
-// Moves the Rationale, Cost and Reference paragraphs that follow an option
-// card into its body, so each option holds its reasoning together.
-function mergeOptionAnnotations(html: string): string {
-  const pattern =
-    /<!--litespec-annotations-->((?:(?!<\/section>)[\s\S])*?)<\/section>((?:\s*<p><strong>(?:Rationale|Cost|Reference):<\/strong>[\s\S]*?<\/p>)+)/g;
-  return html.replace(pattern, "<!--litespec-annotations-->$2$1</section>");
-}
-
-// Removes the H4 line that directly precedes an option card. The card keeps the
-// H4 id so existing links to the option still resolve.
-function hoistOptionIds(html: string): string {
-  return html.replace(
-    /<h4 id="([^"]+)">[\s\S]*?<\/h4>\s*(<section class="option")/g,
-    (_match, id: string, sectionStart: string) => `<section id="${id}" ${sectionStart.slice("<section ".length)}`,
-  );
-}
-
-// Gives rendered tables a scrolling wrapper, so wide tables scroll inside
-// their own region on small screens. The wrapper is a named region that a
-// keyboard user can reach and scroll, and its header cells carry a scope, so a
-// screen reader announces each cell with its column or row. A table whose first
-// column holds provision IDs gains a marker class for mono styling.
 function styleTables(html: string): string {
   return html.replace(/<table>([\s\S]*?)<\/table>/g, (_match, inner: string) => {
-    const wrap = /<td[^>]*>\s*litespec\//.test(inner) ? "table-wrap table-provisions" : "table-wrap";
     const scoped = inner
       .replace(/<thead>[\s\S]*?<\/thead>/, (head) => head.replace(/<th(\s[^>]*)?>/g, (_m, attrs: string = "") => `<th scope="col"${attrs}>`))
       .replace(/<tbody>[\s\S]*?<\/tbody>/, (body) => body.replace(/<th(\s[^>]*)?>/g, (_m, attrs: string = "") => `<th scope="row"${attrs}>`));
     const columns = [...inner.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim()).filter((name) => name !== "");
     const label = columns.length > 0 ? `Table with columns ${columns.join(", ")}` : "Table";
-    return `<div class="${wrap}" role="region" tabindex="0" aria-label="${label}"><table>${scoped}</table></div>`;
+    return `<div class="table-wrap" role="region" tabindex="0" aria-label="${label}"><table>${scoped}</table></div>`;
   });
 }
 
@@ -119,9 +80,6 @@ function rewriteLinks(html: string, page: Page): string {
 
 let registryItemNames: Set<string> | null = null;
 
-// The names of the registry blocks the UI Registry publishes, read once
-// from registry/registry.json. An unreadable registry links nothing, so a
-// docs page still renders.
 function loadRegistryItemNames(): Set<string> {
   if (registryItemNames === null) {
     try {
@@ -133,204 +91,30 @@ function loadRegistryItemNames(): Set<string> {
   return registryItemNames;
 }
 
-// Links an inline code slug that names a registry block to its UI
-// Registry page, so a docs row naming a block leads to the block page. Code
-// listings and existing links keep their text: only the parts outside them
-// change.
-function linkRegistryBlocks(html: string): string {
+/** Links inline code slugs naming UI Registry blocks or executable LSxxxx rules to their dedicated pages. */
+function linkInlineTokens(html: string): string {
   const names = loadRegistryItemNames();
-  if (names.size === 0) return html;
   return html
     .split(/(<pre\b[^>]*>[\s\S]*?<\/pre>|<a\b[^>]*>[\s\S]*?<\/a>)/g)
-    .map((part, index) =>
-      index % 2 === 1
-        ? part
-        : part.replace(/<code>(litespec-[a-z0-9-]+)<\/code>/g, (match, slugName: string) =>
-            names.has(slugName) ? `<a href="/${version}/ui-registry/${slugName}/"><code>${slugName}</code></a>` : match),
-    )
+    .map((part, index) => {
+      if (index % 2 === 1) return part;
+      let out = part.replace(/<code>(LS\d{4})<\/code>/g, (match, id: string) =>
+        ruleById(id) ? `<a href="${ruleUrl(id)}"><code>${id}</code></a>` : match,
+      );
+      if (names.size > 0) {
+        out = out.replace(/<code>(litespec-[a-z0-9-]+)<\/code>/g, (match, slugName: string) =>
+          names.has(slugName) ? `<a href="/${version}/ui-registry/${slugName}/"><code>${slugName}</code></a>` : match,
+        );
+      }
+      return out;
+    })
     .join("");
-}
-
-// The labels a provision paragraph can open with. A rule or convention card
-// sorts them into its parts: the statement, Why, Example and Check. The Strength
-// paragraph never reaches this split: the header badge shows it, so wrapProvisions
-// drops it with the ID line.
-const labelSplit =
-  /(?=<p><strong>(?:Statement|Default|Replacement|Deviation|Applies to|Rationale|Cost|Reference|Evidence|Question|Compact|Example|Checked by|Reviewed for):<\/strong>)/;
-const labelLead = /^<p><strong>([A-Z][a-z]+(?: [a-z]+)?):<\/strong>\s*/;
-
-// The facts a pattern card states first; the rest (rationale, cost, reference,
-// the review question) follow under a divider in a second list.
-const leadFacts = ["Question", "Statement", "Default", "Compact", "Applies to", "Replacement", "Deviation"];
-const laterFacts = ["Rationale", "Cost", "Reference", "Example", "Evidence", "Checked by", "Reviewed for"];
-
-const regexEscape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-// A pattern card's body: its labelled paragraphs become definition lists, label
-// beside value, and the option cards that follow keep their order. The Default
-// value names the option card it points at and links to it.
-function patternBody(body: string): string {
-  const cut = body.search(/<h4\b|<section\b/);
-  const factsHtml = cut < 0 ? body : body.slice(0, cut);
-  const rest = cut < 0 ? "" : body.slice(cut);
-  const parts = splitLabels(factsHtml);
-  const option = (slug: string): { id: string; name: string } | null => {
-    const found = new RegExp(`<section id="([^"]+)" class="option"[^>]*data-option-id="${regexEscape(slug)}" data-option-name="([^"]*)"`).exec(rest);
-    return found ? { id: found[1], name: found[2] || slug } : null;
-  };
-  const rows = (labels: string[]): string =>
-    labels
-      .filter((label) => parts.has(label))
-      .map((label) => {
-        let html = (parts.get(label) ?? []).join("");
-        if (label === "Default") {
-          html = html.replace(/<p><code>([a-z0-9-]+)<\/code><\/p>/, (whole: string, slug: string) => {
-            const target = option(slug);
-            return target ? `<p><a href="#${target.id}">${target.name}</a></p>` : whole;
-          });
-        }
-        return `<div class="fact"><dt data-pagefind-ignore>${label}</dt><dd>${highlightMust(html)}</dd></div>`;
-      })
-      .join("");
-  const leftover = [...parts.keys()].filter((label) => !leadFacts.includes(label) && !laterFacts.includes(label));
-  const lead = rows([...leadFacts, ...leftover]);
-  const later = rows(laterFacts);
-  return `<dl class="pattern-facts">${lead}</dl>` + (later ? `<dl class="pattern-facts pattern-facts-more">${later}</dl>` : "") + rest;
-}
-
-// Splits a rule or convention body by its labels. Content before the first
-// label, which a page should not have, joins the Why section.
-function splitLabels(body: string): Map<string, string[]> {
-  const parts = new Map<string, string[]>();
-  for (const segment of body.split(labelSplit)) {
-    if (segment.trim() === "") continue;
-    const lead = labelLead.exec(segment);
-    const label = lead ? lead[1] : "Rationale";
-    const html = lead ? "<p>" + segment.slice(lead[0].length) : segment;
-    parts.set(label, [...(parts.get(label) ?? []), html]);
-  }
-  return parts;
-}
-
-function section(name: string, body: string, open: boolean, aside = ""): string {
-  return (
-    `<details class="provision-part"${open ? " open" : ""}>` +
-    `<summary data-pagefind-ignore>${name}${aside ? `<span class="provision-aside">${aside}</span>` : ""}</summary>` +
-    `<div class="provision-more">${body}</div></details>`
-  );
-}
-
-// A rule or convention card: the statement leads, behind its kind's bar, and
-// Why, Example and Check fold beneath it. An example with code starts open.
-function provisionParts(body: string, provision: Page["provisions"][number]): string {
-  const parts = splitLabels(body);
-  const take = (...labels: string[]) => labels.flatMap((label) => parts.get(label) ?? []);
-  const tagged = (label: string) =>
-    (parts.get(label) ?? []).map((html) => html.replace(/^<p>/, `<p><span class="lbl" data-pagefind-ignore>${label}</span>`));
-  const lead = provision.kind === "convention" ? "Default" : "Statement";
-  const statement = take("Statement", "Default").join("");
-  const subs = [...tagged("Replacement"), ...tagged("Deviation"), ...tagged("Applies to")].map((html) => html.replace(/^<p>/, `<p class="provision-sub">`));
-  let out =
-    `<div class="provision-statement"><span class="provision-eyebrow" data-pagefind-ignore>${lead}</span>` +
-    `${highlightMust(statement)}${highlightMust(subs.join(""))}</div>`;
-  const why = [...take("Rationale"), ...tagged("Cost"), ...tagged("Reference")].join("");
-  if (why) out += section("Why", highlightMust(why), false);
-  const example = take("Example").join("");
-  if (example) out += section("Example", example, /<pre\b/.test(example));
-  const evidence = [...take("Evidence"), ...tagged("Checked by"), ...tagged("Reviewed for")];
-  if (evidence.length > 0) {
-    const how =
-      provision.mark === "checkable"
-        ? "Marked <strong>checkable</strong>: the tool named here checks it."
-        : provision.mark === "guidance"
-          ? "Marked <strong>guidance</strong>: a reviewer answers this question."
-          : "";
-    out += section(
-      "Check",
-      evidence.join("") + (how ? `<p>${how}</p>` : ""),
-      false,
-      provision.mark === "checkable" ? "checked by a tool" : provision.mark === "guidance" ? "a reviewer answers" : "");
-  }
-  return out;
-}
-
-const mustPattern = /\b(MUST\s+NOT|SHOULD\s+NOT|SHALL\s+NOT|MUST|SHOULD|MAY|REQUIRED|SHALL)\b/g;
-
-// Highlights modal words in provision bodies. Code listings keep their text,
-// and markup keeps its attributes: only text outside tags is touched.
-function highlightMust(body: string): string {
-  return body
-    .split(/(<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>)/g)
-    .map((part, index) =>
-      index % 2 === 1
-        ? part
-        : part.replace(/<[^>]*>|[^<>]+/g, (token) =>
-            token.startsWith("<") ? token : token.replace(mustPattern, `<span class="must">$1</span>`)))
-    .join("");
-}
-
-// Wraps each provision H3 with the elements it owns, up to the next H2 or H3,
-// in its card: the heading with kind, strength and verification badges, the ID
-// with its copy button, then the body. A rule or convention body becomes its
-// statement and folding parts; a pattern body keeps its order. The ID and
-// Strength lines of the Markdown are dropped from the body because the header
-// shows the same ID and strength.
-function wrapProvisions(html: string, page: Page): string {
-  const provisions = new Map(page.provisions.map((provision) => [provision.slug, provision]));
-  const pattern = /<h([23]) id="([^"]+)">[\s\S]*?<\/h\1>/g;
-  const heads: { level: string; id: string; html: string; start: number; end: number }[] = [];
-  for (const match of html.matchAll(pattern)) {
-    const start = match.index ?? 0;
-    heads.push({ level: match[1], id: match[2], html: match[0], start, end: start + match[0].length });
-  }
-  if (heads.length === 0) return html;
-  let out = html.slice(0, heads[0].start);
-  for (let i = 0; i < heads.length; i++) {
-    const head = heads[i];
-    const next = i + 1 < heads.length ? heads[i + 1].start : html.length;
-    const body = html.slice(head.end, next);
-    const provision = head.level === "3" ? provisions.get(head.id) : undefined;
-    if (!provision) {
-      out += head.html + body;
-      continue;
-    }
-    const content = body
-      .replace(/<p><strong>ID:<\/strong>[\s\S]*?<\/p>/g, "")
-      .replace(/<p><strong>Strength:<\/strong>[\s\S]*?<\/p>/g, "");
-    const kindModifier =
-      provision.kind === "rule" ? "provision-rule" : provision.kind === "convention" ? "provision-convention" : "provision-pattern";
-    const badgeModifier =
-      provision.kind === "rule" ? "badge-rule" : provision.kind === "convention" ? "badge-convention" : "badge-pattern";
-    const strengthBadge =
-      provision.strength === ""
-        ? ""
-        : `<span class="badge badge-strength-${escape(provision.strength)}">${escape(provision.strength)}</span>`;
-    const markBadge =
-      provision.mark === ""
-        ? ""
-        : provision.mark === "checkable"
-          ? `<span class="badge">${iconSvg(paths.check)}checkable</span>`
-          : `<span class="badge">${escape(provision.mark)}</span>`;
-    out +=
-      `<section class="provision ${kindModifier}">` +
-      `<header class="provision-head">${head.html}<span class="provision-badges" data-pagefind-ignore><span class="badge ${badgeModifier}">${provision.kind}</span>${strengthBadge}${markBadge}</span></header>` +
-      `<div class="provision-id" data-pagefind-ignore><span class="provision-hash" aria-hidden="true">#</span><code>${escape(provision.id)}</code>` +
-      `<button type="button" class="btn btn-ghost btn-icon btn-copy" data-copy="${escape(provision.id)}" aria-label="Copy provision ID">${iconSvg(paths.copy)}</button></div>` +
-      (provision.kind === "pattern"
-        ? `<div class="provision-body">${patternBody(content)}</div>`
-        : provisionParts(content, provision)) +
-      `</section>`;
-  }
-  return out;
 }
 
 const headingPattern = /<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/g;
-
 const introMarker = "<!--page-intro-->";
 const introEnd = "<!--/page-intro-->";
 
-// Marks the end of the introduction, at the next H2, so it can be split off
-// once every other transform has run.
 function wrapIntro(html: string): string {
   const start = html.indexOf(introMarker);
   if (start < 0) return html;
@@ -339,7 +123,6 @@ function wrapIntro(html: string): string {
   return html.slice(0, stop) + introEnd + html.slice(stop);
 }
 
-// Splits the marked introduction from the body.
 function splitIntro(html: string): { intro: string; body: string } {
   const start = html.indexOf(introMarker);
   const end = html.indexOf(introEnd);
@@ -347,9 +130,6 @@ function splitIntro(html: string): { intro: string; body: string } {
   return { intro: html.slice(start + introMarker.length, end).trim(), body: html.slice(0, start) + html.slice(end + introEnd.length) };
 }
 
-// Splits the page scope block from the start of the body: the bold Stack and
-// Concern lines a standards page carries under its title. The template shows
-// them as one compact row, so they leave the body.
 function splitMeta(body: string): { meta: { label: string; value: string }[]; rest: string } {
   const meta: { label: string; value: string }[] = [];
   let rest = body;
@@ -363,7 +143,6 @@ function splitMeta(body: string): { meta: { label: string; value: string }[]; re
   }
 }
 
-// The text of every trail fence in the Markdown, in order.
 function collectTrails(markdown: string): string[] {
   const blocks: string[] = [];
   let inFence: string | null = null;
@@ -385,8 +164,6 @@ function collectTrails(markdown: string): string[] {
   return blocks;
 }
 
-// Replaces each rendered trail block, in order, with its drawing. A block that does
-// not parse keeps its text, so a typo never hides the content.
 function renderTrails(html: string, page: Page): string {
   const blocks = collectTrails(page.markdown);
   if (blocks.length === 0) return html;
@@ -401,7 +178,6 @@ function renderTrails(html: string, page: Page): string {
 
 export async function renderPage(page: Page): Promise<RenderedPage> {
   const { code } = await (await renderer()).render(page.markdown);
-  const provisions = new Map(page.provisions.map((provision) => [provision.slug, provision]));
   const used = new Map<string, number>();
   const toc: TocEntry[] = [];
 
@@ -412,27 +188,17 @@ export async function renderPage(page: Page): Promise<RenderedPage> {
   };
 
   let firstH1 = true;
-  let html = code.replace(headingPattern, (match, depth: string, inner: string) => {
+  let html = code.replace(headingPattern, (_match, depth: string, inner: string) => {
     const text = unescape(stripTags(inner)).replace(/\s+\{#[^}]+\}\s*$/, "").trim();
     const id = unique(slug(text));
     const level = Number(depth);
-    // The page template shows the title itself, so the Markdown H1 is dropped,
-    // and the lead paragraphs under it, up to the first H2, are the page's
-    // introduction, shown under the title.
     if (level === 1 && firstH1) {
       firstH1 = false;
       return introMarker;
     }
     const display = text.replace(/`/g, "").replace(/\s+/g, " ");
     if (level === 2) toc.push({ depth: 2, text: display, id });
-    // A standards page nests its provision headings under their H2; a pattern
-    // page nests its option headings instead, so its right column is an option
-    // index. An option H4 reads "`id`: Name"; the index shows the name.
-    if (level === 3 && provisions.has(id) && page.style !== "pattern") toc.push({ depth: 3, text: display, id });
-    if (level === 4 && page.style === "pattern") {
-      const name = text.includes(": ") ? text.slice(text.indexOf(": ") + 2) : text;
-      toc.push({ depth: 3, text: name.replace(/`/g, "").replace(/\s+/g, " ").trim(), id });
-    }
+    if (level === 3) toc.push({ depth: 3, text: display, id });
     return `<h${level} id="${escape(id)}">${inner}<a class="anchor" href="#${escape(id)}" aria-label="Link to this section" data-pagefind-ignore>#</a></h${level}>`;
   });
 
@@ -440,24 +206,26 @@ export async function renderPage(page: Page): Promise<RenderedPage> {
   html = rewriteLinks(html, page);
   html = inlineDiagrams(html, page);
   html = renderTrails(html, page);
-  html = mergeOptionAnnotations(html);
-  html = hoistOptionIds(html);
   html = styleTables(html);
   html = decorateCodeBlocks(html);
-  html = wrapProvisions(html, page);
-  html = linkRegistryBlocks(html);
+  html = linkInlineTokens(html);
   const { intro, body } = splitIntro(html);
-  // The Stack and Concern lines sit between the title and the lead paragraphs,
-  // so they are split from the start of the introduction.
   const lead = splitMeta(intro);
   const { meta, rest } = splitMeta(body);
   return { html: rest, intro: lead.rest.trim(), toc, meta: [...lead.meta, ...meta] };
 }
 
-// Renders a short Markdown fragment such as a page intent to inline HTML.
+/** Highlight a code snippet (C#, YAML, bash) using the shared dual-theme Shiki renderer. */
+export async function renderCodeSnippet(code: string, lang = "csharp"): Promise<string> {
+  const fence = code.includes("```") ? "~~~~" : "```";
+  const md = `${fence}${lang}\n${code.replace(/\n$/, "")}\n${fence}\n`;
+  const { code: html } = await (await renderer()).render(md);
+  return decorateCodeBlocks(html);
+}
+
 export async function renderFragment(page: Page, markdown: string): Promise<string> {
   if (markdown === "") return "";
   const { code } = await (await renderer()).render(markdown);
   const withoutParagraph = code.replace(/^\s*<p>([\s\S]*?)<\/p>\s*$/g, "$1").trim();
-  return linkRegistryBlocks(rewriteLinks(withoutParagraph, page));
+  return linkInlineTokens(rewriteLinks(withoutParagraph, page));
 }

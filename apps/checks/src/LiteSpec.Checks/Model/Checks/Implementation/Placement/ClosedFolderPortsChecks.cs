@@ -27,7 +27,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="externalNames">The record name of each declared external system, by identifier.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckPortsLevel(ConsumerConfig config, string ports, IReadOnlyList<string> adapterNames, List<string> modules, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, List<Finding> findings, ProjectModel? model = null)
     {
         var portFolders = ChildFolders(ports, findings);
@@ -260,17 +259,13 @@ internal static partial class ClosedFolderChecks
     /// <summary>File count past which a port Models folder groups its types into concept subfolders.</summary>
     const int PortConceptThreshold = 10;
 
-    /// <summary>The simple Entity Framework type names a port never names, read from type syntax or a resolved symbol: a port states its capability, and the adapter maps it.</summary>
-    static readonly string[] PortBannedTypeNames = ["DbContext", "DbSet", "IEntityTypeConfiguration", "EntityTypeBuilder", "IReadDbContext", "ModelBuilder"];
-
     /// <summary>
     ///     Reports the shape of one port folder: a subfolder outside Models/, no interface or more than
     ///     one, an interface whose name is not the folder name with an I prefix or whose file is not
     ///     the exact generated interface file, an interface signature naming an aggregate root,
     ///     a type beside the interface instead of Models/ (a port exception or a scope lookup
     ///     included), a Models/ type no member signature of the interface names through its
-    ///     transitive type graph and that derives from no named type, a nested record in Models/,
-    ///     and an Entity Framework type symbol anywhere under the port.
+    ///     transitive type graph and that derives from no named type, and a nested record in Models/.
     ///     The top keeps only the exact generated interface file; every type its signatures
     ///     name, with every case deriving from one of them, sits in Models/, grouped into concept
     ///     subfolders past ten files.
@@ -279,7 +274,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="port">The absolute port folder under Ports.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckPortFolder(ConsumerConfig config, string port, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(port, findings))
@@ -292,8 +286,6 @@ internal static partial class ClosedFolderChecks
 
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in port '{Path.GetFileName(port)}', which holds only its Models/ grouping.", child, 1, null));
         }
-
-        CheckPortFrameworkReferences(config, port, findings, model);
 
         var name = Path.GetFileName(port);
         var relative = PathText.Relative(config.Root, port);
@@ -458,134 +450,6 @@ internal static partial class ClosedFolderChecks
 
             CheckUseCaseFilesOnly(config, child, "grouping", findings);
         }
-    }
-
-    /// <summary>Reports every C# file under one port folder that references Entity Framework: a port states its capability in plain types, and the adapter maps it.</summary>
-    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="port">The absolute port folder under Ports.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    private static void CheckPortFrameworkReferences(ConsumerConfig config, string port, List<Finding> findings, ProjectModel? model = null)
-    {
-        List<string> files;
-
-        try
-        {
-            if (!Directory.Exists(port))
-            {
-                return;
-            }
-
-            files = CsFilesUnder(model, port)
-                .Where(file => !PathText.Relative(port, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
-                .Order(StringComparer.Ordinal)
-                .ToList();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        foreach (var file in files)
-        {
-            SyntaxTree tree;
-
-            try
-            {
-                if (!File.Exists(file))
-                {
-                    continue;
-                }
-
-                tree = TreeOf(model, file);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            if (UsesEntityFramework(tree, model))
-            {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' references Entity Framework under a port; it belongs in the adapter under Infrastructure/.", file, 1, null));
-            }
-        }
-    }
-
-    /// <summary>Whether one C# file references Entity Framework through its syntax: an Entity Framework using directive, a resolved Entity Framework type symbol, or, when no compilation resolves the type, an Entity Framework type name in type syntax. Comments and string literals name no type syntax, so they never count.</summary>
-    /// <param name="tree">The parsed tree of the file.</param>
-    /// <param name="model">The loaded project model holding the backend compilation, or null when the caller holds none.</param>
-    /// <returns>True when a using directive or a type syntax node names Entity Framework.</returns>
-    private static bool UsesEntityFramework(SyntaxTree tree, ProjectModel? model = null)
-    {
-        var root = tree.GetRoot();
-
-        foreach (var usingDirective in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
-        {
-            if (usingDirective.Name is { } imported && IsEntityFrameworkNamespace(imported.ToString()))
-            {
-                return true;
-            }
-        }
-
-        var semantic = model?.BackendSemantics?.ModelFor(tree);
-
-        foreach (var type in root.DescendantNodes().OfType<TypeSyntax>())
-        {
-            if (IsEntityFrameworkType(type, semantic))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Whether one type syntax node names Entity Framework: the resolved symbol sits in the Entity Framework namespace when a semantic model resolves it, and otherwise the simple names the type syntax states include a banned Entity Framework type name or the qualified name opens with the Entity Framework namespace.</summary>
-    /// <param name="type">The type syntax to read.</param>
-    /// <param name="semantic">The semantic model of the file, or null when no compilation was built.</param>
-    /// <returns>True when the type is an Entity Framework type.</returns>
-    private static bool IsEntityFrameworkType(TypeSyntax type, SemanticModel? semantic = null)
-    {
-        if (semantic is not null && semantic.GetSymbolInfo(type).Symbol is INamedTypeSymbol named)
-        {
-            return named.ContainingNamespace is { } owner
-                && IsEntityFrameworkNamespace(owner.ToDisplayString());
-        }
-
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        AddSignatureNames(type, names);
-
-        if (names.Overlaps(PortBannedTypeNames))
-        {
-            return true;
-        }
-
-        var written = type.ToString();
-
-        if (written.StartsWith("global::", StringComparison.Ordinal))
-        {
-            written = written["global::".Length..];
-        }
-
-        return IsEntityFrameworkNamespace(written)
-            || written.StartsWith("Microsoft.EntityFrameworkCore<", StringComparison.Ordinal)
-            || written.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal);
-    }
-
-    /// <summary>Whether a namespace name as written is the Entity Framework namespace or one under it.</summary>
-    /// <param name="namespaceName">The namespace name as written, with any leading global qualifier dropped by the caller where one is stated.</param>
-    /// <returns>True when the name is Microsoft.EntityFrameworkCore or a namespace under it.</returns>
-    private static bool IsEntityFrameworkNamespace(string namespaceName)
-    {
-        var written = namespaceName;
-
-        if (written.StartsWith("global::", StringComparison.Ordinal))
-        {
-            written = written["global::".Length..];
-        }
-
-        return string.Equals(written, "Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
-            || written.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal);
     }
 
     /// <summary>The nested type names one C# file declares inside another type: each record a port Models file nests instead of placing beside its owner.</summary>

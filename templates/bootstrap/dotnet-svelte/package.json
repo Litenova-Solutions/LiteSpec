@@ -2,7 +2,7 @@
   "name": "__SCOPE__",
   "version": "0.1.0",
   "private": true,
-  "description": "__PROJECT__ starter: SvelteKit web app with inline UI primitives and registry blocks, generated API client.",
+  "description": "__PROJECT__ starter: .NET 11 + PostgreSQL 18 + LitePersist + LiteBus + LiteVerify API and SvelteKit web app.",
   "engines": {
     "node": ">=24"
   },

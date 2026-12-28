@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     The <c>litespec scaffold</c> command: writes the normal, single-file, non-partial C#
 ///     files of one use case from its record, into the folders the .NET pack states.
 /// </summary>
-/// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 public static class ScaffoldCommand
 {
     /// <summary>The usage text for the scaffold command, printed on help and on usage errors.</summary>

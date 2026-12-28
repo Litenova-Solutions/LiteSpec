@@ -7,15 +7,17 @@ created: __GAP_CREATED__
 waives:
 - test-results-missing
 appliesTo:
-- use-case/health.list-check-ins
-- use-case/health.read-check-in
-- use-case/health.record-check-in
+- use-case/spending.draft-expense-claim
+- use-case/spending.submit-expense-claim
+- use-case/spending.approve-expense-claim
+- use-case/spending.list-expense-claims
 paths:
 - .litespec/project.yaml
-reason: A freshly initialized starter has executed no test run, so no test results stand recorded for its use cases.
-exitWhen: The gap closes when the project runs its tests and records the results the checks read.
+reason: A freshly initialized starter has not yet persisted TRX test results under TestResults.
+exitWhen: The project runs its LiteVerify suite with TRX reporting enabled.
 expiresOn: __GAP_EXPIRES_ON__
 closedBy:
-- use-case/health.list-check-ins
-- use-case/health.read-check-in
-- use-case/health.record-check-in
+- use-case/spending.draft-expense-claim
+- use-case/spending.submit-expense-claim
+- use-case/spending.approve-expense-claim
+- use-case/spending.list-expense-claims

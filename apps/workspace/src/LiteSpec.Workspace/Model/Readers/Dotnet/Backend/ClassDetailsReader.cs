@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>The collected details of one class: what it takes, produces, throws, and handles.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class ClassDetailsReader
 {
     /// <summary>The collected details of a handler class.</summary>
@@ -39,19 +38,6 @@ static class ClassDetailsReader
     {
         var messageType = MessageTypeOf(declared, tree, semantics);
         var dispatches = DispatchReader.DispatchesOf(declared, tree, file, helpers, qualified);
-        if (contexts is not null)
-        {
-            var seenEffects = dispatches
-                .Select(dispatch => (dispatch.Verb, dispatch.Target, dispatch.Detail))
-                .ToHashSet();
-            foreach (var loaderDispatch in contexts.DispatchesForHandler(declared, messageType))
-            {
-                if (seenEffects.Add((loaderDispatch.Verb, loaderDispatch.Target, loaderDispatch.Detail)))
-                {
-                    dispatches.Add(loaderDispatch);
-                }
-            }
-        }
 
         return new ClassDetails(
             declared.Identifier.ValueText,

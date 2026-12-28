@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model.Records;
 ///     what a record is live in <see cref="RecordFiles"/>; this reader adds the consumer's
 ///     own rules: which files it walks, the explanation beside each file, and the derived results.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class RecordReader
 {
     /// <summary>The From of a transition that creates the instance.</summary>
@@ -488,21 +487,10 @@ static class RecordReader
         }
     }
 
-    /// <summary>Reads the provision ids of the carried LiteSpec release.</summary>
-    /// <returns>The provision ids, or an empty set when no release is found.</returns>
-    private static HashSet<string> ReadProvisions()
-    {
-        var home = LiteSpecHome.Root;
-
-        if (home is null || !Directory.Exists(Path.Combine(home, "docs")))
-        {
-            return new HashSet<string>(StringComparer.Ordinal);
-        }
-
-        return new HashSet<string>(
-            Provisions.Collect(home).Select(row => row.Id),
-            StringComparer.Ordinal);
-    }
+    /// <summary>Reads the compiled executable rule ids of the carried LiteSpec release.</summary>
+    /// <returns>The compiled rule ids.</returns>
+    private static HashSet<string> ReadProvisions() =>
+        new(RuleCatalog.All.Select(rule => rule.Id), StringComparer.Ordinal);
 
     /// <summary>Reads one optional string field of a tree object.</summary>
     /// <param name="node">The tree object to read.</param>

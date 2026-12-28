@@ -5,7 +5,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>Reads one endpoint's operations: the route and operation literals its class maps.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class EndpointReader
 {
     /// <summary>Reads one endpoint's operations: the route and operation literals its class maps.</summary>

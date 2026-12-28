@@ -1261,12 +1261,6 @@ public static class RecordFields
     /// <summary>Gets the name of the `compensatedBy` field: the compensating command that undoes a process step.</summary>
     public const string CompensatedBy = "compensatedBy";
 
-    /// <summary>Gets the name of the `customHandler` field: whether a hand-written handler owns the use case.</summary>
-    public const string CustomHandler = "customHandler";
-
-    /// <summary>Gets the name of the `customHandlerReason` field: closed justification for a custom handler.</summary>
-    public const string CustomHandlerReason = "customHandlerReason";
-
     /// <summary>Gets the name of the `creates` field: aggregate creation flag or identifier on a command.</summary>
     public const string Creates = "creates";
 

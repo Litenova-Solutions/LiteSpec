@@ -1,22 +1,23 @@
-# Overview
+# Maintainer Guide
 
-The Maintain section documents the `litespec-maintain` command line: the four commands `validate`, `provisions`, `changelog`, and `publish-local`. A maintainer opens this index to find the command that checks the standard, rebuilds the provision index, compares releases, or hands a consumer the current build.
+`litespec-maintain` is the repository tool for developing and releasing LiteSpec itself (`apps/maintain/src/LiteSpec.Maintain/`). It exposes three commands covering Rule-as-Code generation, authoring validation, and local consumer publishing.
 
-On a command page, Name and Synopsis give the quick form; Description and Examples give the detail.
+## Commands
 
-## Run the Maintainer Tool
+| Command | Summary |
+|:---|:---|
+| [`rules`](rules.md) | Generate or `--check` `RoslynRuleCatalog.generated.cs`, `LiteSpec.Analyzers.globalconfig`, `docs/reference/rules.json`, `docs/reference/rules.md`, and `docs/reference/pages.json`. |
+| [`validate`](validate.md) | Run the full LiteSpec repository authoring gate: generated freshness, links, prose rules, CLI/MCP parity, zero-residue guard, schemas, UI Registry, and starter contracts. |
+| [`publish-local`](publish-local.md) | Pack the local checkout's NativeAOT CLI, `LiteSpec.Analyzers`, and npm packages into a consumer's local feed and pin the consumer in one step. |
 
-In the LiteSpec repository, run `dotnet run --project apps/maintain/src/LiteSpec.Maintain -- <command>`. The tool runs in this repository only and is never packed for consumers.
+## Standard Maintainer Verification Loop
 
-It reads the checkout it runs from, or the `--root` path the repository commands accept. It needs the .NET 11 SDK and nothing else: no Node runtime. Set `LITESPEC_HOME` to point it at another copy.
-
-Every command accepts `--help`, and `validate` accepts `--format json` for callers that read the result instead of the text.
-
-## Maintain the Standard
-
-- [Validate Standards](validate.md): checks the standards pages, templates, and identifiers against the authoring contract.
-- [Generate Provisions](provisions.md): rebuilds the provision index from the active standards.
-- [Generate Provision Changelog](changelog.md): writes the provision changes since a git ref into the changelog.
-- [Publish a Local Toolchain](publish-local.md): packs the checkout's CLI, analyzers and npm packages into a local feed and moves a consumer onto that build.
-- [Add a Stack or an Extension](../guide/add-a-stack-or-extension.md): adds a stack folder or an extension page to the release manifest.
-- [Review the UI Registry](ui-registry-review.md): states who reviews a UI Registry item or page template, the provenance fields and rubric they apply, and when reviews run.
+```bash
+dotnet build LiteSpec.slnx -v minimal
+dotnet run --no-build --project apps/maintain/src/LiteSpec.Maintain -- rules --check
+dotnet run --no-build --project apps/maintain/src/LiteSpec.Maintain -- validate
+dotnet run --no-build --project apps/model/tests/LiteSpec.Model.Verification
+dotnet run --no-build --project apps/analyzers/tests/LiteSpec.Analyzers.Verification
+dotnet run --no-build --project apps/cli/tests/LiteSpec.Cli.Verification
+dotnet run --no-build --project apps/maintain/tests/LiteSpec.Maintain.Verification
+```

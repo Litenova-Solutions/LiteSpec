@@ -5,7 +5,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Intent;
 
 /// <summary>The constraint check: a constraint's <c>basedOn</c> names research records.</summary>
-/// <follows>litespec/core/intent#answer-every-constraint</follows>
 internal static class ConstraintChecks
 {
     /// <summary>Runs every constraint check.</summary>

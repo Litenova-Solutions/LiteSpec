@@ -16,7 +16,6 @@ namespace LiteSpec.Model;
 ///     each with the line it sits on. Scalars resolve by the YAML 1.2 core schema; a
 ///     scalar the core schema reads as a number that JSON cannot hold is refused.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 public static class YamlText
 {
     /// <summary>A number JSON can hold.</summary>

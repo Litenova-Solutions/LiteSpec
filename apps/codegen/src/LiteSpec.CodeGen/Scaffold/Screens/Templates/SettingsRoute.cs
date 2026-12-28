@@ -3,7 +3,6 @@ using LiteSpec.Cli.Sync;
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of a settings screen: a SettingsPage with one section for each command the screen offers.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class SettingsRoute
 {
     /// <summary>Renders the settings route.</summary>

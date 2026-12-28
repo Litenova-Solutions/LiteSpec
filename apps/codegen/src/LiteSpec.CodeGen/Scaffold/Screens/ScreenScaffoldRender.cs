@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Scaffold.Screens;
 ///     files wired to the generated use-case hooks. The files carry no generated header, so
 ///     <c>litespec sync</c> never owns them and never overwrites them.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenScaffoldRender
 {
     /// <summary>Renders the page file of one screen with the renderer its archetype names.</summary>

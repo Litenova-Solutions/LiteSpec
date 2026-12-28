@@ -16,9 +16,6 @@ namespace LiteSpec.Cli.RecordEditing;
 ///     takes a version and is generated from the computed completion snapshot,
 ///     the git history since the previous tag, and the rollback runbooks.
 /// </summary>
-/// <follows>litespec/core/model#scaffold-pages-and-reserve-identifiers</follows>
-/// <follows>litespec/core/release#record-the-release-artifact</follows>
-/// <follows>litespec/core/agent#search-the-provisions-before-recording-a-decision</follows>
 static class NewCommand
 {
     /// <summary>The command's usage text.</summary>
@@ -1074,7 +1071,7 @@ static class NewCommand
         return max + 1;
     }
 
-    /// <summary>Prints the provisions whose statement matches the decision name's words, in identifier order, before the files are written.</summary>
+    /// <summary>Prints compiled executable rules whose title or summary matches the decision name's words, in identifier order, before the files are written.</summary>
     /// <param name="name">The kebab-case decision name from the command line, without the number.</param>
     static void PrintMatchingProvisions(string name)
     {
@@ -1089,15 +1086,9 @@ static class NewCommand
             return;
         }
 
-        var home = LiteSpecHome.Root;
-
-        if (home is null || !Directory.Exists(Path.Combine(home, "docs")))
-        {
-            return;
-        }
-
-        var matches = Provisions.Collect(home)
-            .Where(row => words.Any(word => StatementMatches(row.Statement, word)))
+        var matches = RuleCatalog.All
+            .Where(rule => words.Any(word => StatementMatches(rule.Title, word) || StatementMatches(rule.Summary, word)))
+            .Take(12)
             .ToList();
 
         if (matches.Count == 0)
@@ -1105,11 +1096,11 @@ static class NewCommand
             return;
         }
 
-        CliHost.Out.WriteLine($"Provisions matching '{name}':");
+        CliHost.Out.WriteLine($"Executable rules matching '{name}':");
 
-        foreach (var row in matches)
+        foreach (var rule in matches)
         {
-            CliHost.Out.WriteLine($"- {row.Id}: {row.Statement}");
+            CliHost.Out.WriteLine($"- {rule.Id}: {rule.Title}");
         }
     }
 

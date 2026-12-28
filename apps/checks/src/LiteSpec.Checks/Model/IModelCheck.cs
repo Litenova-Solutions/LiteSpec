@@ -3,7 +3,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model;
 
 /// <summary>A single closed-world specification check executed against a built <see cref="ProjectModel"/>.</summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal interface IModelCheck
 {
     /// <summary>Gets the human-readable check name used in timing reports.</summary>

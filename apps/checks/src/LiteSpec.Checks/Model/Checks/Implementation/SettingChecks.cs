@@ -7,12 +7,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>The setting-key and template-store checks: every operator setting names its configuration path, every pathed setting is bound by a marked options class spelling it, and the notification templates and the template store stay one set with every parameter used.</summary>
-/// <follows>litespec/core/use-cases#name-the-configuration-key-of-every-operator-setting</follows>
-/// <follows>litespec/core/use-cases#give-every-tenant-setting-a-change-use-case</follows>
-/// <follows>litespec/core/use-cases#bind-every-keyed-setting-in-one-marked-element</follows>
-/// <follows>litespec/core/edges#describe-every-notification-with-audience-channel-and-consent</follows>
-/// <follows>litespec/core/edges#match-notification-templates-to-the-template-store</follows>
-/// <follows>litespec/core/edges#use-every-declared-template-parameter</follows>
 internal static class SettingChecks
 {
     /// <summary>Reports setting-key-missing, setting-unimplemented, setting-key-drift, template-unimplemented, template-unrecorded, template-param-drift and notification-via-drift.</summary>

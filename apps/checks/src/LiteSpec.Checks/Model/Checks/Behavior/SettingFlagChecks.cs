@@ -8,8 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The setting flag checks: a feature-flag setting past its expiry date is reported unless an active waiver holds it.</summary>
-/// <follows>litespec/core/waivers#record-accepted-gaps-as-waivers</follows>
-/// <follows>litespec/core/scopes#set-a-rule-aside-only-through-a-recorded-waiver</follows>
 internal static class SettingFlagChecks
 {
     /// <summary>The rollout field carrying a feature flag's kind, expiry date and owner.</summary>

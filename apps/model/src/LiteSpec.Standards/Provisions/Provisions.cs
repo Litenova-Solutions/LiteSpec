@@ -12,7 +12,6 @@ namespace LiteSpec.Standards;
 ///     <see cref="BuildIndex(string)"/> and <see cref="BuildJson(string)"/>, so the checked-in pages and their
 ///     freshness gate cannot disagree.
 /// </summary>
-/// <follows>litespec/core/authoring#regenerate-the-provision-index</follows>
 public static class Provisions
 {
     /// <summary>The generated provision index, relative to the repository root.</summary>

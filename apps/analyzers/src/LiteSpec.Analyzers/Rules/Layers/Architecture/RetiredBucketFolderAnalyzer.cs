@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>LS2103: module code uses no retired technical bucket folders (Domain ValueObjects/Values/Entities, Application/Settings, or Infrastructure/Persistence/Maps or Repositories).</summary>
-/// <follows>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class RetiredBucketFolderAnalyzer : LayerAnalyzer
 {

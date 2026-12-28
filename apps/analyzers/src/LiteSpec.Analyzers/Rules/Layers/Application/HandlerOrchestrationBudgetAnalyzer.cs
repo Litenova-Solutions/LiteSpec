@@ -11,7 +11,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2100: enforces upper-bound statement, complexity, and loop budgets on command and query handlers.</summary>
-/// <follows>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class HandlerOrchestrationBudgetAnalyzer : LayerAnalyzer
 {

@@ -17,7 +17,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Scenarios;
 ///     the failure codes it asserts, whether it asserts anything at all, and every
 ///     test method as a marked element.
 /// </summary>
-/// <follows>litespec/core/model#name-the-lowest-record-each-test-proves</follows>
 sealed class DotnetScenarioReader : IScenarioReader
 {
     /// <summary>Returns true when a test root belongs to <paramref name="onlyModule" /> (for example <c>Claimwick.Billing.Verification</c>).</summary>

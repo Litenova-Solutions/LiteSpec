@@ -7,7 +7,6 @@ namespace LiteSpec.Standards;
 ///     Local schema references: resolution of a <c>#/...</c> pointer against the
 ///     schema root.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal static class SchemaReferences
 {
     /// <summary>

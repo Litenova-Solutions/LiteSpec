@@ -6,7 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The format check: every record file stands in its canonical form.</summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class FormatChecks
 {
     /// <summary>Reports format-drift.</summary>

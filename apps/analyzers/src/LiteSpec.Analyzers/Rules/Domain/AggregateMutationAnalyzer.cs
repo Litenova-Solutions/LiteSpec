@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1015: a type of an aggregate exposes no public setter, no public constructor and no public mutable collection; a root also exposes no internal setter and no internal mutable collection.</summary>
-/// <follows>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateMutationAnalyzer : LayerAnalyzer
 {

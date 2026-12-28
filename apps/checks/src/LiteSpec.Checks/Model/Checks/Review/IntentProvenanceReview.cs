@@ -14,7 +14,6 @@ namespace LiteSpec.Cli.Model.Checks.Review;
     ///     and no record cites. It reads only what records,
     ///     code marks and the computed follows links already state; it requires no new field.
     /// </summary>
-    /// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
     internal static class IntentProvenanceReview
     {
     /// <summary>The record types that count as behavior for an intent link.</summary>

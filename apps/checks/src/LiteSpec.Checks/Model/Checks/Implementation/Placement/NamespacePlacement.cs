@@ -4,7 +4,6 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
 /// <summary>Judges the namespace a code file declares against the placement path its record states, reading each file's namespace once.</summary>
-/// <follows>litespec/core/model#match-each-backend-mark-to-its-folder</follows>
 internal static class NamespacePlacement
 {
     /// <summary>Namespace segments that state no placement: layers, the tool adapter layer, use case homes and part folders, plumbing, and record mirrors.</summary>

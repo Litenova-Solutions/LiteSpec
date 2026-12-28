@@ -13,7 +13,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     migrated type, read as no bodies, so generated code never compares against
 ///     written code. The duplicate-logic check hashes the normalized text.
 /// </summary>
-/// <follows>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</follows>
 public static class MethodBodies
 {
     /// <summary>Reads every method and local-function body of one syntax tree, in document order.</summary>

@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model.Records;
 ///     the name part of the aggregate id, so the expected folder stays right even when the record
 ///     tree drifts.
 /// </summary>
-/// <follows>litespec/core/model#write-every-record-in-its-home</follows>
 static class AggregateFolderNames
 {
     /// <summary>The folder an aggregate record owns: the aggregates folder its file sits in, or null outside one.</summary>

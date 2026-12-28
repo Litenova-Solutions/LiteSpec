@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     through a messenger, notifier or sender, and a call on an interface anchored to an
 ///     external-system record as a calls edge.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class DispatchReader
 {
     /// <summary>

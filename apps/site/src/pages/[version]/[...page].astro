@@ -13,7 +13,8 @@ import "../../styles/code.css";
 import { groupOf, pageName } from "../../lib/areas";
 import { crumbTrail, pageNeighbors } from "../../lib/nav";
 import { breadcrumbs, lastModified, pageTitle, techArticle } from "../../lib/seo";
-import { htmlPath, pageByFile, pages, pageUrl, rawUrl, version, type Page } from "../../lib/spec";
+import { rulesForDocPage } from "../../lib/rules";
+import { htmlPath, pageByFile, pages, pageUrl, rawUrl, rulesUrl, version, type Page } from "../../lib/spec";
 import { renderPage } from "../../lib/render-markdown";
 
 export async function getStaticPaths() {
@@ -33,9 +34,9 @@ const { html, intro, toc, meta } = await renderPage(page);
 const group = groupOf(page.area);
 const markdownUrl = rawUrl(page);
 const editUrl = `https://github.com/Litenova-Solutions/LiteSpec/blob/v${version}/${page.file}`;
-const kinds = new Set(page.provisions.map((provision) => provision.kind));
-const total = page.provisions.length;
-const badge = total === 0 ? "" : kinds.size > 1 ? `${total} provisions` : `${total} ${page.provisions[0].kind}${total === 1 ? "" : "s"}`;
+const pageRules = rulesForDocPage(page.path);
+const rulesBadgeCount = pageRules.length;
+const rulesBadgeHref = `${rulesUrl()}?q=${encodeURIComponent(page.path)}`;
 const plainLead = page.intent
   .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
   .replace(/[*_`]/g, "")
@@ -108,7 +109,11 @@ const neighbors: { prev: Page | null; next: Page | null; nextGroup: { url: strin
           <a class="btn btn-outline btn-sm" href={markdownUrl}>
             <Icon name="file" class="icon-sm" />Markdown
           </a>
-          {badge !== "" && <span class="badge tools-badge">{badge}</span>}
+          {rulesBadgeCount > 0 && (
+            <a class="badge badge-rule tools-badge" href={rulesBadgeHref}>
+              {rulesBadgeCount} {rulesBadgeCount === 1 ? "compiled rule" : "compiled rules"}
+            </a>
+          )}
         </div>
         <PageToc entries={toc} markdownUrl={markdownUrl} editUrl={editUrl} mobile />
         <div class="prose" set:html={html} />

@@ -3,7 +3,6 @@ using LiteSpec.Cli.Model;
 namespace LiteSpec.Cli.Verify.Production;
 
 /// <summary>The production process runner that starts real external programs through the shared process runner.</summary>
-/// <follows>litespec/core/release#boot-the-production-configuration-before-release</follows>
 sealed class ProductionProcessRunner : IProductionProcessRunner
 {
     /// <summary>Runs one program without a shell, allowing ten minutes for a compose build.</summary>

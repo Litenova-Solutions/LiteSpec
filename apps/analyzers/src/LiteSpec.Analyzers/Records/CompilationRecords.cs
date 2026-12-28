@@ -24,7 +24,6 @@ namespace LiteSpec.Analyzers.Records;
 ///     keystroke in C# does not reparse record files. Only the project file and the record files under its
 ///     docs roots are read, and their texts are materialized only on a cache miss.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public sealed class CompilationRecords
 {
     /// <summary>The most entries the shared records cache holds before it clears.</summary>

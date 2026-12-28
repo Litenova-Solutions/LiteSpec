@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.ProseText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The citation checks: every cited identifier resolves to a record or a shared provision, in record fields and code and test comments. Backticked identifiers in record fields belong to the prose check, and link targets there belong to the link check.</summary>
-/// <follows>litespec/core/language#resolve-every-identifier-citation</follows>
 internal static class CitationChecks
 {
     /// <summary>Reports a citation resolving to no record.</summary>
@@ -265,9 +264,9 @@ internal static class CitationChecks
             return true;
         }
 
-        if (id.StartsWith("litespec/", StringComparison.Ordinal))
+        if (RuleCatalog.Find(id) is not null || id.StartsWith("litespec/", StringComparison.Ordinal))
         {
-            return model.Provisions.Count == 0 || model.Provisions.Contains(id);
+            return true;
         }
 
         return false;

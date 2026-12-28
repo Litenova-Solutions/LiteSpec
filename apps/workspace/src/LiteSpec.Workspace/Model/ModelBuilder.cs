@@ -33,7 +33,6 @@ namespace LiteSpec.Cli.Model;
 ///     and measured-check results, then computes the implements,
 ///     calls and proves links and the proof states.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static partial class ModelBuilder
 {
     /// <summary>The empty raw fields a cached record with no written fields loads with.</summary>
@@ -2104,9 +2103,7 @@ static partial class ModelBuilder
                 new HashSet<string>(
                     StackSelection.AppliedPages(home, manifest, config.Shape, config.Stacks, config.Extensions),
                     StringComparer.Ordinal),
-                new HashSet<string>(
-                    StackSelection.AppliedProvisions(home, manifest, config.Shape, config.Stacks, config.Extensions),
-                    StringComparer.Ordinal));
+                new HashSet<string>(StringComparer.Ordinal));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
         {

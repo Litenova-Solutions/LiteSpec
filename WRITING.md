@@ -2,7 +2,7 @@
 
 This card states how LiteSpec itself is written: plainspoken technical prose from one developer to a capable colleague who is new to the topic.
 
-It covers every page under `docs/`, the site under `apps/site/`, the READMEs, the templates, the Claimwick example, and the messages the tools print. Consumer record files follow the consumer writing protocol in `docs/core/writing.md`.
+It covers every page under `docs/`, the site under `apps/site/`, the READMEs, the templates, the Claimwick example, and the messages the tools print. Consumer record formatting follows [Record Formats](docs/reference/record-formats.md).
 
 ## Who This Card Serves
 
@@ -67,13 +67,13 @@ After (plainspoken, 10 lines):
 
 > An approver clears each Claimwick expense within five business days of submission.
 > The approval chain lives in the spending module, beside the use case that runs it.
-> `litespec scaffold` writes one file per use case; `litespec sync` copies record data into it.
+> `litespec sync --scaffold` writes one slice per use case; `litespec sync` copies record data into generated constants.
 > A claim above EUR 25 carries a receipt; without one, the submit step is refused with `receipt-missing`.
 > The approver sees each waiting claim with the number of business days it has waited.
 > A reminder goes out after three business days of waiting, and states the claim and the next step.
-> Only the spending module reads the policy threshold; other modules ask it through its read model.
+> Only the spending module reads the policy threshold; other modules ask it through its public query.
 > Start with Intent and Behavior, then add Implementation and Proof when the team is ready.
-> You write the rule once in the record; the book and the site restate it from there.
+> You write the rule once in C# and YAML; the generated reference and the site restate it from there.
 > This page states where approval rules live, what each rule requires, and one Claimwick example.
 
 The second version keeps every condition (five days, EUR 25, three days, one file per use case) and drops the praise, the slogans, and the figures of speech.
@@ -88,4 +88,4 @@ Load that skill only when you edit documentation: it holds Copyedit versus Rewri
 
 This card states voice only; it adds no rule and changes no requirement.
 
-Mechanical paragraph and phrasing checks run in `litespec-maintain validate` and `litespec model review`, and the independent editorial pass runs in `litespec docs review`.
+Mechanical paragraph, ASCII, and phrasing checks run in `litespec-maintain validate` and `litespec check --review`.

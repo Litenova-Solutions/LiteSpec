@@ -21,7 +21,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation
 ///     abstract <c>{Root}State</c> record, or one sealed record nested in that abstract
 ///     record per declared state, with no sealed state record left undocumented.
 /// </summary>
-/// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
 internal static class AggregateStateParityCheck
 {
     /// <summary>The source count past which the tree walk runs in parallel; at or below it the walk stays sequential.</summary>

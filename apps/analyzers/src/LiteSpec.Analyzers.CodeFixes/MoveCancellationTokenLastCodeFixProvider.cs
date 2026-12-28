@@ -17,7 +17,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     reorders the positional arguments at every call site in the solution.
 ///     Named arguments stay untouched. Fix All moves every reported token in scope.
 /// </summary>
-/// <follows>litespec/packs/dotnet/naming#put-the-cancellation-token-last</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(MoveCancellationTokenLastCodeFixProvider))]
 [Shared]
 public sealed class MoveCancellationTokenLastCodeFixProvider : CodeFixProvider

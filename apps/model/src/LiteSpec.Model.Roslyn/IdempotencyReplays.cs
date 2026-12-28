@@ -10,8 +10,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     Whether the idempotency declaration in one definition file replays the first result.
 ///     The replay check reads this, so the declaration and the use case record agree on what a repeat brings.
 /// </summary>
-/// <follows>litespec/core/use-cases#state-what-a-replay-does</follows>
-/// <follows>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</follows>
 public static class IdempotencyReplays
 {
     /// <summary>The declaration type holding the keyed and exempt factories.</summary>

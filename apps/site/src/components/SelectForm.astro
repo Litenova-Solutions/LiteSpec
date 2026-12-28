@@ -5,13 +5,11 @@
 import Icon from "./Icon.astro";
 import {
   AGENT_PROTOCOL_PLACEHOLDERS,
+  HANDOVER_READY_GENERATED_CODE,
   SITE_DEFAULT_COMMAND,
-  SITE_DEFAULT_LAYERS,
-  formatSelectionKey,
   renderAgentProtocol,
   selectionValues,
 } from "../lib/agent-protocol";
-import { SITE_ORIGIN } from "../lib/origin";
 
 export interface ExtensionInfo {
   id: string;
@@ -76,9 +74,8 @@ const payload = JSON.stringify({
   defaultFrontend,
   agentProtocolRegion,
   agentProtocolPlaceholders: AGENT_PROTOCOL_PLACEHOLDERS.map((entry) => entry.placeholder),
-  agentProtocolLayers: SITE_DEFAULT_LAYERS,
   agentProtocolCommand: SITE_DEFAULT_COMMAND,
-  agentProtocolOrigin: SITE_ORIGIN,
+  handoverReadyGeneratedCode: HANDOVER_READY_GENERATED_CODE,
 });
 
 function capitalize(value: string): string {
@@ -102,9 +99,6 @@ const defaultStackList =
     : defaultFrontend ? [defaultFrontend] : [];
 const defaultPresetName =
   presets.find((preset) => preset.shape === defaultShape && sameMembers(preset.stacks, defaultStackList))?.name ?? "";
-const defaultSelectionKey =
-  selections.find((entry) => entry.shape === defaultShape && sameMembers(entry.stacks, defaultStackList))?.key ??
-  formatSelectionKey(defaultShape, defaultStackList);
 const initialAgents = renderAgentProtocol(
   agentProtocolRegion,
   selectionValues({
@@ -112,7 +106,6 @@ const initialAgents = renderAgentProtocol(
     shape: defaultShape,
     stacks: defaultStackList,
     extensions: [],
-    selectionKey: defaultSelectionKey,
   }),
 );
 ---
@@ -123,9 +116,9 @@ const initialAgents = renderAgentProtocol(
     <div class="step-head">
       <h2>Tailor It to Your Project</h2>
       <p>
-        For a repository you keep working in. Your answers pick a selection index: a Markdown file, <code>llms.txt</code>,
-        that lists only the LiteSpec pages your project applies, so the agent never loads rules
-        for a stack the project does not use.
+        Select the shape, stacks, and extensions your repository uses. Your answers generate the exact{" "}
+        <code>&lt;!-- generated:litespec --&gt;</code> block written by <code>dotnet litespec init</code> and{" "}
+        <code>dotnet litespec sync</code>.
       </p>
     </div>
     <form id="select-form" class="select-form">
@@ -222,8 +215,8 @@ const initialAgents = renderAgentProtocol(
     <div class="step-head">
       <h2>Copy It into Your Project</h2>
       <p>
-        Paste this block into the <code>AGENTS.md</code> file at the root of your repository and commit it. An agent
-        that reads <code>AGENTS.md</code> at the start of a session then loads your selection index before each task.
+        Paste this block into the <code>AGENTS.md</code> file at the root of your repository and commit it. Agents
+        reading <code>AGENTS.md</code> immediately know your stack, active extensions, CLI commands, and MCP server tools.
       </p>
     </div>
     <section class="select-output" aria-live="polite" aria-labelledby="select-agents-heading">
@@ -528,18 +521,20 @@ const initialAgents = renderAgentProtocol(
       if (!applies) box.checked = false;
     }
 
-    var selection = findSelection(shape, stacks);
     var chosen = checkedExtensions();
+    var extText = chosen.length ? chosen.join(", ") : "none";
+    var persistenceExtensions =
+      stacks.indexOf("dotnet") !== -1
+        ? "postgresql with litepersist; extensions " + extText
+        : "extensions " + extText;
     var values = {
-      "__LITESPEC_VERSION__": data.version,
       "__LITESPEC_PACKAGE_VERSION__": data.version,
       "__SIZE__": size,
       "__SHAPE__": shape,
       "__STACKS__": stacks.length ? stacks.join(", ") : "none",
-      "__EXTENSIONS__": chosen.length ? chosen.join(", ") : "none",
-      "__LAYERS__": data.agentProtocolLayers,
-      "__LITESPEC_DOCS__": data.agentProtocolOrigin + "/" + data.version + "/select/" + (selection ? selection.key : (stacks.length > 0 ? shape + "." + stacks.join(".") : shape)) + "/llms.txt",
-      "__LITESPEC_COMMAND__": data.agentProtocolCommand
+      "__PERSISTENCE_EXTENSIONS__": persistenceExtensions,
+      "__LITESPEC_COMMAND__": data.agentProtocolCommand,
+      "__HANDOVER_READY_GENERATED_CODE__": data.handoverReadyGeneratedCode
     };
     var agentText = data.agentProtocolPlaceholders.reduce(function (text, name) {
       return text.split(name).join(values[name] || "");

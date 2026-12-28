@@ -1,68 +1,83 @@
-using System.Globalization;
+using __NAMESPACE__.Kernel.Domain;
 
 namespace __NAMESPACE__.Kernel.Values;
 
 /// <summary>
-/// An amount with its ISO 4217 currency code. Minor units, rounding and symbols
-/// are data of the business, never constants beside this type.
+///     Exact monetary amount denominated in a single <see cref="Currency" />.
 /// </summary>
-public readonly record struct Money
+public readonly record struct Money : IValueObject, IComparable<Money>
 {
-    /// <summary>Creates money from an amount and a three-letter currency code such as EUR.</summary>
-    /// <exception cref="ArgumentException">The currency code is not three ASCII uppercase letters.</exception>
-    public Money(decimal amount, string currency)
+    private Money(decimal amount, Currency currency)
     {
-        if (!IsCurrencyCode(currency))
-        {
-            throw new ArgumentException($"'{currency}' is not a three-letter ISO 4217 currency code.", nameof(currency));
-        }
-
         Amount = amount;
         Currency = currency;
     }
 
-    /// <summary>The amount in the currency's own units.</summary>
-    public decimal Amount { get; init; }
+    /// <summary>
+    ///     Amount rounded to the currency's decimal scale.
+    /// </summary>
+    public decimal Amount { get; }
 
-    /// <summary>The three-letter ISO 4217 currency code.</summary>
-    public string Currency { get; init; }
+    /// <summary>
+    ///     Currency the amount is denominated in.
+    /// </summary>
+    public Currency Currency { get; }
 
-    /// <summary>Zero in the given currency.</summary>
-    public static Money Zero(string currency)
-    {
-        return new Money(0m, currency);
-    }
+    /// <summary>
+    ///     Creates a monetary amount rounded half away from zero to the currency scale.
+    /// </summary>
+    /// <param name="amount">The unrounded decimal amount.</param>
+    /// <param name="currency">The currency.</param>
+    /// <returns>The rounded <see cref="Money" /> value.</returns>
+    public static Money Create(decimal amount, Currency currency) =>
+        new(decimal.Round(amount, currency.DecimalPlaces, MidpointRounding.AwayFromZero), currency);
 
-    /// <summary>Creates money without throwing, for the serializer and the API boundary.</summary>
-    /// <param name="amount">The amount in the currency's own units.</param>
-    /// <param name="currency">The three-letter ISO 4217 currency code.</param>
-    /// <param name="money">The money when the currency code is valid; otherwise the default.</param>
-    /// <returns>True when the currency code is three ASCII uppercase letters.</returns>
-    public static bool TryCreate(decimal amount, string? currency, out Money money)
-    {
-        if (!IsCurrencyCode(currency))
-        {
-            money = default;
-            return false;
-        }
+    /// <summary>
+    ///     Creates a zero monetary amount in <paramref name="currency" />.
+    /// </summary>
+    /// <param name="currency">The currency.</param>
+    /// <returns>Zero in <paramref name="currency" />.</returns>
+    public static Money Zero(Currency currency) => new(0m, currency);
 
-        money = new Money(amount, currency!);
-        return true;
-    }
+    /// <summary>
+    ///     Reports whether the amount is strictly positive.
+    /// </summary>
+    /// <returns><see langword="true" /> when <see cref="Amount" /> is greater than zero.</returns>
+    public bool IsPositive() => Amount > 0m;
 
     /// <inheritdoc />
-    public override string ToString()
+    public int CompareTo(Money other)
     {
-        return string.Create(CultureInfo.InvariantCulture, $"{Amount} {Currency}");
-    }
-
-    private static bool IsCurrencyCode(string? value)
-    {
-        if (value is null || value.Length != 3)
+        if (Currency != other.Currency)
         {
-            return false;
+            throw new ArgumentException(
+                $"Cannot compare '{Currency.Code}' with '{other.Currency.Code}'.",
+                nameof(other));
         }
 
-        return value.All(static c => c is >= 'A' and <= 'Z');
+        return Amount.CompareTo(other.Amount);
     }
+
+    /// <summary>
+    ///     Reports whether <paramref name="left" /> exceeds <paramref name="right" /> in the same currency.
+    /// </summary>
+    public static bool operator >(Money left, Money right) => left.CompareTo(right) > 0;
+
+    /// <summary>
+    ///     Reports whether <paramref name="left" /> is less than <paramref name="right" /> in the same currency.
+    /// </summary>
+    public static bool operator <(Money left, Money right) => left.CompareTo(right) < 0;
+
+    /// <summary>
+    ///     Reports whether <paramref name="left" /> is greater than or equal to <paramref name="right" /> in the same currency.
+    /// </summary>
+    public static bool operator >=(Money left, Money right) => left.CompareTo(right) >= 0;
+
+    /// <summary>
+    ///     Reports whether <paramref name="left" /> is less than or equal to <paramref name="right" /> in the same currency.
+    /// </summary>
+    public static bool operator <=(Money left, Money right) => left.CompareTo(right) <= 0;
+
+    /// <inheritdoc />
+    public override string ToString() => $"{Currency.Code} {Amount:F2}";
 }

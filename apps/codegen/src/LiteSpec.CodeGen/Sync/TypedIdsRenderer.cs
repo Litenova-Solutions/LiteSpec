@@ -17,7 +17,6 @@ namespace LiteSpec.Cli.Sync;
 ///     Every factory turns away the empty GUID value, and the default struct
 ///     value stays unusable because the constructor is private.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class TypedIdsRenderer
 {
     /// <summary>

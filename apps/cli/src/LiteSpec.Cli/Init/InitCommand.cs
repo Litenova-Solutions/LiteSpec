@@ -18,9 +18,6 @@ namespace LiteSpec.Cli.Init;
 ///     existing <c>AGENTS.md</c> that holds none, and optionally copies the runnable
 ///     starter from <c>templates/bootstrap/dotnet-svelte/</c>.
 /// </summary>
-/// <follows>litespec/core/scope#select-a-size-a-shape-and-stacks</follows>
-/// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
-/// <follows>litespec/core/authoring#record-the-reviewed-litespec-release</follows>
 static class InitCommand
 {
     /// <summary>The preset names <c>litespec init</c> accepts, in list order.</summary>
@@ -54,7 +51,7 @@ static class InitCommand
 
     /// <summary>The command's usage text.</summary>
     public const string Usage = """
-        Usage: litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--persistence <marten|efcore|efcore-postgresql>] [--bootstrap] [--help]
+        Usage: litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--bootstrap] [--help]
 
         Writes .litespec/project.yaml into root from the named preset, stamped with the
         LiteSpec release this tool carries, and copies the starting agent context,
@@ -63,17 +60,15 @@ static class InitCommand
         under .litespec/intent/requirements/, leaving existing files alone. With --install tool,
         the command also writes .config/dotnet-tools.json pinning LiteSpec.Cli at the release.
         With --bootstrap, valid only with a preset that carries a runnable starter
-        (dotnet-svelte, dotnet-svelte-efcore with --persistence efcore, or
-        dotnet-svelte-efcore-postgresql with --persistence efcore-postgresql), the command also copies
-        templates/bootstrap/<starter>/ from the carried release into the root after writing the
-        project file, and runs litespec sync to generate derived code, AGENTS.md, and .agents/rules/.
+        (dotnet-svelte), the command also copies templates/bootstrap/dotnet-svelte/ from the
+        carried release into the root after writing the project file, and runs litespec sync
+        to generate derived code, AGENTS.md, and .agents/rules/.
 
           --preset       One of: dotnet-svelte, records.
           --size         The project size: small or large.
           --install      How the project installs the CLI: tool (default) or standalone.
           --root         The consumer repository to write into. Defaults to the working directory.
           --name         The project name. Defaults to the root folder's name.
-          --persistence  The .NET persistence pairing: marten (default, postgresql), efcore (sqlite), or efcore-postgresql (postgresql).
           --bootstrap    Copy the runnable starter of the preset from the carried release into the root.
           --help         Print this text and exit.
 
@@ -81,11 +76,11 @@ static class InitCommand
         """;
 
     /// <summary>Runs the command and returns its exit code.</summary>
-    /// <param name="args">The arguments after the init command name, holding the preset, size, root, project name, persistence, and bootstrap options.</param>
+    /// <param name="args">The arguments after the init command name, holding the preset, size, root, project name, and bootstrap options.</param>
     /// <returns>The process exit code: 0 when the project is written, 1 when a release file cannot be read or written or a bootstrap target file already exists, and 2 when the project file exists, an option is invalid, or --bootstrap names a preset with no starter.</returns>
     public static int Run(string[] args)
     {
-        var parsed = CliArgs.Parse(args, ["--bootstrap"], ["--preset", "--size", "--install", "--root", "--name", "--persistence"]);
+        var parsed = CliArgs.Parse(args, ["--bootstrap"], ["--preset", "--size", "--install", "--root", "--name"]);
 
         if (parsed.Help)
         {
@@ -123,26 +118,9 @@ static class InitCommand
             return CommandFailure.UsageError(exception.Message, Usage, json: false);
         }
 
-        var persistenceOption = parsed.Value("--persistence");
-        var persistence = persistenceOption ?? "litepersist";
-
-        if (persistence is not ("litepersist" or "marten" or "efcore" or "efcore-postgresql"))
-        {
-            return CommandFailure.UsageError($"Unknown persistence '{persistence}'; use litepersist, marten, efcore, or efcore-postgresql.", Usage, json: false);
-        }
-
-        if (persistenceOption is not null && preset != "dotnet-svelte")
-        {
-            return CommandFailure.UsageError($"--persistence needs a preset with a .NET backend; preset '{preset}' has none.", Usage, json: false);
-        }
-
-        var (persistenceProvider, persistenceOrm, starterPreset) = persistence switch
-        {
-            "litepersist" => ("postgresql", "litepersist", "dotnet-svelte-litepersist"),
-            "efcore" => ("sqlite", "efcore", "dotnet-svelte-efcore"),
-            "efcore-postgresql" => ("postgresql", "efcore", "dotnet-svelte-efcore-postgresql"),
-            _ => ("postgresql", "marten", preset),
-        };
+        const string persistenceProvider = "postgresql";
+        const string persistenceOrm = "litepersist";
+        var starterPreset = preset;
         var bootstrap = parsed.Has("--bootstrap");
 
         if (bootstrap)
@@ -410,9 +388,7 @@ static class InitCommand
             }
         }
 
-        // The selected persistence pairing is written after the bootstrap
-        // overlay merges, so the flag the caller named wins over the starter
-        // default. Marten pairs with PostgreSQL; EF Core pairs with SQLite.
+        // The .NET backend persistence pairing is always PostgreSQL with LitePersist.
         if (preset == "dotnet-svelte")
         {
             var stackConfig = project["stackConfig"] as JsonObject;

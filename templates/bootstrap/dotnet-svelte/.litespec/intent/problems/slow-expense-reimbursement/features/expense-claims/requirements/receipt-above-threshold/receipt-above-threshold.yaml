@@ -1,0 +1,13 @@
+type: requirement
+id: requirement/expense-claims.receipt-above-threshold
+title: Receipt Required Above Threshold
+kind: functional
+statement: >-
+  Every expense claim whose amount exceeds the configured EUR 25 receipt
+  threshold requires an attached receipt reference before submission.
+rationale: >-
+  Statutory bookkeeping requires supporting receipts for business expenses above
+  the small-expense threshold.
+basedOn:
+- feature/expense-claims
+- decision/0001-postgresql-litepersist

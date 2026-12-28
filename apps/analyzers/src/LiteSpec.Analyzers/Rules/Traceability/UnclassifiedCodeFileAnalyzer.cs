@@ -26,8 +26,6 @@ namespace LiteSpec.Analyzers.Rules.Traceability;
 ///     follows LiteSpec's practice, and LS3011 runs when Implementation follows LiteSpec's
 ///     practice, as every style rule does, so neither gate silences the other diagnostic.
 /// </summary>
-/// <follows>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</follows>
-/// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UnclassifiedCodeFileAnalyzer : DiagnosticAnalyzer
 {

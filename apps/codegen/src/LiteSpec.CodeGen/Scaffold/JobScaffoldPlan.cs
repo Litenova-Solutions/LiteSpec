@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     The production files <c>litespec scaffold job/&lt;id&gt;</c> writes for one job: the plan the
 ///     command renders in memory from the built model before it touches the disk.
 /// </summary>
-/// <follows>litespec/core/backend-application#issue-per-record-work-from-a-job</follows>
 static class JobScaffoldPlan
 {
     /// <summary>The scheduled cadence the job record states, as written.</summary>

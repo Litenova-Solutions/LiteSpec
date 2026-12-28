@@ -11,11 +11,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The reach checks: every use case sits in a flow, every declared code literal is recorded, every screen call matches an endpoint, every Intent record reaches Behavior, every role is held and named, and every permission is granted.</summary>
-/// <follows>litespec/core/model#connect-every-behavior-record-to-intent</follows>
-/// <follows>litespec/core/layers#write-each-layer-from-the-layer-above-it</follows>
-/// <follows>litespec/core/intent#reach-every-intent-record-with-behavior</follows>
-/// <follows>litespec/core/access#record-every-role-an-actor-holds</follows>
-/// <follows>litespec/core/access#grant-permissions-through-roles</follows>
 internal static class ReachChecks
 {
     /// <summary>Reports use-case-flow-missing.</summary>

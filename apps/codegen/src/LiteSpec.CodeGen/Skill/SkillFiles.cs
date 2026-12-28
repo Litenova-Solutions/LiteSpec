@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Skill;
 ///     carried release, the folder under <c>.agents/skills/</c> the sync writes it to,
 ///     and the marker that tells a copy this tool wrote from a folder it must leave alone.
 /// </summary>
-/// <follows>litespec/core/agent#keep-the-agent-protocol-current</follows>
 static class SkillFiles
 {
     /// <summary>The skill name: the folder name and the frontmatter name of every copy.</summary>

@@ -1,0 +1,11 @@
+type: domain-event
+id: domain-event/expense-claim.approved
+title: Expense Claim Approved
+meaning: A submitted expense claim was approved by a manager.
+fields:
+- name: claimId
+  type: id
+  identifies: aggregate/spending.expense-claim
+- name: approvedAt
+  type: date-time
+ignored: true

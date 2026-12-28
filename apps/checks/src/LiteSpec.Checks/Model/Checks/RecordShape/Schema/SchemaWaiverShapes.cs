@@ -6,9 +6,6 @@ using static LiteSpec.Cli.Model.Checks.ProseText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 
 /// <summary>The schema waiver shapes: every waiver states its kind and the records or paths it covers, a gap waiver states its created and expiry dates, exit and closing records while a lasting waiver holds its consequences and no gap field.</summary>
-/// <follows>litespec/core/waivers#record-accepted-gaps-as-waivers</follows>
-/// <follows>litespec/core/waivers#state-the-kind-of-every-waiver</follows>
-/// <follows>litespec/core/waivers#name-the-records-that-close-a-gap</follows>
 internal static class SchemaWaiverShapes
 {
     /// <summary>The waiver field naming the records whose change closes the gap.</summary>

@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model;
 ///     prints, the repair packet a <c>--brief</c> run attaches to each group or finding,
 ///     and the finding keys a <c>--baseline</c> file demotes.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 static class CheckOutputFormatter
 {
     /// <summary>How many representative locations one root-cause group prints in text.</summary>

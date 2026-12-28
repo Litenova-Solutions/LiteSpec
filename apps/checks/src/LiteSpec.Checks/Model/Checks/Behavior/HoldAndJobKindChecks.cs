@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model.Checks.Behavior
 ///     The hold duration and job kind checks: a consistency hold waits a strictly positive duration,
 ///     and a job declares the schedule and dispatch its kind requires.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class HoldAndJobKindChecks
 {
     /// <summary>How one declared hold duration reads against the strictly positive rule.</summary>

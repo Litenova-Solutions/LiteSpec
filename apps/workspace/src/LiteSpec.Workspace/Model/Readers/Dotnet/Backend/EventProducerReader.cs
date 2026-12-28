@@ -5,7 +5,6 @@ using Microsoft.CodeAnalysis;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>Reads every event type one file produces into the model: one row per producing call or construction.</summary>
-/// <follows>litespec/core/outbox#decide-every-domain-event-outcome</follows>
 static class EventProducerReader
 {
     /// <summary>Reads the produced event types of one file into the model.</summary>

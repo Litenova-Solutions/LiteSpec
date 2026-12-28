@@ -15,7 +15,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     framework and package references, so checks read what the compiler knows instead of
 ///     guessing from syntax. A null holder wherever one is kept means the syntax-only path ran.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 sealed class BackendSemantics
 {
     /// <summary>The syntax-only reader mode: no compilation was built.</summary>

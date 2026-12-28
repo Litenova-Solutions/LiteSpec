@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 namespace LiteSpec.Cli.Model.Checks;
 
 /// <summary>Reads prose and dates the checks judge: code spans in backticks, ISO durations and dates, and line offsets.</summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class ProseText
 {
     /// <summary>Text in backticks, which holds code rather than prose.</summary>

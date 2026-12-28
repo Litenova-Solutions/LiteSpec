@@ -5082,18 +5082,6 @@ $defs:
         enum:
         - not-found
         - noop
-      customHandler:
-        description: Whether a hand-written handler owns this non-declarative use case in the sanctioned custom handler slot.
-        type: boolean
-      customHandlerReason:
-        description: Closed justification reason required when customHandler is true.
-        enum:
-        - multi-aggregate-tx
-        - external-workflow
-        - bespoke-projection
-        - streaming-io
-        - cryptographic-flow
-        - bespoke-policy
       creates:
         description: Aggregate created by this command when creation is explicit.
         x-reads-as: creates

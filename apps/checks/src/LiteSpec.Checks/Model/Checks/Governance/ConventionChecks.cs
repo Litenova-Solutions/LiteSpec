@@ -10,8 +10,6 @@ namespace LiteSpec.Cli.Model.Checks.Governance;
 ///     The project convention checks: a convention sits where <c>rules</c> reads it, its
 ///     <c>Applies to</c> is a form <c>rules</c> can match, and it reaches at least one file or record.
 /// </summary>
-/// <follows>litespec/core/agent#replace-only-declared-conventions</follows>
-/// <follows>litespec/core/agent#scope-every-convention-to-files-it-governs</follows>
 internal static class ConventionChecks
 {
     /// <summary>The finding code for a convention outside <c>governance/conventions/</c>.</summary>

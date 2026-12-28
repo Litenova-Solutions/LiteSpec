@@ -224,10 +224,6 @@ internal static partial class ClosedFolderChecks
                 {
                     CheckMcpLevel(config, child, moduleName, aggregates, useCases, findings, model);
                 }
-                else if (string.Equals(name, "ReadModels", StringComparison.OrdinalIgnoreCase))
-                {
-                    CheckModuleReadModelsLevel(config, child, moduleName, homes, findings, model);
-                }
 
                 continue;
             }

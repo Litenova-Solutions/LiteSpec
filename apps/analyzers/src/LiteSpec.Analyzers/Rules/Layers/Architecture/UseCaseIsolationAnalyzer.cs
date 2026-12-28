@@ -21,7 +21,6 @@ namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 ///     Module-wide folders directly below Application and WebApi, such as Refusals, Security, Startup, Telemetry,
 ///     Notifications and Settings, hold no use case, so a type declared in one is no other use case.
 /// </summary>
-/// <follows>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
 {
@@ -145,7 +144,6 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
     /// <param name="model">The semantic model of the file.</param>
     /// <param name="cancellationToken">The analysis cancellation token.</param>
     /// <returns>True when the name is the refusal run of a trigger; otherwise false.</returns>
-    /// <follows>litespec/core/automation#run-at-most-one-use-case-from-a-reaction-or-job</follows>
     private static bool IsRefusalRun(SimpleNameSyntax node, INamedTypeSymbol type, SemanticModel model, System.Threading.CancellationToken cancellationToken)
     {
         if (!type.Name.EndsWith("Command", StringComparison.Ordinal))

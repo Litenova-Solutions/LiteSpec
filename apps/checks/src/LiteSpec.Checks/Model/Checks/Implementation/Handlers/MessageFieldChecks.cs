@@ -16,9 +16,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
 
 /// <summary>The message field checks: every command or query type carries the fields its use case input names or implies, and every result type carries the fields its output names or implies.</summary>
-/// <follows>litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification</follows>
-/// <follows>litespec/core/use-cases#type-every-output-field</follows>
-/// <follows>litespec/core/language#resolve-every-identifier-citation</follows>
 internal static class MessageFieldChecks
 {
     /// <summary>Reads message, result and helper types from the backend source: the trees the model already parsed, one declaration index per file, safe to read from parallel checks.</summary>

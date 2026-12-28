@@ -3,7 +3,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model;
 
 /// <summary>Adapts a static check delegate into an <see cref="IModelCheck"/>.</summary>
-/// <follows>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</follows>
 /// <param name="run">The check delegate.</param>
 /// <param name="layer">The record layer required for this check to run.</param>
 /// <param name="name">Optional explicit display name; defaults to the delegate's declaring type and method.</param>

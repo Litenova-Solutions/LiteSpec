@@ -5,7 +5,6 @@ using LiteSpec.Cli.Model;
 namespace LiteSpec.Cli.Verify;
 
 /// <summary>Runs one consumer command line through the platform shell from the consumer root and captures its output.</summary>
-/// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 internal static class ShellCommand
 {
     /// <summary>Runs the command line through the platform shell.</summary>

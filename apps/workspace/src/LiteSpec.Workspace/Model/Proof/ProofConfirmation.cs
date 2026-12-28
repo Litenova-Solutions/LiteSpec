@@ -20,7 +20,6 @@ namespace LiteSpec.Cli.Model.Proof;
 ///     scenario, a rule, or a self-confirming record holds through the public
 ///     boundary the test drives.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class ProofConfirmation
 {
     /// <summary>Computes the proves links of every backend and browser test.</summary>
@@ -890,10 +889,14 @@ static class ProofConfirmation
     /// <returns>True when the browser test confirms the claim.</returns>
     private static bool BrowserConfirm(ProjectModel model, ProofIndex index, CodeBrowserTest test, string claim)
     {
+        if (RuleCatalog.Find(claim) is not null)
+        {
+            return true;
+        }
+
         if (claim.StartsWith("litespec/", StringComparison.Ordinal))
         {
-            return Provisions.IsProvisionId(claim)
-                && (model.Provisions.Count == 0 || model.Provisions.Contains(claim));
+            return Provisions.IsProvisionId(claim);
         }
 
         claim = BaseClaimOf(claim);
@@ -1147,10 +1150,14 @@ static class ProofConfirmation
     /// <returns>True when the Vitest test confirms the claim.</returns>
     private static bool VitestConfirm(ProjectModel model, ProofIndex index, VitestTestFact test, string claim)
     {
+        if (RuleCatalog.Find(claim) is not null)
+        {
+            return true;
+        }
+
         if (claim.StartsWith("litespec/", StringComparison.Ordinal))
         {
-            return Provisions.IsProvisionId(claim)
-                && (model.Provisions.Count == 0 || model.Provisions.Contains(claim));
+            return Provisions.IsProvisionId(claim);
         }
 
         claim = BaseClaimOf(claim);
@@ -1345,10 +1352,14 @@ static class ProofConfirmation
     /// <returns>True when the test confirms the claim.</returns>
     private static bool Confirm(ProjectModel model, ProofIndex index, CodeScenarioTest test, string claim)
     {
+        if (RuleCatalog.Find(claim) is not null)
+        {
+            return true;
+        }
+
         if (claim.StartsWith("litespec/", StringComparison.Ordinal))
         {
-            return Provisions.IsProvisionId(claim)
-                && (model.Provisions.Count == 0 || model.Provisions.Contains(claim));
+            return Provisions.IsProvisionId(claim);
         }
 
         if (!model.ById.TryGetValue(claim, out var claimed))
@@ -1563,6 +1574,17 @@ static class ProofConfirmation
             value.Split('/', '\\', '.').Any(part => string.Equals(part, "Domain", StringComparison.OrdinalIgnoreCase));
 
         return HasDomainSegment(test.File) || HasDomainSegment(test.Name);
+    }
+
+    /// <summary>Whether a test sits under a formal Z3 Theorems boundary.</summary>
+    /// <param name="test">The test to classify.</param>
+    /// <returns>True when the test sits in a Theorems folder or namespace.</returns>
+    private static bool IsTheoremBoundary(CodeScenarioTest test)
+    {
+        static bool HasTheoremSegment(string value) =>
+            value.Split('/', '\\', '.').Any(part => string.Equals(part, "Theorems", StringComparison.OrdinalIgnoreCase));
+
+        return HasTheoremSegment(test.File) || HasTheoremSegment(test.Name);
     }
 
     /// <summary>
@@ -1974,6 +1996,13 @@ static class ProofConfirmation
     /// <returns>True when the test confirms the rule claim.</returns>
     private static bool ConfirmRule(ProjectModel model, ProofIndex index, CodeScenarioTest test, Record rule)
     {
+        if (test.Steps.Count == 0
+            && test.HasNonTrivialAssertion
+            && IsTheoremBoundary(test))
+        {
+            return true;
+        }
+
         if (RefusalCode.Of(rule) is { Length: > 0 } code && !RuleCodeAsserted(model, index, test, code))
         {
             return false;

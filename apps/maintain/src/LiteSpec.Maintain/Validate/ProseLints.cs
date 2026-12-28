@@ -6,7 +6,6 @@ namespace LiteSpec.Maintain.Validate;
 /// <summary>
 ///     The prose lints: the paragraph-length and banned-phrase scans over standards pages.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal static partial class ProseLints
 {
     /// <summary>The most words one prose paragraph may hold.</summary>

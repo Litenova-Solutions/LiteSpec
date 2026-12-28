@@ -13,7 +13,6 @@ namespace LiteSpec.Analyzers.Rules.Style;
 
 /// <summary>LS3003: a hand-written C# file holds one primary top-level type and takes its name.</summary>
 /// <remarks>Generated sync files (<c>*.generated.cs</c>) are skipped here so Roslyn never scans generated code; <c>litespec sync</c> self-checks generated files for single top-level type, stem match, and zero nested types.</remarks>
-/// <follows>litespec/packs/dotnet/naming#match-c-files-and-primary-types</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FileTypeNameAnalyzer : DiagnosticAnalyzer
 {

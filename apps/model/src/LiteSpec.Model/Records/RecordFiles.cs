@@ -7,7 +7,6 @@ namespace LiteSpec.Model;
 ///     Reads the records one record file yields. The CLI and the analyzers both read
 ///     records here, so one rule decides what a record is.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 public static class RecordFiles
 {
     /// <summary>The record file extension.</summary>

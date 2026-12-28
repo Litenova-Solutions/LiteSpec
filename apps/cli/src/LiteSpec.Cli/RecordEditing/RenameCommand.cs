@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.RecordEditing;
 ///     the consumer repository, moving its record file and explanation file and
 ///     rewriting every citation.
 /// </summary>
-/// <follows>litespec/core/model#rewrite-every-link-on-a-rename</follows>
 static class RenameCommand
 {
     /// <summary>The command's usage text.</summary>

@@ -17,7 +17,6 @@ namespace LiteSpec.Cli.Model;
 ///     The project model: written records, read code, screens, tests, the test run,
 ///     computed links and completion.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed partial class ProjectModel
 {
     /// <summary>Gets the consumer configuration the model was built from.</summary>

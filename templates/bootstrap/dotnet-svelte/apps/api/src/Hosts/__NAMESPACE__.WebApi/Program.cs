@@ -1,64 +1,68 @@
-using __NAMESPACE__.Health;
-using __NAMESPACE__.Platform.Http;
-using __NAMESPACE__.Platform.Modules;
-using __NAMESPACE__.WebApi.Composition;
-using Marten;
-using Microsoft.Extensions.DependencyInjection;
-
-HostTelemetry.UseW3cTraceContext();
+using LiteBus.Commands;
+using LiteBus.Extensions.AspNetCore;
+using LiteBus.Extensions.Microsoft.DependencyInjection;
+using LiteBus.Messaging;
+using LiteBus.Queries;
+using LitePersist.LiteBus.Composition;
+using LitePersist.LiteBus.Transactions;
+using LitePersist.PostgreSql.Composition;
+using LitePersist.PostgreSql.Options;
+using __NAMESPACE__.Spending;
+using __NAMESPACE__.Spending.Options;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.AddTelemetry("__SCOPE__-api");
 
-var health = new HealthModule();
-builder.Services
-    .AddPlatform(builder.Configuration, new BackendHostOptions(builder.Environment.IsDevelopment()))
-    .AddModules(health);
-builder.Services.AddWeb(builder.Configuration);
-#if DEBUG
-if (builder.Environment.IsDevelopment())
+var connectionString = builder.Configuration.GetConnectionString("Default")
+    ?? "Host=localhost;Port=5432;Database=__SCOPE__;Username=postgres;Password=postgres";
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddProblemDetails();
+builder.Services.AddRefusalProblemCatalog(static catalog => SpendingModule.ConfigureSpendingRefusalProblems(catalog));
+builder.Services.AddLiteBusExceptionHandler();
+builder.Services.AddOpenApi();
+
+builder.Services.AddLitePersistPostgreSql(
+    pg =>
+    {
+        pg.DefaultPool = new PostgresPoolOptions
+        {
+            ConnectionString = connectionString,
+            MaxPoolSize = 32,
+        };
+    },
+    model => SpendingModule.RegisterSpendingPersistence(model));
+
+builder.Services.AddLitePersistLiteBus();
+
+builder.Services.AddSpendingModule(options =>
 {
-    builder.Services.AddDevelopmentSignIn();
-}
-#else
-// A release build registers authentication with no scheme: the fallback
-// policy then refuses every caller until the product adds its own sign-in
-// scheme. No development shortcut compiles into this build.
-builder.Services.AddAuthentication();
-#endif
+    builder.Configuration.GetSection(SpendingOptions.SectionName).Bind(options);
+});
+
+builder.Services.AddLiteBus(bus =>
+{
+    bus.AddMessaging(static _ => { });
+    bus.AddCommands(commands =>
+    {
+        SpendingModule.RegisterSpendingCommands(commands);
+        commands.UseUnitOfWork<LitePersistUnitOfWork>();
+    });
+    bus.AddQueries(SpendingModule.RegisterSpendingQueries);
+});
 
 var app = builder.Build();
 
-if (args.Contains("--migrate"))
-{
-    var store = app.Services.GetRequiredService<IDocumentStore>();
-    await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
-    return;
-}
-
 app.UseExceptionHandler();
+
 if (app.Environment.IsDevelopment())
 {
-    app.UseCors(WebApiComposition.DevCorsPolicy);
-    app.MapOpenApi("/openapi/v1.json").AllowAnonymous();
+    app.MapOpenApi();
 }
 
-app.UseAuthentication();
-app.UseAuthorization();
+app.MapGet("/health/ready", static () => TypedResults.Ok(new { status = "ready" }))
+    .WithName("ReadinessCheck")
+    .WithTags("Health");
 
-#if DEBUG
-if (app.Environment.IsDevelopment())
-{
-    app.MapDevelopmentSignIn();
-}
-#endif
-
-app.MapHealth();
-app.MapEndpoints(health);
+app.MapSpendingEndpoints();
 
 app.Run();
-
-/// <summary>
-/// The web host entry point, held open for the book and the checks.
-/// </summary>
-public partial class Program;

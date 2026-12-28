@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1019: Domain declares no asynchronous method; only repository interfaces declare asynchronous members.</summary>
-/// <follows>litespec/packs/dotnet/domain#keep-asynchronous-reads-out-of-domain</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainAsyncMethodAnalyzer : LayerAnalyzer
 {

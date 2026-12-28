@@ -6,7 +6,6 @@ namespace LiteSpec.Cli.Model.Records;
 /// <summary>
 ///     The YAML frontmatter a document carries between two fence lines.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class Frontmatter
 {
     /// <summary>

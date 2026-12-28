@@ -1,7 +1,8 @@
 namespace __NAMESPACE__.Kernel.Domain;
 
 /// <summary>
-/// A fact an aggregate root raised about a change it made. The root keeps each raised
-/// event until the outbox stages them into the commit with the change.
+///     Marker interface identifying a domain event raised by an aggregate root.
 /// </summary>
-public interface IDomainEvent;
+public interface IDomainEvent
+{
+}

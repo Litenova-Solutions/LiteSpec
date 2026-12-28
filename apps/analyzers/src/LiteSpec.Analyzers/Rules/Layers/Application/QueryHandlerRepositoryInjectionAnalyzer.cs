@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2101: forbids query handlers from injecting write-side repository interfaces.</summary>
-/// <follows>litespec/core/backend-application#project-queries-directly</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class QueryHandlerRepositoryInjectionAnalyzer : LayerAnalyzer
 {

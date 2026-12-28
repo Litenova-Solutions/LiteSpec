@@ -14,7 +14,6 @@ namespace LiteSpec.Standards;
 /// Structure comes from the Markdig document. Regular expressions match only words or tokens inside plain text this reader
 /// extracted, such as modal words, ASCII checks, bare URLs, anchor suffixes, and the identifier grammar.
 /// </remarks>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 public sealed class PageReader
 {
     /// <summary>The Markdig pipeline every page read uses.</summary>

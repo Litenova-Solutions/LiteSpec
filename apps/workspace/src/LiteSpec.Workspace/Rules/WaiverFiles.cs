@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Rules;
 ///     waives names the provisions, pages or finding codes they replace, with the appliesTo records
 ///     or paths they replace them on. A live waiver shows in place of the provisions it covers.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal sealed class WaiverFiles
 {
     /// <summary>One live waiver.</summary>

@@ -9,7 +9,6 @@ namespace LiteSpec.Standards;
 ///     fragments are stripped so consumer records can only use fields belonging to Core and
 ///     their declared selections.
 /// </summary>
-/// <follows>litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema</follows>
 public static class RecordSchemaComposer
 {
     /// <summary>The relative folder holding modular pack and extension schema fragments.</summary>

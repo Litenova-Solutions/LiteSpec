@@ -1,11 +1,48 @@
 type: cast
 id: cast/__SCOPE__
 title: __PROJECT__ Cast
-summary: The sample visitor the Health screens serve.
+summary: >-
+  Shared people, company, and amounts used across __PROJECT__ spending examples
+  and verification scenarios.
+today: "2026-06-15"
+timeZone: Europe/Amsterdam
+parties:
+- type: party
+  id: party/claimwick
+  name: Claimwick BV
+  uses: product
+  description: The software studio whose employees file and approve expense claims.
 people:
 - type: person
-  id: person/ava
-  name: Ava
-  actor: actor/health-visitor
-  email: ava@example.com
-  does: Opens the Health workspace to look over her recorded check-ins.
+  id: person/nora
+  name: Nora
+  actor: actor/employee
+  party: party/claimwick
+  email: nora@claimwick.example
+  does: Drafts and submits travel and software expense claims for reimbursement.
+- type: person
+  id: person/sam
+  name: Sam
+  actor: actor/approver
+  party: party/claimwick
+  email: sam@claimwick.example
+  does: Reviews submitted expense claims and approves valid reimbursements.
+occasions:
+- type: occasion
+  id: occasion/client-visit
+  title: Client Visit Train Fare
+  occursOn: "2026-06-15"
+  place: Amsterdam
+  involves:
+  - person/nora
+  - person/sam
+  scene: Nora submits a EUR 42.50 rail ticket with receipt attached and Sam approves it.
+figures:
+- type: figure
+  id: figure/train-fare
+  title: Train Fare Claim
+  term: term/expense-claim
+  value:
+    money:
+      amount: "42.50"
+      currency: EUR

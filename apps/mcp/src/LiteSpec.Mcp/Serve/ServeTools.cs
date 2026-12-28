@@ -14,13 +14,12 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Serve;
 
 /// <summary>
-///     The four MCP tools the serve session exposes: the task packet with its
-///     cross-layer trace context, the open findings with design smells and
-///     screen gaps, the record impact with its wave partitioning, and the
-///     use-case verify slice. Every tool reads the warm model, so it answers
-///     from cache when nothing changed.
+///     The five MCP tools the serve session exposes: the task packet with its
+///     cross-layer trace context and compiled architecture guidance, the open
+///     findings with screen gaps, the record impact, the use-case verify slice,
+///     and the compiled Rule-as-Code explainer. Every tool reads the warm model
+///     or in-memory rule catalog, so it answers from cache when nothing changed.
 /// </summary>
-/// <follows>litespec/core/agent#select-task-context</follows>
 static partial class ServeTools
 {
     /// <summary>The most characters one task packet carries: 40,000 characters, about 10,000 tokens. A screen packet that holds the judgment provisions and the record fields runs to about 20,000.</summary>
@@ -49,7 +48,7 @@ static partial class ServeTools
     internal static JsonArray Descriptors() => new(
         Descriptor(
             TaskPacketName,
-            "The record or records the target file path or record id implements, with upstream intent, owned implementation and test files, fields, judgment provisions, neighbouring files, and the shortest cross-layer trace context. Checked provisions are left to the checks.",
+            "The record or records the target file path or record id implements, with upstream intent, owned implementation and test files, fields, architecture guide and active compiled rules, neighbouring files, and the shortest cross-layer trace context.",
             new JsonObject
             {
                 ["target"] = new JsonObject
@@ -474,15 +473,36 @@ static partial class ServeTools
             lines.AppendLine($"- {neighbour}");
         }
 
-        var matches = JudgmentFor(state, target);
-        var judgment = matches.Where(match => !match.IsChecked).ToList();
-        var checkedCount = matches.Count - judgment.Count;
+        var guidance = GuidanceFor(state, target);
 
-        lines.AppendLine($"Judgment provisions ({judgment.Count}; {checkedCount} checked provisions are left to model check):");
-
-        foreach (var match in judgment)
+        if (guidance is not null)
         {
-            lines.AppendLine($"- {match.Entry.Id}: {match.Statement} [{string.Join("; ", match.Reasons)}]");
+            lines.AppendLine($"Architecture guide: {guidance.Guide}");
+            lines.AppendLine($"Design skill: {guidance.Skill}");
+            lines.AppendLine($"Active compiled rules: {guidance.RoslynRules.Count} Roslyn rule(s), {guidance.CliRules.Count} CLI check(s) (call {ExplainRuleName} for details).");
+
+            if (guidance.RoslynRules.Count > 0)
+            {
+                lines.AppendLine($"Key Roslyn rules: {string.Join(", ", guidance.RoslynRules.Take(16).Select(rule => rule.Id))}");
+            }
+
+            if (guidance.Conventions.Count > 0)
+            {
+                lines.AppendLine($"Project conventions ({guidance.Conventions.Count}):");
+                foreach (var convention in guidance.Conventions)
+                {
+                    lines.AppendLine($"- {convention.Id}: {convention.Statement}");
+                }
+            }
+
+            if (guidance.Waivers.Count > 0)
+            {
+                lines.AppendLine($"Active waivers ({guidance.Waivers.Count}):");
+                foreach (var waiver in guidance.Waivers)
+                {
+                    lines.AppendLine($"- {waiver.Id}: {waiver.Reason}");
+                }
+            }
         }
 
         string? jsonOverride = null;
@@ -1025,36 +1045,30 @@ static partial class ServeTools
         return [.. neighbours.Distinct(StringComparer.Ordinal).Take(20)];
     }
 
-    /// <summary>The judgment provisions the rules command returns for the target: every match but the checked ones.</summary>
-    /// <param name="state">The warm model holding the cached judgment bundle.</param>
+    /// <summary>The compiled Rule-as-Code and architecture guidance for the target.</summary>
+    /// <param name="state">The warm model holding the cached guidance bundle.</param>
     /// <param name="target">The file path or record id.</param>
-    /// <returns>The retrieved provisions, or empty when the release or target cannot be read.</returns>
-    static IReadOnlyList<ProvisionMatch> JudgmentFor(ServeModel state, string target)
+    /// <returns>The resolved guidance, or null when the target resolves to no path or record context.</returns>
+    static RuleGuidance.Guidance? GuidanceFor(ServeModel state, string target)
     {
         if (!state.EnsureJudgmentLoaded())
         {
-            return [];
+            return null;
         }
 
         var judgment = state.CurrentSnapshot.Judgment;
 
         if (judgment is null)
         {
-            return [];
+            return null;
         }
 
         if (PathContext.Resolve(state.Config, judgment.Backend, target) is not { } context)
         {
-            return [];
+            return null;
         }
 
-        return ProvisionRetriever.Retrieve(
-            judgment.Catalog,
-            judgment.Conventions,
-            judgment.Waivers,
-            state.Config,
-            context,
-            judgment.Index);
+        return RuleGuidance.For(state.Config, context, judgment.Conventions, judgment.Waivers);
     }
 
     /// <summary>The records linking to the record, with the fields that carry the link.</summary>
@@ -1236,14 +1250,24 @@ static partial class ServeTools
             sb.AppendLine($"Analyzer: {rule.AnalyzerClass}");
         }
 
-        if (rule.Provision is not null)
+        if (rule.DocPage is not null)
         {
-            sb.AppendLine($"Spec:     {rule.Provision}");
+            sb.AppendLine($"Guide:    docs/{rule.DocPage}.md");
         }
 
         sb.AppendLine();
         sb.AppendLine($"Summary: {rule.Summary}");
         sb.AppendLine($"Guidance: {rule.Guidance}");
+
+        if (rule.InvalidExample is not null && rule.ValidExample is not null)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Invalid:");
+            sb.AppendLine(rule.InvalidExample);
+            sb.AppendLine("Valid:");
+            sb.AppendLine(rule.ValidExample);
+        }
+
         return (sb.ToString().TrimEnd(), false);
     }
 

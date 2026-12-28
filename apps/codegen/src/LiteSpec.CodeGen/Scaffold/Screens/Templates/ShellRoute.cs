@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 ///     delegating state to the screen slice and passing named Svelte 5 <c>{#snippet}</c> slots into
 ///     <c>ListScreenShell</c>, <c>DetailScreenShell</c>, <c>FormScreenShell</c>, or <c>SettingsScreenShell</c>.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ShellRoute
 {
     /// <summary>Renders the shell-composed route file.</summary>

@@ -11,8 +11,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1001: Domain references only an allowed base class library namespace, a same-module Domain or Kernel type, a generated LiteSpec mark, a Contracts value type or rule refusal, a module-wide generated refusal-code catalog, or a rulebook model type. Every other external namespace and every Application, Ports, Infrastructure or WebApi type is reported. A rulebook model file reads as Domain and follows the same rule with no exception.</summary>
-/// <follows>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</follows>
-/// <follows>litespec/core/rulebooks#read-each-rulebook-through-its-model</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
 {

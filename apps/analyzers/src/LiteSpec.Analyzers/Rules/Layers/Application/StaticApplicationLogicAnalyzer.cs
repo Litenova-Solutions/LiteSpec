@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2045: Application holds no procedural static class outside the allowed mapping, cursor, schedule, and extension roles.</summary>
-/// <follows>litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class StaticApplicationLogicAnalyzer : LayerAnalyzer
 {

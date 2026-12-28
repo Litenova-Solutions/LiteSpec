@@ -9,7 +9,6 @@ namespace LiteSpec.Standards;
 ///     first invisibly. The gate is what makes the evaluator safe: a keyword it does
 ///     not implement fails the schema instead of passing unread.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 public static class JsonSchema
 {
     /// <summary>The schema keywords that assert nothing (SCHEMA_ANNOTATIONS).</summary>

@@ -9,7 +9,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     declaration carries the partial modifier. The analyzer and the generator call
 ///     this, so a type the analyzer accepts always takes a generated part.
 /// </summary>
-/// <follows>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</follows>
 public static class PartialTypes
 {
     /// <summary>Whether every declaration of the type carries the partial modifier.</summary>

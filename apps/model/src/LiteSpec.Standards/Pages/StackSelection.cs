@@ -9,7 +9,6 @@ namespace LiteSpec.Standards;
 ///     selection applies. Pure computation over the manifest and the docs tree, so the
 ///     consumer validator and the model builder can call it without console output.
 /// </summary>
-/// <follows>litespec/core/stacks#apply-the-complete-stack</follows>
 public static class StackSelection
 {
     /// <summary>One shipped stack: its id, folder, kind, and pairing rules.</summary>
@@ -69,12 +68,36 @@ public static class StackSelection
         return result;
     }
 
+    /// <summary>Core architecture pages that apply to every project regardless of stack.</summary>
+    static readonly string[] CoreArchitecturePages =
+    [
+        "docs/architecture/layers-and-records.md",
+        "docs/architecture/intent.md",
+        "docs/architecture/behavior.md",
+    ];
+
+    /// <summary>Backend architecture pages that apply when the dotnet stack is selected.</summary>
+    static readonly string[] DotnetArchitecturePages =
+    [
+        "docs/architecture/domain.md",
+        "docs/architecture/application.md",
+        "docs/architecture/persistence.md",
+        "docs/architecture/webapi.md",
+        "docs/architecture/verification.md",
+        "docs/architecture/analyzers.md",
+    ];
+
+    /// <summary>Frontend architecture pages that apply when the svelte stack is selected.</summary>
+    static readonly string[] SvelteArchitecturePages =
+    [
+        "docs/architecture/svelte.md",
+        "docs/architecture/svelte-ui-package.md",
+    ];
+
     /// <summary>
-    ///     Computes the pages a selection applies: the always-applied areas, each selected
-    ///     stack's folder, the named shape's backend pages, and each selected
+    ///     Computes the pages a selection applies: the core architecture pages, each selected
+    ///     stack's architecture and pack pages, the named shape's backend pages, and each selected
     ///     extension's page. Returns <c>docs/...</c> relative paths sorted ordinally.
-    ///     Pages stay applied while their replaced provisions drop out: read the applied
-    ///     provisions through <see cref="AppliedProvisions"/>.
     /// </summary>
     /// <param name="root">The LiteSpec release root.</param>
     /// <param name="manifest">The manifest object.</param>
@@ -86,12 +109,18 @@ public static class StackSelection
     {
         var applied = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var area in new[] { "docs/core", "docs/workspace", "docs/quality" })
+        void AddIfPresent(string relative)
         {
-            foreach (var page in PagesDirectlyIn(root, area))
+            var path = StripAnchor(relative);
+            if (path.Length > 0 && File.Exists(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar))))
             {
-                applied.Add(page);
+                applied.Add(path);
             }
+        }
+
+        foreach (var page in CoreArchitecturePages)
+        {
+            AddIfPresent(page);
         }
 
         var shipped = Stacks(manifest).ToDictionary(stack => stack.Id, StringComparer.Ordinal);
@@ -102,11 +131,29 @@ public static class StackSelection
                 continue;
             }
 
-            foreach (var folder in StackFolders(stack).SelectMany(folder => CompanionFolders(root, folder).Prepend(folder)))
+            if (string.Equals(id, "dotnet", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (var page in PagesDirectlyIn(root, folder))
+                foreach (var page in DotnetArchitecturePages)
                 {
-                    applied.Add(page);
+                    AddIfPresent(page);
+                }
+            }
+            else if (string.Equals(id, "svelte", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var page in SvelteArchitecturePages)
+                {
+                    AddIfPresent(page);
+                }
+            }
+
+            if (stack.Folder.StartsWith("docs/packs/", StringComparison.Ordinal))
+            {
+                foreach (var folder in CompanionFolders(root, stack.Folder).Prepend(stack.Folder))
+                {
+                    foreach (var page in PagesDirectlyIn(root, folder))
+                    {
+                        applied.Add(page);
+                    }
                 }
             }
         }
@@ -115,7 +162,7 @@ public static class StackSelection
         {
             foreach (var page in Strings(named["backendPages"]))
             {
-                applied.Add(page);
+                AddIfPresent(page);
             }
         }
 
@@ -124,11 +171,20 @@ public static class StackSelection
         {
             if (Text((shippedExtensions?[id] as JsonObject)?["path"]) is { Length: > 0 } path)
             {
-                applied.Add(path);
+                AddIfPresent(path);
             }
         }
 
         return applied.OrderBy(page => page, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Strips a trailing <c>#anchor</c> fragment from a repository-relative path.</summary>
+    /// <param name="reference">The path or path-with-anchor reference.</param>
+    /// <returns>The path part before <c>#</c>.</returns>
+    static string StripAnchor(string reference)
+    {
+        var hash = reference.IndexOf('#');
+        return hash >= 0 ? reference[..hash] : reference;
     }
 
     /// <summary>Reads the provisions a selection replaces: every provision id the selected extensions name in replaces.</summary>
@@ -184,52 +240,10 @@ public static class StackSelection
     /// <param name="folder">The stack folder.</param>
     /// <returns>The stack kind, or empty when the folder sits outside every known area.</returns>
     public static string KindFor(string folder) =>
-        folder == "docs/packs/dotnet" || folder.StartsWith("docs/packs/dotnet/", StringComparison.Ordinal)
-            || folder == "docs/backend" || folder.StartsWith("docs/backend/", StringComparison.Ordinal) ? "backend"
-        : folder == "docs/packs/svelte" || folder.StartsWith("docs/packs/svelte/", StringComparison.Ordinal)
-            || folder == "docs/frontend" || folder.StartsWith("docs/frontend/", StringComparison.Ordinal) ? "frontend"
+        folder == "docs/architecture" || folder.StartsWith("docs/architecture/", StringComparison.Ordinal)
+            || folder == "docs/packs/dotnet" || folder.StartsWith("docs/packs/dotnet/", StringComparison.Ordinal) ? "backend"
+        : folder == "docs/packs/svelte" || folder.StartsWith("docs/packs/svelte/", StringComparison.Ordinal) ? "frontend"
         : "";
-
-    /// <summary>Lists the folders a selected stack applies: its own folder for a pack, or its folder chain for a legacy area folder.</summary>
-    /// <param name="stack">The selected stack.</param>
-    /// <returns>The folders the stack applies, before companions.</returns>
-    static IEnumerable<string> StackFolders(Stack stack)
-    {
-        if (stack.Folder.StartsWith("docs/packs/", StringComparison.Ordinal))
-        {
-            yield return stack.Folder;
-            yield break;
-        }
-
-        var area = stack.Kind == "backend" ? "docs/backend" : "docs/frontend";
-        foreach (var folder in ChainFolders(stack.Folder, area))
-        {
-            yield return folder;
-        }
-    }
-
-    // A legacy stack applies its folder and every folder up to its area root, so a page
-    // directly in any of those folders is reached and anything deeper is not.
-    /// <summary>Lists a stack folder and every folder up to its area root.</summary>
-    /// <param name="folder">The stack folder.</param>
-    /// <param name="area">The area root folder.</param>
-    /// <returns>The folder chain from the stack folder up to the area root.</returns>
-    static IEnumerable<string> ChainFolders(string folder, string area)
-    {
-        var current = folder.Replace('\\', '/').TrimEnd('/');
-        while (current.Length >= area.Length
-            && current.StartsWith(area, StringComparison.Ordinal)
-            && (current.Length == area.Length || current[area.Length] == '/'))
-        {
-            yield return current;
-            if (current.Length == area.Length)
-            {
-                yield break;
-            }
-
-            current = current[..current.LastIndexOf('/')];
-        }
-    }
 
     /// <summary>
     ///     The folders that apply with <paramref name="folder"/>: each subfolder, at any
@@ -366,7 +380,8 @@ public static class StackSelection
         var extensionArray = new JsonArray();
         foreach (var (id, node) in manifest["extensions"] as JsonObject ?? new JsonObject())
         {
-            var file = Text((node as JsonObject)?["path"]) ?? "";
+            var rawPath = Text((node as JsonObject)?["path"]) ?? "";
+            var file = StripAnchor(rawPath);
             var owner = stacks.FirstOrDefault(stack => file.StartsWith(stack.Folder + "/ext/", StringComparison.Ordinal))?.Id;
             Append(extensionArray, new JsonObject { ["id"] = id, ["path"] = file, ["stack"] = owner is null ? null : JsonValue.Create(owner) });
         }
@@ -421,20 +436,46 @@ public static class StackSelection
         var blanked = BlankFrontmatter(ReadText(root, file));
         var reader = PageReader.Parse(blanked);
         var route = file["docs/".Length..^3];
-        var intent = FirstParagraph(reader, blanked, "Intent");
-        if (intent.Length == 0)
-        {
-            intent = FirstParagraph(reader, blanked, "Purpose");
-        }
-
-        if (intent.Length == 0)
-        {
-            intent = FirstParagraph(reader, blanked, "Name");
-        }
-
+        var intent = FirstLeadParagraph(reader, blanked);
         var title = reader.Headings.FirstOrDefault(heading => heading.Level == 1)?.Text ?? route;
         var sections = reader.Headings.Where(heading => heading.Level == 2).Select(heading => SectionTitle(heading.Text)).ToList();
         return new IndexedPage(file, route, StyleOf(file), route.Split('/')[0], title, intent, sections);
+    }
+
+    /// <summary>Reads the opening lead paragraph of a page (under H1 or under Intent/Purpose/Name).</summary>
+    /// <param name="reader">The parsed page.</param>
+    /// <param name="text">The blanked page text.</param>
+    /// <returns>The lead paragraph on one line, or empty.</returns>
+    static string FirstLeadParagraph(PageReader reader, string text)
+    {
+        foreach (var heading in new[] { "Intent", "Purpose", "Name" })
+        {
+            var found = FirstParagraph(reader, text, heading);
+            if (found.Length > 0)
+            {
+                return found;
+            }
+        }
+
+        var seenH1 = false;
+        foreach (var block in reader.Document)
+        {
+            if (block is HeadingBlock { Level: 1 })
+            {
+                seenH1 = true;
+            }
+            else if (seenH1 && block is HeadingBlock { Level: 2 })
+            {
+                break;
+            }
+            else if (seenH1 && block is ParagraphBlock)
+            {
+                var end = Math.Min(block.Span.End + 1, text.Length);
+                return string.Join(" ", text[block.Span.Start..end].Split('\n').Select(line => line.Trim())).Trim();
+            }
+        }
+
+        return "";
     }
 
     /// <summary>Classifies a docs page by its path: its style, as the site and the authoring standard name it.</summary>
@@ -458,69 +499,29 @@ public static class StackSelection
             return "extension";
         }
 
-        if (rel.StartsWith("docs/intent/research/", StringComparison.Ordinal))
-        {
-            return "research";
-        }
-
-        if (rel.StartsWith("docs/intent/decisions/", StringComparison.Ordinal) || rel.StartsWith("docs/implementation/decisions/", StringComparison.Ordinal))
-        {
-            return "decision";
-        }
-
         return segments[1] switch
         {
-            "tools" or "maintain" => "command",
+            "start" => "tutorial",
+            "cli" or "maintain" => "command",
             "reference" => "reference",
-            "tutorial" => "tutorial",
-            "guide" => "how-to",
-            "analyzers" => segments.Length > 3 && segments[2] == "rules" ? "reference" : "how-to",
-            "learn" or "example" => "explanation",
+            "architecture" => "standard",
             _ => segments[^1] == "stack.md" ? "stack" : "standard",
         };
     }
 
-    /// <summary>Orders the pages: the learn and example pages follow their index's links, and the rest keep path order.</summary>
+    /// <summary>Orders the pages: start pages follow docs/start order, and the rest keep path order.</summary>
     /// <param name="root">The LiteSpec release root.</param>
     /// <param name="all">The pages in ordinal path order.</param>
     /// <returns>The pages in reading order.</returns>
     static List<IndexedPage> ReadingOrder(string root, List<IndexedPage> all)
     {
-        var output = all;
-        foreach (var area in new[] { "learn", "example" })
-        {
-            var indexFile = $"docs/{area}/README.md";
-            if (!output.Any(page => page.FilePath == indexFile))
-            {
-                continue;
-            }
-
-            var listed = Regex.Matches(ReadText(root, indexFile), @"\]\(([a-z0-9-]+)\.md\)")
-                .Select(match => $"docs/{area}/{match.Groups[1].Value}.md")
-                .ToList();
-            int Rank(IndexedPage page)
-            {
-                if (page.FilePath == indexFile)
-                {
-                    return -1;
-                }
-
-                var at = listed.IndexOf(page.FilePath);
-                return at < 0 ? listed.Count : at;
-            }
-
-            var first = output.FindIndex(page => page.Area == area);
-            var inArea = output.Where(page => page.Area == area).OrderBy(Rank).ToList();
-            var rest = output.Where(page => page.Area != area).ToList();
-            output = [.. rest.Take(first), .. inArea, .. rest.Skip(first)];
-        }
-
-        return output;
+        _ = root;
+        return all;
     }
 
     /// <summary>
-    ///     Lists the layers the site publishes, in order: the always-applied areas, each
-    ///     stack folder, and each extension.
+    ///     Lists the layers the site publishes, in order: core architecture, dotnet architecture,
+    ///     svelte pack, and extensions.
     /// </summary>
     /// <param name="root">The LiteSpec release root.</param>
     /// <param name="manifest">The manifest object.</param>
@@ -529,23 +530,40 @@ public static class StackSelection
     /// <returns>The layers that hold at least one page.</returns>
     static List<PublishedLayer> PublishedLayers(string root, JsonObject manifest, IReadOnlyList<IndexedPage> pages, IReadOnlyList<Stack> stacks)
     {
-        var coreAreas = new[] { "docs/core", "docs/workspace", "docs/quality" };
         IReadOnlyList<string> Direct(string folder) =>
             pages.Where(page => page.Style != "index" && DirectoryOf(page.FilePath) == folder).Select(page => page.FilePath).ToList();
 
+        var pageFiles = pages.Select(page => page.FilePath).ToHashSet(StringComparer.Ordinal);
         var layers = new List<PublishedLayer>
         {
-            new("core", "Core, Workspace and Quality", coreAreas.SelectMany(Direct).ToList()),
+            new("core", "Core Architecture", CoreArchitecturePages.Where(pageFiles.Contains).ToList()),
         };
+
         foreach (var stack in stacks)
         {
-            var stackFiles = new[] { stack.Folder }.Concat(CompanionFolders(root, stack.Folder)).SelectMany(Direct).ToList();
-            layers.Add(new PublishedLayer(stack.Folder["docs/".Length..], $"{Capitalize(stack.Id)} Stack", stackFiles));
+            List<string> stackFiles;
+            if (string.Equals(stack.Id, "dotnet", StringComparison.OrdinalIgnoreCase))
+            {
+                stackFiles = DotnetArchitecturePages.Where(pageFiles.Contains).ToList();
+            }
+            else if (string.Equals(stack.Id, "svelte", StringComparison.OrdinalIgnoreCase))
+            {
+                stackFiles = SvelteArchitecturePages.Where(pageFiles.Contains)
+                    .Concat(new[] { stack.Folder }.Concat(CompanionFolders(root, stack.Folder)).SelectMany(Direct))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+            }
+            else
+            {
+                stackFiles = new[] { stack.Folder }.Concat(CompanionFolders(root, stack.Folder)).SelectMany(Direct).ToList();
+            }
+
+            layers.Add(new PublishedLayer($"stacks/{stack.Id}", $"{Capitalize(stack.Id)} Stack", stackFiles));
         }
 
         foreach (var (id, node) in manifest["extensions"] as JsonObject ?? new JsonObject())
         {
-            var file = Text((node as JsonObject)?["path"]) ?? "";
+            var file = StripAnchor(Text((node as JsonObject)?["path"]) ?? "");
             var title = pages.FirstOrDefault(page => page.FilePath == file)?.Title ?? id;
             layers.Add(new PublishedLayer($"ext/{id}", title, [file]));
         }

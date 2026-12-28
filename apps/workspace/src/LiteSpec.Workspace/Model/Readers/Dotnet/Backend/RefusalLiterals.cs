@@ -5,7 +5,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>The string literals of a file, and whether each one declares a refusal code.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class RefusalLiterals
 {
     /// <summary>A kebab-case literal, the shape of a key a composed refusal code is built from.</summary>

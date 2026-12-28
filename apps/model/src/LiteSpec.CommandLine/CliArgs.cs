@@ -8,7 +8,6 @@ namespace LiteSpec.CommandLine;
 ///     <c>--editor</c>. A usage error is reported before <c>--help</c> is
 ///     honoured.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 public sealed class CliArgs
 {
     /// <summary>Options whose empty value is a usage error.</summary>

@@ -2,49 +2,33 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-    <CentralPackageVersionOverrideEnabled>true</CentralPackageVersionOverrideEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Central versions: every package below restores from nuget.org at the version the LiteSpec manifest pins. -->
-    <PackageVersion Include="Marten" Version="9.64.2" />
-    <PackageVersion Include="Npgsql" Version="10.0.4" />
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.0.0" />
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
-    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
     <PackageVersion Include="LiteBus.Analyzers" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Auditing" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Auditing.Abstractions" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Auditing.Storage.Marten" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Commands" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Commands.Abstractions" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Commands.Recurring" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Commands.Storage.Marten" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Events" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Events.Abstractions" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Extensions.AspNetCore" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Extensions.Microsoft.DependencyInjection" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Messaging" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Messaging.Abstractions" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Outbox" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Outbox.Abstractions" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Outbox.Dispatch.InProcess" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Outbox.Storage.Marten" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Outbox.Storage.PostgreSql" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Queries" Version="8.3.0" />
     <PackageVersion Include="LiteBus.Queries.Abstractions" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Storage.PostgreSql" Version="8.3.0" />
-    <PackageVersion Include="LiteBus.Testing.Hosting" Version="8.3.0" />
-    <PackageVersion Include="Microsoft.Testing.Platform" Version="2.5.2" />
-    <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.1" />
-    <PackageVersion Include="AwesomeAssertions" Version="9.0.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
-    <PackageVersion Include="xunit.v3" Version="4.0.4" />
-    <!-- The gate supplies LiteSpec.Analyzers from a local feed; no project restores it from nuget.org. -->
+    <PackageVersion Include="LitePersist.Abstractions" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.Core" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.LiteBus" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.PostgreSql" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.Serialization" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.SourceGen" Version="0.2.0" />
     <PackageVersion Include="LiteSpec.Analyzers" Version="__LITESPEC_VERSION__" />
+    <PackageVersion Include="LiteVerify" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.Abstractions" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.LiteBus" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.SourceGen" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.TestingPlatform" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.Z3" Version="0.1.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
+    <PackageVersion Include="Npgsql" Version="11.0.0" />
   </ItemGroup>
 </Project>

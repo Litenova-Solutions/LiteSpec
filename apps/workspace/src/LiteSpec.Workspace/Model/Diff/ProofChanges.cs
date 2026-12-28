@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model.Diff;
 ///     expectations changed beside implementation code with no Intent or decision record change
 ///     in the same diff, and reports each one as a scenario-expectation-drift finding.
 /// </summary>
-/// <follows>litespec/core/agent#protect-proofs-from-implementation-edits</follows>
 static class ProofChanges
 {
     /// <summary>Finds every scenario whose proving test changed since the base while the scenario did not, and every scenario whose expectations changed beside implementation code with no Intent or decision change.</summary>

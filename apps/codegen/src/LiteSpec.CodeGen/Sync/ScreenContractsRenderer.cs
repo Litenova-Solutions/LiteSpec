@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>@implements</c> on the per-screen file, and one marker per screen on the shared module,
 ///     the barrel and the combined render.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenContractsRenderer
 {
     /// <summary>One screen reached in one step: its id with the route its builder opens.</summary>

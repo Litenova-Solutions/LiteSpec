@@ -4,7 +4,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Governance;
 
 /// <summary>The rule statement check: a statement past the length a single condition needs is a signal to split it.</summary>
-/// <follows>litespec/core/domain-model#keep-each-rule-statement-short</follows>
 internal static class RuleStatementChecks
 {
     /// <summary>The longest statement, in characters, that the check accepts.</summary>

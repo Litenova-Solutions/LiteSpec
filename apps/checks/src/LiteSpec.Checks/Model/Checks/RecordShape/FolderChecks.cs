@@ -8,9 +8,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The folder checks: every folder is one of the closed set of its layer and level, every module folder names a declared module, and every record sits in the folder and level its type allows.</summary>
-/// <follows>litespec/core/model#write-every-record-in-its-home</follows>
-/// <follows>litespec/core/model#give-every-record-one-parent</follows>
-/// <follows>litespec/core/model#hold-module-rules-in-rule-folders</follows>
 internal static class FolderChecks
 {
     /// <summary>Type folders directly under <c>intent/</c>.</summary>

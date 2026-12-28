@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior.RuleTable;
 
 /// <summary>The rule-table coverage checks: the rows of each variant leave no date uncovered, cover the date the cast declares as today, and no two rows of one timeline overlap without a finding naming the shared range.</summary>
-/// <follows>litespec/core/domain-model#cover-every-date-in-use</follows>
 internal static class RuleTableCoverage
 {
     /// <summary>Reports a rule table whose rows of one variant leave dates with no row in force, or cover no row on the date the cast declares as today. Each variant covers its own dates.</summary>

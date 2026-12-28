@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The effect-loop check: the unified async effect graph that use cases, reactions, jobs, processes, read models and events declare holds no loop without a stated bound.</summary>
-/// <follows>litespec/core/principles#end-every-effect-cycle-in-a-domain-event</follows>
 internal static class EffectLoopChecks
 {
     /// <summary>Reports an effect loop with no stated bound.</summary>

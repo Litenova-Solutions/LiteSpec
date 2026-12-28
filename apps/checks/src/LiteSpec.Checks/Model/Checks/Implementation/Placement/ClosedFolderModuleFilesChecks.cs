@@ -18,7 +18,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="module">The absolute module folder.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckModuleRootFiles(ConsumerConfig config, string module, string moduleName, List<Finding> findings)
     {
         var entry = moduleName + "Module.cs";
@@ -47,7 +46,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the platform root for relative paths.</param>
     /// <param name="contracts">The absolute Contracts project of one module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsPlatformReferences(ConsumerConfig config, string contracts, List<Finding> findings)
     {
         List<string> projects;

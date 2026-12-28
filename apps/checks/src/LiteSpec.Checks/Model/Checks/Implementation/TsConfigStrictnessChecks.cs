@@ -5,7 +5,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>Checks that every declared Svelte frontend's <c>tsconfig.json</c> enables every required strict compiler flag.</summary>
-/// <follows>litespec/packs/svelte/structure#apply-strict-typescript-flags</follows>
 internal static class TsConfigStrictnessChecks
 {
     /// <summary>Reports tsconfig-strictness-drift.</summary>

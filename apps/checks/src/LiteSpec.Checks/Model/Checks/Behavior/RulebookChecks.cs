@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The rulebooks variation checks: every table whose rows name a variant states its variesBy dimension, only rulebook tables vary, and every variant a rulebook names holds rows in each varying table.</summary>
-/// <follows>litespec/core/rulebooks#give-each-rulebook-one-model</follows>
 internal static class RulebookChecks
 {
     /// <summary>A kebab-case dimension or variant name: a lowercase letter or digit opening, then lowercase letters, digits or hyphens.</summary>

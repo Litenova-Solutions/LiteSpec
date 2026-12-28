@@ -13,7 +13,6 @@ namespace LiteSpec.Model;
 /// <param name="Behavior">Whether the Behavior layer is claimed.</param>
 /// <param name="Implementation">The Implementation practice, or null when the layer is not claimed.</param>
 /// <param name="Proof">The Proof practice, or null when the layer is not claimed.</param>
-/// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 public sealed record LayerClaims(bool Intent, bool Behavior, LayerPractice? Implementation, LayerPractice? Proof)
 {
     /// <summary>Gets every layer claimed with LiteSpec's practice, which a project file without <c>layers</c> reads as.</summary>

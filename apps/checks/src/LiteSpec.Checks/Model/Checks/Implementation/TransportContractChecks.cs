@@ -17,8 +17,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>The transport contract checks: WebApi request, query string, route and response types carry the fields their use case declares over HTTP, a paged query answers with the paging envelope and reads bounded limit and cursor inputs, a module refusal problem catalog maps every declared refusal to its declared status, and an anonymous use case declares AllowAnonymous when the host fallback policy requires authentication.</summary>
-/// <follows>litespec/core/backend-api#name-the-use-case-on-every-published-operation</follows>
-/// <follows>litespec/core/backend-api#bind-route-identity-to-typed-identifiers</follows>
 internal static class TransportContractChecks
 {
     /// <summary>A FallbackPolicy property assignment: the name, then a single equals sign.</summary>

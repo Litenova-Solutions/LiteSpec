@@ -7,7 +7,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1018: Domain keeps no procedural static helper class; logic lives in value object methods, closed sets, policy classes, or outside Domain.</summary>
-/// <follows>litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainStaticClassAnalyzer : LayerAnalyzer
 {

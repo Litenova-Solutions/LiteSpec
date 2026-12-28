@@ -26,7 +26,6 @@ namespace LiteSpec.Cli.Model;
 /// <summary>
 ///     Every model check: schema, identifiers, citations, gates, proof, reach, graph and levels.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 static partial class Checker
 {
 

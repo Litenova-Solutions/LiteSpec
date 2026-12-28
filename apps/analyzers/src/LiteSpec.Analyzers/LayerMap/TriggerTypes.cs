@@ -4,7 +4,6 @@ using Microsoft.CodeAnalysis;
 namespace LiteSpec.Analyzers.LayerMap;
 
 /// <summary>Recognizes the trigger types of a backend: the reactions and jobs that start a use case.</summary>
-/// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
 internal static class TriggerTypes
 {
     /// <summary>

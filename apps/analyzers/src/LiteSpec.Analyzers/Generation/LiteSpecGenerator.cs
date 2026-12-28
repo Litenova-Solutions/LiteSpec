@@ -21,19 +21,11 @@ namespace LiteSpec.Analyzers.Generation;
 /// strings and equatable arrays only, so an edit to an unrelated file reruns nothing the edit
 /// cannot change.
 /// </summary>
-/// <follows>litespec/packs/dotnet/stack#generate-runtime-values-from-the-records</follows>
-/// <follows>litespec/packs/dotnet/stack#generate-the-registry-permissions-and-roles-from-the-records</follows>
-/// <follows>litespec/core/access#scope-every-role-to-its-one-reach</follows>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
-/// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 [Generator]
 public sealed class LiteSpecGenerator : IIncrementalGenerator
 {
     /// <summary>The tracked step name of the record-reading stage.</summary>
     internal const string RecordsStepName = "LiteSpecRecords";
-
-    /// <summary>The xUnit v3 trait attribute, detected by type name in the compilation.</summary>
-    internal const string XunitTraitAttributeName = "Xunit.v3.ITraitAttribute";
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -50,13 +42,8 @@ public sealed class LiteSpecGenerator : IIncrementalGenerator
             .Where(static type => type is not null)
             .Select(static (type, _) => type!);
 
-        var assemblyName = context.CompilationProvider
-            .Select(static (compilation, _) => compilation.AssemblyName ?? string.Empty);
-        var xunit = context.CompilationProvider
-            .Select(static (compilation, _) =>
-                compilation.GetTypeByMetadataName(XunitTraitAttributeName) is not null);
-        var host = assemblyName.Combine(xunit)
-            .Select(static (combined, _) => HostModel.Create(combined.Left, combined.Right));
+        var host = context.CompilationProvider
+            .Select(static (compilation, _) => HostModel.Create(compilation.AssemblyName ?? string.Empty));
 
         var configClaims = context.AnalyzerConfigOptionsProvider
             .Select(static (options, _) => (

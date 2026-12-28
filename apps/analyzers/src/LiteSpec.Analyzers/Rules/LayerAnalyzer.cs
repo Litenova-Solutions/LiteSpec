@@ -10,8 +10,6 @@ namespace LiteSpec.Analyzers.Rules;
 ///     A rule runs only when the claim covers every diagnostic it reports, so a
 ///     rule added later inherits the gate from this base.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
-/// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 public abstract class LayerAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />

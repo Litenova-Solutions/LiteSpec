@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Naming;
 
 /// <summary>LS2009: a message, event, read-model or transport part is named after its owner. LS1022 owns Domain aggregate prefixes, so LS2009 does not scan Domain.</summary>
-/// <follows>litespec/workspace/naming#name-result-parts-after-their-result</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class MessagePartNamingAnalyzer : LayerAnalyzer
 {

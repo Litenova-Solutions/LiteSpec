@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Sync;
 ///     Shared naming and OpenAPI operation lookup conventions used across model bridge
 ///     rendering and implementation checks.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class SyncConventions
 {
     /// <summary>

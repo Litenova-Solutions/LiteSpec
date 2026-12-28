@@ -7,7 +7,6 @@ namespace LiteSpec.Standards;
 ///     The keyword gate: every keyword the evaluator does not implement fails the
 ///     schema instead of passing unread.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal static class SchemaGate
 {
     // Every position a subschema can occupy, so the gate reaches each one. A keyword

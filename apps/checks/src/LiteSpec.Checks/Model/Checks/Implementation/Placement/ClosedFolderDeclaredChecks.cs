@@ -176,9 +176,6 @@ internal static partial class ClosedFolderChecks
     /// </summary>
     /// <param name="model">The loaded project model that holds every record.</param>
     /// <returns>The module, container and folder name of each trigger, process, notification and read model placed in a module folder.</returns>
-    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
-    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
-    /// <follows>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</follows>
     private static List<(string Module, string Container, string Folder)> DeclaredTriggerHomes(ProjectModel model)
     {
         var homes = new List<(string Module, string Container, string Folder)>();

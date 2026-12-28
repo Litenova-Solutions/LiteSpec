@@ -5,7 +5,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Review;
 
 /// <summary>The effects queries budget: a use case reads through at most three inline queries, and wider reads move to a local read model or screen composition.</summary>
-/// <follows>litespec/core/backend-application#read-another-modules-state-through-a-read-model</follows>
 internal static class EffectsQueriesBudgetChecks
 {
     /// <summary>

@@ -8,7 +8,6 @@ namespace LiteSpec.Model;
 ///     may name, how many marks the element takes, and which verb they use.
 ///     It also holds the finding codes of the mark findings.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class MarkRules
 {
     /// <summary>The record types an aggregate root mark names.</summary>

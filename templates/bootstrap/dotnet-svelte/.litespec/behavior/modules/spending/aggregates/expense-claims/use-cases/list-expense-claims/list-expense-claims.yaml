@@ -1,0 +1,80 @@
+type: use-case
+id: use-case/spending.list-expense-claims
+title: List Expense Claims
+summary: Streams expense claims directly through the LitePersist read session.
+kind: query
+access:
+  grant: permission/read-expense-claim
+  tenant: none
+  tenantReason: Single-company starter workspace.
+serves:
+- step/submit-and-approve-claim.review-claims
+via:
+- entry-point/__SCOPE__-web
+http:
+  method: GET
+  route: /api/spending/claims
+outputs:
+  include:
+    rows:
+      fields:
+      - name: claims
+        meaning: Expense claims ordered newest first.
+        type: list
+        items:
+          fields:
+          - name: claimId
+            meaning: Expense claim identifier.
+            type: id
+            identifies: aggregate/spending.expense-claim
+            required: true
+          - name: title
+            meaning: Short expense description.
+            type: text
+            required: true
+          - name: amount
+            meaning: Monetary reimbursement amount.
+            type: money
+            required: true
+          - name: currency
+            meaning: ISO 4217 currency code.
+            type: text
+            required: true
+          - name: receiptReference
+            meaning: Attached receipt reference or empty string when absent.
+            type: text
+            required: false
+          - name: state
+            meaning: Lifecycle state code.
+            type: text
+            required: true
+          - name: draftedAt
+            meaning: UTC timestamp when the claim was drafted.
+            type: date-time
+            required: true
+          unique:
+          - claimId
+      classification: internal
+      reads:
+      - aggregate/spending.expense-claim
+      freshness:
+        mode: immediate
+paging:
+  mode: none
+  reason: Streams the starter workspace expense claims directly in one response.
+reads:
+- aggregate/spending.expense-claim
+audit:
+  exemptBecause: Starter sample reads internal workspace claims without sensitive PII.
+results:
+- id: result/list-expense-claims.streamed
+  title: Streamed
+  outcome: success
+  meaning: Streams all expense claims ordered newest first.
+scenarios:
+- id: scenario/list-expense-claims.lists-newest-first
+  title: Lists Claims Newest First
+  given: Draft, submitted, and approved expense claims exist.
+  when: Caller runs ListExpenseClaims.
+  then: Claims are returned in descending drafted timestamp order.
+  result: result/list-expense-claims.streamed

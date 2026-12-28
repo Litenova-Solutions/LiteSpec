@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     The heading checks of the consumer validator: the page title and every
 ///     section heading use Title Case.
 /// </summary>
-/// <follows>litespec/core/authoring#use-controlled-capitalization</follows>
 static class HeadingChecks
 {
     // The words that stay lowercase inside a Title Case heading, unless first or

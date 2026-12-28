@@ -20,7 +20,6 @@ namespace LiteSpec.Analyzers.Generation;
 /// source tree of the first mark crosses only to place a diagnostic on that mark; equality and
 /// hashing ignore it, so the pipeline still compares the type by its strings alone.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal sealed class MarkedType : IEquatable<MarkedType>
 {
     /// <summary>Initializes a new instance of the <see cref="MarkedType"/> class.Creates a marked type.</summary>

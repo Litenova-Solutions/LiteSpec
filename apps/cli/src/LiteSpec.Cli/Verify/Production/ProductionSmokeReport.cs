@@ -5,7 +5,6 @@ using LiteSpec.CommandLine;
 namespace LiteSpec.Cli.Verify.Production;
 
 /// <summary>The production smoke JSON report written under .litespec/verify.</summary>
-/// <follows>litespec/core/release#boot-the-production-configuration-before-release</follows>
 static class ProductionSmokeReport
 {
     /// <summary>The report file name inside the verify folder.</summary>

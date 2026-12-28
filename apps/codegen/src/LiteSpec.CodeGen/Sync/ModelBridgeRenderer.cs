@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>AdditionalFiles</c> bridge consumed by <c>LiteSpec.Analyzers</c> during
 ///     <c>dotnet build</c> and <c>fuse check</c>.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal static class ModelBridgeRenderer
 {
     /// <summary>The consumer-relative path where the model bridge JSON file is written.</summary>
@@ -121,7 +120,6 @@ internal static class ModelBridgeRenderer
 
         var generatedTypes = BuildGeneratedTypeEntries(model);
         var sanctionedPartials = BuildSanctionedPartialEntries(model);
-        var customHandlers = BuildCustomHandlerEntries(model);
         var endpoints = BuildEndpointEntries(model);
         var crossModuleReaders = BuildCrossModuleReaderEntries(model);
         var readerRegistrations = BuildReaderRegistrationEntries(model, crossModuleReaders);
@@ -221,28 +219,6 @@ internal static class ModelBridgeRenderer
                 writer.WriteString("typeName", entry.TypeName);
                 writer.WriteString("kind", entry.Kind);
                 writer.WriteString("recordId", entry.RecordId);
-                writer.WriteEndObject();
-            }
-
-            writer.WriteEndArray();
-
-            writer.WritePropertyName("customHandlers");
-            writer.WriteStartArray();
-            foreach (var entry in customHandlers)
-            {
-                writer.WriteStartObject();
-                writer.WriteString("useCaseId", entry.UseCaseId);
-                writer.WriteString("module", entry.Module);
-                writer.WriteString("handlerType", entry.HandlerType);
-                if (entry.Reason is { Length: > 0 })
-                {
-                    writer.WriteString("customHandlerReason", entry.Reason);
-                }
-                else
-                {
-                    writer.WriteNull("customHandlerReason");
-                }
-
                 writer.WriteEndObject();
             }
 
@@ -600,8 +576,6 @@ internal static class ModelBridgeRenderer
     private static List<GeneratedTypeBridgeEntry> BuildGeneratedTypeEntries(ProjectModel model)
     {
         var entries = new List<GeneratedTypeBridgeEntry>();
-        var isEfCore = string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase);
-        var repoPrefix = isEfCore ? "EfCore" : "Marten";
 
         foreach (var record in model.Records.Where(item => !item.Derived).OrderBy(item => item.Id, StringComparer.Ordinal))
         {
@@ -615,24 +589,20 @@ internal static class ModelBridgeRenderer
             switch (record.Type)
             {
                 case RecordTypes.Aggregate:
-                    entries.Add(new(repoPrefix + pascal + "Repository", isEfCore ? "efcore-repositories" : "marten-repositories", record.Id, module));
-                    entries.Add(new(pascal + (isEfCore ? "Configuration" : "StoreConfiguration"), isEfCore ? "efcore-configurations" : "marten-configurations", record.Id, module));
+                    entries.Add(new(pascal + "Repository", "litepersist-repositories", record.Id, module));
+                    entries.Add(new(pascal + "DocumentMap", "litepersist-maps", record.Id, module));
                     break;
                 case RecordTypes.UseCase:
                 {
                     var message = MessageTypeOf(record);
+                    var kind = string.Equals(record.Field(RecordFields.Kind), "query", StringComparison.Ordinal) ? "query-handlers" : "command-handlers";
                     entries.Add(new(message, "use-case-messages", record.Id, module));
-                    if (record.Flag(RecordFields.CustomHandler) != true)
-                    {
-                        var kind = string.Equals(record.Field(RecordFields.Kind), "query", StringComparison.Ordinal) ? "query-handlers" : "command-handlers";
-                        entries.Add(new(message + "Handler", kind, record.Id, module));
-                    }
-
+                    entries.Add(new(message + "Handler", kind, record.Id, module));
                     break;
                 }
                 case RecordTypes.ReadModel when ReadModelHasKey(record):
                     entries.Add(new("I" + pascal + "Reader", "cross-module-readers", record.Id, module));
-                    entries.Add(new(repoPrefix + pascal + "Reader", "cross-module-readers", record.Id, module));
+                    entries.Add(new(pascal + "Reader", "cross-module-readers", record.Id, module));
                     break;
             }
         }
@@ -646,15 +616,6 @@ internal static class ModelBridgeRenderer
     private static List<SanctionedPartialBridgeEntry> BuildSanctionedPartialEntries(ProjectModel model)
     {
         var entries = new List<SanctionedPartialBridgeEntry>();
-        var isEfCore = false;
-        try
-        {
-            isEfCore = PersistenceResolution.Resolve(model.Config).IsEfCore;
-        }
-        catch (InvalidOperationException)
-        {
-            isEfCore = false;
-        }
 
         foreach (var record in model.Records.Where(item => !item.Derived).OrderBy(item => item.Id, StringComparer.Ordinal))
         {
@@ -667,10 +628,6 @@ internal static class ModelBridgeRenderer
             {
                 var pascal = SyncNaming.Pascal(rawName);
                 entries.Add(new(pascal, "aggregate", record.Id));
-                if (isEfCore)
-                {
-                    entries.Add(new("EfCore" + pascal + "Repository", "efcore-repository", record.Id));
-                }
             }
             else if (record.Type == RecordTypes.Module)
             {
@@ -680,20 +637,6 @@ internal static class ModelBridgeRenderer
 
         return entries;
     }
-
-    /// <summary>Builds the declared custom-handler entries for Bridge v2.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <returns>The ordered list of custom-handler bridge entries.</returns>
-    private static List<CustomHandlerBridgeEntry> BuildCustomHandlerEntries(ProjectModel model) =>
-        model.Records
-            .Where(record => record.Type == RecordTypes.UseCase && !record.Derived && record.Flag(RecordFields.CustomHandler) == true)
-            .OrderBy(record => record.Id, StringComparer.Ordinal)
-            .Select(record => new CustomHandlerBridgeEntry(
-                record.Id,
-                ModuleOf(record),
-                MessageTypeOf(record) + "Handler",
-                record.Field(RecordFields.CustomHandlerReason)))
-            .ToList();
 
     /// <summary>Builds the declared HTTP endpoint entries for Bridge v2.</summary>
     /// <param name="model">The built project model.</param>
@@ -731,8 +674,6 @@ internal static class ModelBridgeRenderer
     /// <returns>The ordered list of cross-module reader bridge entries.</returns>
     private static List<CrossModuleReaderBridgeEntry> BuildCrossModuleReaderEntries(ProjectModel model)
     {
-        var isEfCore = string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase);
-        var prefix = isEfCore ? "EfCore" : "Marten";
         var entries = new List<CrossModuleReaderBridgeEntry>();
 
         foreach (var record in model.Records.Where(item => item.Type == RecordTypes.ReadModel && !item.Derived).OrderBy(item => item.Id, StringComparer.Ordinal))
@@ -743,7 +684,7 @@ internal static class ModelBridgeRenderer
             }
 
             var pascal = SyncNaming.Pascal(rawName);
-            entries.Add(new(record.Id, ModuleOf(record), "I" + pascal + "Reader", prefix + pascal + "Reader"));
+            entries.Add(new(record.Id, ModuleOf(record), "I" + pascal + "Reader", pascal + "Reader"));
         }
 
         return entries;
@@ -788,9 +729,6 @@ internal static class ModelBridgeRenderer
 
     /// <summary>One serialized sanctioned partial slot entry.</summary>
     private sealed record SanctionedPartialBridgeEntry(string TypeName, string Kind, string RecordId);
-
-    /// <summary>One serialized custom-handler entry.</summary>
-    private sealed record CustomHandlerBridgeEntry(string UseCaseId, string Module, string HandlerType, string? Reason);
 
     /// <summary>One serialized endpoint entry.</summary>
     private sealed record EndpointBridgeEntry(string UseCaseId, string Module, string Method, string Route, string EndpointType);

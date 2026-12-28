@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Serve;
 ///     <see cref="ServeIpcServer" /> so <c>litespec check</c> and <c>litespec serve call</c> answer in
 ///     tens of milliseconds.
 /// </summary>
-/// <follows>litespec/core/agent#select-task-context</follows>
 public static class DaemonCommand
 {
     /// <summary>Default idle timeout in minutes before a background daemon exits cleanly.</summary>

@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Model.Records;
 ///     it, <c>&lt;name&gt;.md</c>, holding Markdown that explains the record. Every reader
 ///     and writer of record files goes through this type, so the file rules sit in one place.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class RecordFile
 {
     /// <summary>The explanation file extension.</summary>

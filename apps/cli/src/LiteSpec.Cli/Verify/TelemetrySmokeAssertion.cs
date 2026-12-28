@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Verify;
 ///     Telemetry tag contract constants for <c>litespec.use_case</c>, <c>litespec.rules</c>,
 ///     and <c>litespec.refusal</c>. Imperative telemetry-wiring code generation is retired in v1.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class TelemetrySmokeAssertion
 {
     /// <summary>The finding code raised when a telemetry wiring contract check fails.</summary>

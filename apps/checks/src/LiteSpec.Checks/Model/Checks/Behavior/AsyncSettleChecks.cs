@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The async settle checks: a declared settles on a reaction or job running a use case writing an aggregate names the pending, done and refused states the run settles, entered and distinct so a reader tells them apart.</summary>
-/// <follows>litespec/core/automation#settle-every-async-outcome-in-visible-states</follows>
 internal static class AsyncSettleChecks
 {
     /// <summary>The reaction and job field naming the visible states of the settled aggregate.</summary>

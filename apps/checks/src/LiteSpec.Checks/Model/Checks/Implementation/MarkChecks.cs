@@ -28,10 +28,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     count, runtime values and partial types, which one compilation shows; this
 ///     check owns what needs the records.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
-/// <follows>litespec/core/system#point-every-technical-class-up-to-its-record-or-choice</follows>
-/// <follows>litespec/core/model#match-each-backend-mark-to-its-folder</follows>
-/// <follows>litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark</follows>
 internal static class MarkChecks
 {
     /// <summary>Runs the mark checks.</summary>
@@ -441,7 +437,6 @@ internal static class MarkChecks
     /// <param name="element">The marked code element that carries the mark.</param>
     /// <param name="mark">The mark under test.</param>
     /// <returns>True when the mark names a read model and the element sits in a module ReadModels or Contracts read-model folder.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
     private static bool IsViewMarkInViewsFolder(ProjectModel model, MarkedElement element, CodeMark mark)
     {
         if (!mark.RecordId.StartsWith(RecordTypes.ReadModel + "/", StringComparison.Ordinal))
@@ -705,7 +700,7 @@ internal static class MarkChecks
 
     /// <summary>
     ///     Whether a stray mark is the reader mark of a generated read-model reader: a
-    ///     <c>read-model/&lt;id&gt;#reader</c> mark on a generated <c>(EfCore|Marten)*Reader</c>
+    ///     <c>read-model/&lt;id&gt;#reader</c> mark on a generated <c>*Reader</c>
     ///     class under <c>Infrastructure/Readers/</c>, naming a declared read-model record.
     ///     No code kind claims the generated reader implementation, so its mark arrives
     ///     as a stray mark; the renderer stamps it, so the check admits it here instead
@@ -721,7 +716,6 @@ internal static class MarkChecks
             || mark.Verb != MarkVerb.Implements
             || !mark.IsGenerated
             || !string.Equals(mark.Facet, "reader", StringComparison.Ordinal)
-            || !(stray.Class.StartsWith("EfCore", StringComparison.Ordinal) || stray.Class.StartsWith("Marten", StringComparison.Ordinal))
             || !stray.Class.EndsWith("Reader", StringComparison.Ordinal)
             || !model.ById.TryGetValue(mark.RecordId, out var record)
             || record.Type != RecordTypes.ReadModel)
@@ -959,14 +953,11 @@ internal static class MarkChecks
     }
 
     /// <summary>
-    ///     Checks one mark naming a provision: a <c>follows</c> mark on an element
-    ///     of any kind, or a <c>proves</c> mark on a test. It names a provision of
-    ///     the carried release, on a page the project's stacks and extensions apply,
-    ///     which no selected extension replaces.
+    ///     Checks one mark naming a LiteSpec rule or legacy provision identifier.
     /// </summary>
-    /// <param name="model">The loaded project model that holds the admitted provisions and the applied pages and provisions.</param>
+    /// <param name="model">The loaded project model.</param>
     /// <param name="element">The marked code element that carries the mark.</param>
-    /// <param name="mark">The mark that names the provision.</param>
+    /// <param name="mark">The mark that names the rule or provision.</param>
     /// <param name="verb">The mark verb shown in the finding message.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckProvisionMark(ProjectModel model, MarkedElement element, CodeMark mark, string verb, List<Finding> findings)
@@ -974,21 +965,14 @@ internal static class MarkChecks
         var name = $"{KindName(element.Kind)} '{DisplayName(element)}'";
         var id = mark.RecordId;
 
-        if (!Provisions.IsProvisionId(id) || (model.Provisions.Count > 0 && !model.Provisions.Contains(id)))
+        if (RuleCatalog.Find(id) is not null)
         {
-            findings.Add(new Finding("mark-unknown", $"{name} {verb} '{id}', which matches no provision of the carried release.", mark.File, mark.Line, id));
+            return;
         }
-        else if (model.AppliedPages.Count > 0
-            && Provisions.Parse(id) is { } parsed
-            && !model.AppliedPages.Contains("docs/" + parsed.Page + ".md"))
+
+        if (!Provisions.IsProvisionId(id))
         {
-            findings.Add(new Finding("mark-unknown", $"{name} {verb} '{id}', which sits on a page the project's stacks and extensions do not apply.", mark.File, mark.Line, id));
-        }
-        else if (model.AppliedProvisions.Count > 0
-            && Provisions.Parse(id) is { }
-            && !model.AppliedProvisions.Contains(id))
-        {
-            findings.Add(new Finding("mark-unknown", $"{name} {verb} '{id}', which a selected extension replaces.", mark.File, mark.Line, id));
+            findings.Add(new Finding("mark-unknown", $"{name} {verb} '{id}', which matches no executable rule of the carried release.", mark.File, mark.Line, id));
         }
     }
 
@@ -2670,7 +2654,6 @@ internal static class MarkChecks
     /// <summary>Reports each use-case folder, event handler and job host with no record behind one finding each.</summary>
     /// <param name="unrecorded">The unrecorded folders and triggers.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/core/layers#implement-only-declared-behavior</follows>
     private static void CheckUnrecorded(UnrecordedCode unrecorded, List<Finding> findings)
     {
         foreach (var folder in unrecorded.Folders)

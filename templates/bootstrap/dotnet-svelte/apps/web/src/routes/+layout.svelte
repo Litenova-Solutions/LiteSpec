@@ -1,46 +1,24 @@
 <script lang="ts">
-  import { QueryClientProvider } from "@tanstack/svelte-query";
-  import { ModeWatcher } from "mode-watcher";
-  import AppShell from "#lib/components/blocks/AppShell.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import { page } from "$app/state";
-  import { navigation as generated } from "#lib/app/navigation.generated.ts";
-  import { words } from "#lib/app/i18n/en.ts";
-  import "../app.css";
-  import type { LayoutProps } from "./$types";
+  import '../app.css';
+  import type { Snippet } from 'svelte';
 
-  let { data, children }: LayoutProps = $props();
-
-  const shell = words.shell;
-  const routeKey = $derived(page.url.pathname);
-  const navigation = $derived({
-    ...generated,
-    groups: generated.groups.map((group) => ({
-      ...group,
-      items: group.items.map((item) => ({
-        ...item,
-        active:
-          item.href === "/"
-            ? routeKey === "/"
-            : routeKey === item.href || routeKey.startsWith(`${item.href}/`),
-      })),
-    })),
-  });
+  let { children }: { children: Snippet } = $props();
 </script>
 
-<ModeWatcher />
+<div class="min-h-screen bg-background text-foreground">
+  <header class="border-b border-border bg-card">
+    <div class="mx-auto flex max-w-4xl items-center justify-between px-4 py-3">
+      <a href="/" class="text-base font-semibold tracking-tight">__PROJECT__</a>
+      <nav aria-label="Primary" class="flex items-center gap-4 text-sm">
+        <a href="/" class="text-muted-foreground hover:text-foreground">Expense Claims</a>
+        <a href="/new" class="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground">
+          New Claim
+        </a>
+      </nav>
+    </div>
+  </header>
 
-<QueryClientProvider client={data.queryClient}>
-  <AppShell
-    brandName={shell.appName}
-    brandHref="/"
-    {navigation}
-    skipToContentLabel={shell.skipLink}
-    toggleThemeLabel={shell.themeToggle}
-  >
-    {#snippet headerActions()}
-      <Button variant="ghost" href="/auth/development/ava">{shell.signIn}</Button>
-    {/snippet}
+  <main class="mx-auto max-w-4xl px-4 py-8">
     {@render children()}
-  </AppShell>
-</QueryClientProvider>
+  </main>
+</div>

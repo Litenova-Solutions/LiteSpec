@@ -14,7 +14,6 @@ namespace LiteSpec.Cli.Model.Checks.Governance;
 ///     The toolchain check: the <c>litespec</c> tool the project's tool manifest pins, the
 ///     LiteSpec.Analyzers package its build references, and the CLI running the check name one LiteSpec build.
 /// </summary>
-/// <follows>litespec/core/release#run-one-litespec-build</follows>
 internal static class ToolchainChecks
 {
     /// <summary>The finding code for toolchain builds that differ.</summary>

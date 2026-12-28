@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
 /// <summary>LS2104: every module options class under Options/ is public sealed and declares a non-empty public const string SectionName.</summary>
-/// <follows>litespec/packs/dotnet/config#bind-every-keyed-setting-in-one-options-class</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ModuleOptionsContractAnalyzer : LayerAnalyzer
 {

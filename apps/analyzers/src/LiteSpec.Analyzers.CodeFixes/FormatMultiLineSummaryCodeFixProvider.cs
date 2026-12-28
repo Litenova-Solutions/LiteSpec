@@ -19,7 +19,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     tags into clean multi-line XML doc summaries or inserting a multi-line summary scaffold
 ///     when documentation is absent.
 /// </summary>
-/// <follows>litespec/core/backend-domain#document-every-public-domain-contract</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(FormatMultiLineSummaryCodeFixProvider))]
 [Shared]
 public sealed class FormatMultiLineSummaryCodeFixProvider : CodeFixProvider

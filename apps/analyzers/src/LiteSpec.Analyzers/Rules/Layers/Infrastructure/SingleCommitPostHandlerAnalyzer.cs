@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
 /// <summary>LS2067: only the single Platform commit post-handler calls SaveChanges on the scoped session or DbContext; every other caller stages in memory.</summary>
-/// <follows>litespec/core/backend-persistence#commit-each-command-pipeline-once</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SingleCommitPostHandlerAnalyzer : LayerAnalyzer
 {

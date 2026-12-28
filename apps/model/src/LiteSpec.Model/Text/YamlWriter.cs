@@ -13,7 +13,6 @@ namespace LiteSpec.Model;
 ///     list objects, and double quotes where plain scalars would be ambiguous. Reading
 ///     the output back with <see cref="YamlText.Parse"/> always yields the exact same value.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 public static class YamlWriter
 {
     /// <summary>Target maximum column width for wrapped prose scalars.</summary>

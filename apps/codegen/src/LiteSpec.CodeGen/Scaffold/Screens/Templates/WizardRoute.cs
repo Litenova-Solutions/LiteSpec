@@ -3,7 +3,6 @@ using LiteSpec.Cli.Sync;
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of a wizard screen: a WizardPage whose fields come from the command its last step submits.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class WizardRoute
 {
     /// <summary>Renders the wizard route.</summary>

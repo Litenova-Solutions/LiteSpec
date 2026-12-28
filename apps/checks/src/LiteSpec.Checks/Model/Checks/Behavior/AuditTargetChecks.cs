@@ -7,8 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The audit target checks: an audited use case that changes a record names its target by input, by inputs, by output field, by batch selector, or by per-record aggregate; each input carries identifies unless it is a batch selector, each output field exists, each per-record aggregate exists, and the target kind matches a single input or per-record aggregate.</summary>
-/// <follows>litespec/core/use-cases#state-the-audit-position-of-every-command</follows>
-/// <follows>litespec/core/audit#declare-which-commands-are-audited</follows>
 internal static class AuditTargetChecks
 {
     /// <summary>The field name holding the batch selector input in a batch audit target object.</summary>

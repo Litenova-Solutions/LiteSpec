@@ -17,7 +17,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="domain">The absolute Domain folder of one module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
     private static void CheckSharedTypePlacement(ConsumerConfig config, string domain, List<Finding> findings, ProjectModel? model = null)
     {
         var services = Path.Combine(domain, "Services");

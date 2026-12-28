@@ -8,8 +8,6 @@ namespace LiteSpec.Model;
 /// <summary>
 ///     Identifier shapes and citation matching.
 /// </summary>
-/// <follows>litespec/core/language#use-the-declared-record-identifier-grammar</follows>
-/// <follows>litespec/core/language#resolve-every-identifier-citation</follows>
 public static class Identifiers
 {
     /// <summary>A citation of a project record.</summary>

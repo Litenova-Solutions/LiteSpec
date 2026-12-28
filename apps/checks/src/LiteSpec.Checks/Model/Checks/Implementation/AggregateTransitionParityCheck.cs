@@ -19,7 +19,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     from its <c>event</c> when stated and otherwise from the <c>raises</c> of the use
 ///     case that moves the aggregate.
 /// </summary>
-/// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
 internal static class AggregateTransitionParityCheck
 {
     /// <summary>Reports aggregate-transition-drift.</summary>

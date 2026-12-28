@@ -8,11 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The consistency checks: each use case states a known consistency mode, a command writing several aggregates states its consistency, an atomic command writes the group its rule binds, a command states its replay and any conflict, each reservation names its release, a command bound by a rule over an aggregate it only reads names that aggregate in its guards, and a guard never reaches into another module.</summary>
-/// <follows>litespec/core/use-cases#declare-consistency-on-multi-aggregate-commands</follows>
-/// <follows>litespec/core/use-cases#hold-every-cross-aggregate-guard-until-commit</follows>
-/// <follows>litespec/core/domain-model#bind-every-atomic-write-group-in-its-rule</follows>
-/// <follows>litespec/core/domain-model#release-every-reservation-by-a-named-use-case</follows>
-/// <follows>litespec/core/use-cases#state-what-a-replay-does</follows>
 internal static class ConsistencyChecks
 {
     /// <summary>The consistency modes a command may state.</summary>

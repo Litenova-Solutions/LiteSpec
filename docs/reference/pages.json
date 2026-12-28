@@ -7,2260 +7,315 @@
       "style": "index",
       "area": "README",
       "title": "LiteSpec Documentation",
-      "intent": "",
+      "intent": "LiteSpec is a Rule-as-Code software factory for .NET 11, PostgreSQL 18, LitePersist, LiteBus, LiteVerify, and Svelte 5 projects. Every architectural rule lives in executable C# analyzers (\u0060LSxxxx\u0060) or cross-repository CLI checks (kebab-case finding codes), backed by compact YAML specification records under \u0060.litespec/\u0060.",
       "sections": [
-        "Which Page Do You Want",
-        "Standard",
+        "Start",
+        "Architecture",
+        "Svelte Stack Pack",
+        "CLI and Agent",
         "Reference",
-        "Learn",
-        "LiteSpec\u0027s Own Records"
+        "Maintain"
       ]
     },
     {
-      "file": "docs/analyzers/README.md",
-      "path": "analyzers/README",
-      "style": "index",
-      "area": "analyzers",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "How the Pages Fit Together",
-        "How a Rule Decides to Run",
-        "How a Rule Reads Records",
-        "Severity and Compiler Support",
-        "Detection Limits",
-        "Pages in This Section"
-      ]
-    },
-    {
-      "file": "docs/analyzers/check-dotnet-code-with-the-analyzers.md",
-      "path": "analyzers/check-dotnet-code-with-the-analyzers",
-      "style": "how-to",
-      "area": "analyzers",
-      "title": "Check .NET Code with the Analyzers",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/README.md",
-      "path": "analyzers/rules/README",
-      "style": "index",
-      "area": "analyzers",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "Domain Rules",
-        "Outer-Layer Rules",
-        "Naming and Style Rules",
-        "Test Rules",
-        "Traceability Rules"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1001.md",
-      "path": "analyzers/rules/ls1001",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1001: Domain References an Outer-Layer Concern",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1002.md",
-      "path": "analyzers/rules/ls1002",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1002: Domain Declares an Enum",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1003.md",
-      "path": "analyzers/rules/ls1003",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1003: Aggregate Has No State Record",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1004.md",
-      "path": "analyzers/rules/ls1004",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1004: State Case Is Not Sealed",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1005.md",
-      "path": "analyzers/rules/ls1005",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1005: Domain Throws a Non-Domain Exception",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1006.md",
-      "path": "analyzers/rules/ls1006",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1006: Domain Exception Is Open, Lacks Code, Is Nested, or Is Outside the Flat Exceptions Folder",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1007.md",
-      "path": "analyzers/rules/ls1007",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1007: Domain Event Is Not an Immutable Sealed Class",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1008.md",
-      "path": "analyzers/rules/ls1008",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1008: Domain Uses Binary Floating Point",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1009.md",
-      "path": "analyzers/rules/ls1009",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1009: Domain Reads a Nondeterministic Value",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1010.md",
-      "path": "analyzers/rules/ls1010",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1010: Repository Exposes a Query Surface",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1011.md",
-      "path": "analyzers/rules/ls1011",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1011: Public Domain Contract Is Undocumented",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1012.md",
-      "path": "analyzers/rules/ls1012",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1012: Identifier Is Not a Strongly Typed Value",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1013.md",
-      "path": "analyzers/rules/ls1013",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1013: Switch Leaves a Sealed Case to Its Discard Arm",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1014.md",
-      "path": "analyzers/rules/ls1014",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1014: Aggregate Part Constructed Outside Its Domain Folder",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1015.md",
-      "path": "analyzers/rules/ls1015",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1015: Aggregate Type Exposes Mutable State",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1016.md",
-      "path": "analyzers/rules/ls1016",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1016: Aggregate References Another Aggregate by Object",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1018.md",
-      "path": "analyzers/rules/ls1018",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1018: Static Helper Class in Domain",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1019.md",
-      "path": "analyzers/rules/ls1019",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1019: Asynchronous Method in Domain",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1022.md",
-      "path": "analyzers/rules/ls1022",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1022: Domain Aggregate Type Lacks Its Aggregate Root Prefix",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1023.md",
-      "path": "analyzers/rules/ls1023",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1023: Domain Service Name or Placement Is Wrong",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1024.md",
-      "path": "analyzers/rules/ls1024",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1024: Domain Exception Lacks DomainException Suffix",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1025.md",
-      "path": "analyzers/rules/ls1025",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1025: Closed Set Record Lacks Code or Code Factory",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1026.md",
-      "path": "analyzers/rules/ls1026",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1026: Shared Kernel Contract Redeclared Outside Kernel",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls1028.md",
-      "path": "analyzers/rules/ls1028",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS1028: Aggregate Root Exceeds Cohesion Budget",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2001.md",
-      "path": "analyzers/rules/ls2001",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2001: Implementation Type Is Not Internal Sealed",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2003.md",
-      "path": "analyzers/rules/ls2003",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2003: WebApi Uses an MVC Controller",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2004.md",
-      "path": "analyzers/rules/ls2004",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2004: Command Handler Writes Through a Document Session",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2005.md",
-      "path": "analyzers/rules/ls2005",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2005: Handler Name Lacks Its Command or Query Suffix",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2006.md",
-      "path": "analyzers/rules/ls2006",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2006: Endpoint Name Lacks Its Suffix",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2007.md",
-      "path": "analyzers/rules/ls2007",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2007: Reaction or Job Name Hides Its Kind",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2009.md",
-      "path": "analyzers/rules/ls2009",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2009: Message Part Not Named After Its Owner",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2012.md",
-      "path": "analyzers/rules/ls2012",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2012: Handler Authorizes Itself",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2016.md",
-      "path": "analyzers/rules/ls2016",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2016: Handler Takes a Pipeline-Owned Collaborator",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2018.md",
-      "path": "analyzers/rules/ls2018",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2018: File Names a Type Outside Its Layer",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2019.md",
-      "path": "analyzers/rules/ls2019",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2019: Use Case Names a Type of Another Use Case",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2020.md",
-      "path": "analyzers/rules/ls2020",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2020: Module Names a Type Outside Another Module\u0027s Contracts",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2021.md",
-      "path": "analyzers/rules/ls2021",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2021: Message Sent Outside an Entry Point",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2022.md",
-      "path": "analyzers/rules/ls2022",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2022: Event Published by User Code",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2027.md",
-      "path": "analyzers/rules/ls2027",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2027: Application Does Infrastructure Work",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2028.md",
-      "path": "analyzers/rules/ls2028",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2028: Module Exposes a Public Type Outside Contracts",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2029.md",
-      "path": "analyzers/rules/ls2029",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2029: File Names a Contract Type Outside Its Layer",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2030.md",
-      "path": "analyzers/rules/ls2030",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2030: Contracts Project Declares an Interface",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2031.md",
-      "path": "analyzers/rules/ls2031",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2031: Event Name Lacks Its Kind Suffix",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2035.md",
-      "path": "analyzers/rules/ls2035",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2035: Unknown Record Thrown as a Generic Exception",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2036.md",
-      "path": "analyzers/rules/ls2036",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2036: Production Code Reads the Clock Directly",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2038.md",
-      "path": "analyzers/rules/ls2038",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2038: Module References a Variant Set",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2039.md",
-      "path": "analyzers/rules/ls2039",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2039: Variant Set Declares Logic",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2040.md",
-      "path": "analyzers/rules/ls2040",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2040: Rulebook Key Built from a String Literal",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2042.md",
-      "path": "analyzers/rules/ls2042",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2042: Result Not Named After Its Use Case and Message Kind",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2043.md",
-      "path": "analyzers/rules/ls2043",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2043: Handler Exceeds Constructor Dependency Budget",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2045.md",
-      "path": "analyzers/rules/ls2045",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2045: Procedural Static Class in Application",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2052.md",
-      "path": "analyzers/rules/ls2052",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2052: Repository Crosses Its Aggregate Root Boundary",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2053.md",
-      "path": "analyzers/rules/ls2053",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2053: Unfiltered Full-Table Load",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2055.md",
-      "path": "analyzers/rules/ls2055",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2055: Platform Names a Module",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2056.md",
-      "path": "analyzers/rules/ls2056",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2056: MCP Tool Adapter in WebApi",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2061.md",
-      "path": "analyzers/rules/ls2061",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2061: Architectural Suffix Placed in the Wrong Folder",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2062.md",
-      "path": "analyzers/rules/ls2062",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2062: Handler or Repository Commits Directly",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2064.md",
-      "path": "analyzers/rules/ls2064",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2064: Input Validator Holds Outer Dependency or Declares No Rule",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2066.md",
-      "path": "analyzers/rules/ls2066",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2066: Stored Aggregate Configuration Omits Optimistic Concurrency",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2067.md",
-      "path": "analyzers/rules/ls2067",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2067: Commit Called Outside the Single Platform Post Handler",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2068.md",
-      "path": "analyzers/rules/ls2068",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2068: Raw HttpClient Construction or Registration Without Resilience",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2076.md",
-      "path": "analyzers/rules/ls2076",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2076: Imperative Leak in Application",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2080.md",
-      "path": "analyzers/rules/ls2080",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2080: Domain Clock Reference",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2083.md",
-      "path": "analyzers/rules/ls2083",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2083: Domain History or Audit Entry",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2084.md",
-      "path": "analyzers/rules/ls2084",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2084: Domain Revision or Version Leak",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2086.md",
-      "path": "analyzers/rules/ls2086",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2086: Handler Injects Pipeline Collaborator",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2089.md",
-      "path": "analyzers/rules/ls2089",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2089: Integration Event Contract Leak",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2090.md",
-      "path": "analyzers/rules/ls2090",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2090: Raw Storage Access Outside Sanctioned Persistence Slot",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2093.md",
-      "path": "analyzers/rules/ls2093",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2093: Hand-Written Hosted Background Loop in Module Project",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2095.md",
-      "path": "analyzers/rules/ls2095",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2095: Serialization or Persistence Attribute in Domain",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2098.md",
-      "path": "analyzers/rules/ls2098",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2098: File-Scoped Type Smuggled into Application or Domain",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2099.md",
-      "path": "analyzers/rules/ls2099",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2099: Nested Type Declared Inside a Handler or Repository",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2100.md",
-      "path": "analyzers/rules/ls2100",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2100: Handler Exceeds Thin Orchestration Budget",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2101.md",
-      "path": "analyzers/rules/ls2101",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2101: Query Handler Injects a Write-Side Repository",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2102.md",
-      "path": "analyzers/rules/ls2102",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2102: Retired ContextLoader or IMessageContext Pattern Used",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2103.md",
-      "path": "analyzers/rules/ls2103",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2103: Type Placed in a Retired Technical Bucket Folder",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2104.md",
-      "path": "analyzers/rules/ls2104",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2104: Module Options Class Violates the Options Contract",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls2105.md",
-      "path": "analyzers/rules/ls2105",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS2105: Payment Processor Vendor Leaked into Domain or Application",
-      "intent": "",
-      "sections": [
-        "Reference"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3001.md",
-      "path": "analyzers/rules/ls3001",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3001: Asynchronous Method Name Lacks Async",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3002.md",
-      "path": "analyzers/rules/ls3002",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3002: CancellationToken Is Not the Last Parameter",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3003.md",
-      "path": "analyzers/rules/ls3003",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3003: File Does Not Match Its Primary Type",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3004.md",
-      "path": "analyzers/rules/ls3004",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3004: Concrete Class Is Not Sealed",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3005.md",
-      "path": "analyzers/rules/ls3005",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3005: Class or Struct Declares a Primary Constructor",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3006.md",
-      "path": "analyzers/rules/ls3006",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3006: Member or Record Exceeds Parameter Budget",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3007.md",
-      "path": "analyzers/rules/ls3007",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3007: Member Exceeds Nullable Parameter Budget",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3008.md",
-      "path": "analyzers/rules/ls3008",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3008: Member Declares Boolean Trap Parameters",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3010.md",
-      "path": "analyzers/rules/ls3010",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3010: Production Type or Folder Uses a Banned Vague Name",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls3011.md",
-      "path": "analyzers/rules/ls3011",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS3011: Comment-Only Code File Declares No Types",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4001.md",
-      "path": "analyzers/rules/ls4001",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4001: Test Contains No Assertion",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls4007.md",
-      "path": "analyzers/rules/ls4007",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS4007: Test Contains a Tautological or Negated Refusal Assertion",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5009.md",
-      "path": "analyzers/rules/ls5009",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5009: Two Permissions Generate One Constant Name",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5011.md",
-      "path": "analyzers/rules/ls5011",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5011: One Message Maps to Two Use Cases",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5012.md",
-      "path": "analyzers/rules/ls5012",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5012: Permission Grants an Undeclared Role",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5015.md",
-      "path": "analyzers/rules/ls5015",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5015: Code File Inside Claimed Root Resolves to No Layer",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5017.md",
-      "path": "analyzers/rules/ls5017",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5017: Application Type Has No Recognized Role",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/core/README.md",
-      "path": "core/README",
-      "style": "index",
-      "area": "core",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "Reading Order"
-      ]
-    },
-    {
-      "file": "docs/core/access.md",
-      "path": "core/access",
+      "file": "docs/architecture/analyzers.md",
+      "path": "architecture/analyzers",
       "style": "standard",
-      "area": "core",
-      "title": "Access",
-      "intent": "",
+      "area": "architecture",
+      "title": "Analyzers and CodeFixes",
+      "intent": "\u0060LiteSpec.Analyzers\u0060 and \u0060LiteSpec.Analyzers.CodeFixes\u0060 enforce every single-compilation C# architectural, style, naming, and verification rule during \u0060dotnet build\u0060 and inside the IDE. Every rule compiles into \u0060RuleCatalog\u0060, \u0060LiteSpec.Analyzers.globalconfig\u0060, \u0060docs/reference/rules.json\u0060, and \u0060docs/reference/rules.md\u0060 via \u0060litespec-maintain rules\u0060.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
+        "Diagnostic Series",
+        "Default Severity and Globalconfig",
+        "Automated CodeFixes",
+        "Inspecting Any Rule"
       ]
     },
     {
-      "file": "docs/core/agent.md",
-      "path": "core/agent",
+      "file": "docs/architecture/application.md",
+      "path": "architecture/application",
       "style": "standard",
-      "area": "core",
-      "title": "Agent Operating Protocol",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/audit.md",
-      "path": "core/audit",
-      "style": "standard",
-      "area": "core",
-      "title": "Audit Trail",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/authoring.md",
-      "path": "core/authoring",
-      "style": "standard",
-      "area": "core",
-      "title": "Authoring Standard",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/automation.md",
-      "path": "core/automation",
-      "style": "standard",
-      "area": "core",
-      "title": "Automation",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/backend-api.md",
-      "path": "core/backend-api",
-      "style": "standard",
-      "area": "core",
-      "title": "HTTP API",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/backend-application.md",
-      "path": "core/backend-application",
-      "style": "standard",
-      "area": "core",
+      "area": "architecture",
       "title": "Application Layer",
-      "intent": "",
+      "intent": "The Application layer (\u0060apps/api/Modules/\u003CModule\u003E/\u003CProduct\u003E.\u003CModule\u003E/Application/\u0060) orchestrates commands, queries, reactions, and jobs through LiteBus 8.3\u002B. Handlers stay thin and delegate business rules to Domain aggregates and read projections to LitePersist \u0060IReadSession\u0060.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
+        "Flat Aggregate-First Vertical Slices",
+        "Thin Orchestration and Anti-Cheat Guards",
+        "Module Boundaries and Contracts"
       ]
     },
     {
-      "file": "docs/core/backend-architecture.md",
-      "path": "core/backend-architecture",
+      "file": "docs/architecture/behavior.md",
+      "path": "architecture/behavior",
       "style": "standard",
-      "area": "core",
-      "title": "Backend Architecture",
-      "intent": "",
+      "area": "architecture",
+      "title": "Behavior Layer",
+      "intent": "The Behavior layer lives under \u0060.litespec/behavior/\u0060 and defines the exact functional contract of every module, aggregate, use case, reaction, scheduled job, permission, refusal, and screen.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
+        "Module Folder Layout",
+        "Core Behavior Contracts",
+        "Deterministic Code Generation Boundary"
       ]
     },
     {
-      "file": "docs/core/backend-domain.md",
-      "path": "core/backend-domain",
+      "file": "docs/architecture/domain.md",
+      "path": "architecture/domain",
       "style": "standard",
-      "area": "core",
+      "area": "architecture",
       "title": "Domain Layer",
-      "intent": "",
+      "intent": "The Domain layer inside each module (\u0060apps/api/Modules/\u003CModule\u003E/\u003CProduct\u003E.\u003CModule\u003E/Domain/\u0060) owns pure business state, invariants, lifecycle transitions, domain events, domain exceptions, and repository ports. Every rule in this guide is enforced at compile time by \u0060LS1xxx\u0060 Roslyn analyzers.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
+        "Concept-First Folder Structure",
+        "Aggregate Roots, States, and Value Objects"
       ]
     },
     {
-      "file": "docs/core/backend-persistence.md",
-      "path": "core/backend-persistence",
+      "file": "docs/architecture/extensions.md",
+      "path": "architecture/extensions",
       "style": "standard",
-      "area": "core",
-      "title": "Persistence",
-      "intent": "",
+      "area": "architecture",
+      "title": "Extensions",
+      "intent": "Extensions activate optional architectural capabilities without burdening projects that do not need them. Declare project-scoped extensions under \u0060selectedExtensions\u0060 in \u0060.litespec/project.yaml\u0060; local extensions activate on individual records.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
+        "Delivery",
+        "AI MCP",
+        "Realtime",
+        "Public Surfaces"
       ]
     },
     {
-      "file": "docs/core/behavior.md",
-      "path": "core/behavior",
+      "file": "docs/architecture/intent.md",
+      "path": "architecture/intent",
       "style": "standard",
-      "area": "core",
-      "title": "Behavior Records",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/designing.md",
-      "path": "core/designing",
-      "style": "standard",
-      "area": "core",
-      "title": "Designing the Standard",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/domain-model.md",
-      "path": "core/domain-model",
-      "style": "standard",
-      "area": "core",
-      "title": "Domain Model",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/edges.md",
-      "path": "core/edges",
-      "style": "standard",
-      "area": "core",
-      "title": "Edges and Screens",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/intent.md",
-      "path": "core/intent",
-      "style": "standard",
-      "area": "core",
+      "area": "architecture",
       "title": "Intent Layer",
-      "intent": "",
+      "intent": "The Intent layer lives under \u0060.litespec/intent/\u0060 and records why the product exists, which problems it solves, who uses it, what requirements govern each capability, and which architectural decisions hold.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
+        "Record Kinds in Intent",
+        "Writing Clean Intent Records",
+        "Upward Links and Checks"
       ]
     },
     {
-      "file": "docs/core/language.md",
-      "path": "core/language",
+      "file": "docs/architecture/layers-and-records.md",
+      "path": "architecture/layers-and-records",
       "style": "standard",
-      "area": "core",
-      "title": "Record Language",
-      "intent": "",
+      "area": "architecture",
+      "title": "Layers and Records",
+      "intent": "LiteSpec organizes a software repository into four layers under \u0060.litespec/\u0060 and verifies every cross-layer link statically with \u0060litespec check\u0060.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/layers.md",
-      "path": "core/layers",
-      "style": "standard",
-      "area": "core",
-      "title": "Record Layers",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/lifecycle.md",
-      "path": "core/lifecycle",
-      "style": "standard",
-      "area": "core",
-      "title": "Data Lifecycle",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/locale.md",
-      "path": "core/locale",
-      "style": "standard",
-      "area": "core",
-      "title": "Localization",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/maintaining.md",
-      "path": "core/maintaining",
-      "style": "standard",
-      "area": "core",
-      "title": "Maintaining the Standards",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/model.md",
-      "path": "core/model",
-      "style": "standard",
-      "area": "core",
-      "title": "Project Model",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/outbox.md",
-      "path": "core/outbox",
-      "style": "standard",
-      "area": "core",
-      "title": "Durable Delivery",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/principles.md",
-      "path": "core/principles",
-      "style": "standard",
-      "area": "core",
-      "title": "Principles",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/privacy.md",
-      "path": "core/privacy",
-      "style": "standard",
-      "area": "core",
-      "title": "Privacy and Retention",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/release.md",
-      "path": "core/release",
-      "style": "standard",
-      "area": "core",
-      "title": "Product Release",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/rulebooks.md",
-      "path": "core/rulebooks",
-      "style": "standard",
-      "area": "core",
-      "title": "Rulebooks",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/scope.md",
-      "path": "core/scope",
-      "style": "standard",
-      "area": "core",
-      "title": "Supported Scope",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/scopes.md",
-      "path": "core/scopes",
-      "style": "standard",
-      "area": "core",
-      "title": "Provision Scopes",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/stacks.md",
-      "path": "core/stacks",
-      "style": "standard",
-      "area": "core",
-      "title": "Technology Stacks",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/system.md",
-      "path": "core/system",
-      "style": "standard",
-      "area": "core",
-      "title": "LiteSpec",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/tenancy.md",
-      "path": "core/tenancy",
-      "style": "standard",
-      "area": "core",
-      "title": "Multitenancy",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/testing.md",
-      "path": "core/testing",
-      "style": "standard",
-      "area": "core",
-      "title": "Backend Testing",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/ui-content.md",
-      "path": "core/ui-content",
-      "style": "standard",
-      "area": "core",
-      "title": "User Interface Content Rules",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/ui-ia.md",
-      "path": "core/ui-ia",
-      "style": "standard",
-      "area": "core",
-      "title": "User Interface Information Architecture",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/ui-page-types.md",
-      "path": "core/ui-page-types",
-      "style": "standard",
-      "area": "core",
-      "title": "User Interface Screen Archetypes",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/ui-patterns.md",
-      "path": "core/ui-patterns",
-      "style": "standard",
-      "area": "core",
-      "title": "User Interface Patterns and Stack Registries",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/ui-verification.md",
-      "path": "core/ui-verification",
-      "style": "standard",
-      "area": "core",
-      "title": "User Interface Verification",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/use-cases.md",
-      "path": "core/use-cases",
-      "style": "standard",
-      "area": "core",
-      "title": "Use Cases",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/waivers.md",
-      "path": "core/waivers",
-      "style": "standard",
-      "area": "core",
-      "title": "Waivers",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/writing.md",
-      "path": "core/writing",
-      "style": "standard",
-      "area": "core",
-      "title": "Writing",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/ext/README.md",
-      "path": "ext/README",
-      "style": "index",
-      "area": "ext",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "How to Select an Extension",
-        "Project Extensions",
-        "Local Extensions"
-      ]
-    },
-    {
-      "file": "docs/ext/ai-mcp.md",
-      "path": "ext/ai-mcp",
-      "style": "extension",
-      "area": "ext",
-      "title": "AI and Model Context Protocol",
-      "intent": "",
-      "sections": [
-        "Activation",
-        "Baseline Relationship",
-        "Standards",
-        "Conventions",
-        "Dependencies"
-      ]
-    },
-    {
-      "file": "docs/ext/delivery.md",
-      "path": "ext/delivery",
-      "style": "extension",
-      "area": "ext",
-      "title": "Delivery",
-      "intent": "",
-      "sections": [
-        "Activation",
-        "Baseline Relationship",
-        "Standards",
-        "Conventions",
-        "Dependencies"
-      ]
-    },
-    {
-      "file": "docs/ext/realtime.md",
-      "path": "ext/realtime",
-      "style": "extension",
-      "area": "ext",
-      "title": "Live Delivery",
-      "intent": "",
-      "sections": [
-        "Activation",
-        "Baseline Relationship",
-        "Standards",
-        "Conventions",
-        "Dependencies"
-      ]
-    },
-    {
-      "file": "docs/guide/README.md",
-      "path": "guide/README",
-      "style": "index",
-      "area": "guide",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "Where to Start",
-        "Tutorials",
-        "How-To Guides"
-      ]
-    },
-    {
-      "file": "docs/guide/add-a-stack-or-extension.md",
-      "path": "guide/add-a-stack-or-extension",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Add a Stack or an Extension",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/add-a-svelte-frontend.md",
-      "path": "guide/add-a-svelte-frontend",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Add a Svelte Frontend",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/audit-trail.md",
-      "path": "guide/audit-trail",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Build an Audit Trail",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/install-the-cli.md",
-      "path": "guide/install-the-cli",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Install the CLI",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/smoke-testing.md",
-      "path": "guide/smoke-testing",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Smoke Testing",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/write-a-constraint.md",
-      "path": "guide/write-a-constraint",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Write a Constraint",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/write-a-feature.md",
-      "path": "guide/write-a-feature",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Write a Feature",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/write-a-flow.md",
-      "path": "guide/write-a-flow",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Write a Flow",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/write-a-problem.md",
-      "path": "guide/write-a-problem",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Write a Problem",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/write-a-research-record.md",
-      "path": "guide/write-a-research-record",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Write a Research Record",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/write-code-for-a-use-case.md",
-      "path": "guide/write-code-for-a-use-case",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Write Code for a Use Case",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/intent/README.md",
-      "path": "intent/README",
-      "style": "index",
-      "area": "intent",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "Version 7 Direction",
-        "Research and Decisions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0001-v7-closed-world-agentic-factory/0001-v7-closed-world-agentic-factory.md",
-      "path": "intent/decisions/0001-v7-closed-world-agentic-factory/0001-v7-closed-world-agentic-factory",
-      "style": "decision",
-      "area": "intent",
-      "title": "Establish the LiteSpec 7.0.0 Closed-World Agentic Factory Baseline",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence.md",
-      "path": "intent/research/agent-delivery-empirical-evidence/agent-delivery-empirical-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Agent Delivery Empirical Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/agent-testing-evidence/agent-testing-evidence.md",
-      "path": "intent/research/agent-testing-evidence/agent-testing-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "How Agent-Written Tests Fail and What Guards Them",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/comparable-rationale-practice/comparable-rationale-practice.md",
-      "path": "intent/research/comparable-rationale-practice/comparable-rationale-practice",
-      "style": "research",
-      "area": "intent",
-      "title": "Comparable Rationale Practice",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/cross-module-coupling-practice/cross-module-coupling-practice.md",
-      "path": "intent/research/cross-module-coupling-practice/cross-module-coupling-practice",
-      "style": "research",
-      "area": "intent",
-      "title": "Cross-Module Coupling Practice",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/established-traceability-practice/established-traceability-practice.md",
-      "path": "intent/research/established-traceability-practice/established-traceability-practice",
-      "style": "research",
-      "area": "intent",
-      "title": "Established Traceability Practice",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/field-naming-evidence/field-naming-evidence.md",
-      "path": "intent/research/field-naming-evidence/field-naming-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Field Naming Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/intent-hierarchy-evidence/intent-hierarchy-evidence.md",
-      "path": "intent/research/intent-hierarchy-evidence/intent-hierarchy-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Intent Hierarchy Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/lower-layers-practice/lower-layers-practice.md",
-      "path": "intent/research/lower-layers-practice/lower-layers-practice",
-      "style": "research",
-      "area": "intent",
-      "title": "Lower Layers Practice",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/naming-grammar-evidence/naming-grammar-evidence.md",
-      "path": "intent/research/naming-grammar-evidence/naming-grammar-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Naming Grammar Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/native-command-line-evidence/native-command-line-evidence.md",
-      "path": "intent/research/native-command-line-evidence/native-command-line-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Native Command Line Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/record-format-evidence/record-format-evidence.md",
-      "path": "intent/research/record-format-evidence/record-format-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Record Format Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/research-conclusion-evidence/research-conclusion-evidence.md",
-      "path": "intent/research/research-conclusion-evidence/research-conclusion-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Research Conclusion Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/schema-evaluator-evidence/schema-evaluator-evidence.md",
-      "path": "intent/research/schema-evaluator-evidence/schema-evaluator-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Schema Evaluator Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/yaml-format-evidence/yaml-format-evidence.md",
-      "path": "intent/research/yaml-format-evidence/yaml-format-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Can Editors Check YAML Against LiteSpec Schemas",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/learn/README.md",
-      "path": "learn/README",
-      "style": "index",
-      "area": "learn",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "The Five-Minute Picture",
-        "The Path",
-        "Evaluate",
-        "Then Build"
-      ]
-    },
-    {
-      "file": "docs/learn/why-litespec.md",
-      "path": "learn/why-litespec",
-      "style": "explanation",
-      "area": "learn",
-      "title": "Why LiteSpec Exists",
-      "intent": "",
-      "sections": [
-        "The Problem",
-        "How LiteSpec Helps",
-        "The Goal",
-        "Why the Scope Is Narrow",
-        "What LiteSpec Is Not",
-        "Next"
-      ]
-    },
-    {
-      "file": "docs/learn/how-litespec-works.md",
-      "path": "learn/how-litespec-works",
-      "style": "explanation",
-      "area": "learn",
-      "title": "How LiteSpec Works",
-      "intent": "",
-      "sections": [
-        "The Parts",
         "The Four Layers",
-        "Record Types and Where They Live",
-        "Links Between Records",
-        "A Use Case from Record to Code",
-        "How to Read a Specification",
-        "The Tools",
-        "Next"
+        "Canonical Record Layout",
+        "Traceability Without Noise",
+        "Disjoint Enforcement Model"
       ]
     },
     {
-      "file": "docs/learn/reading-the-standard.md",
-      "path": "learn/reading-the-standard",
-      "style": "explanation",
-      "area": "learn",
-      "title": "Read the Standard",
-      "intent": "",
+      "file": "docs/architecture/persistence.md",
+      "path": "architecture/persistence",
+      "style": "standard",
+      "area": "architecture",
+      "title": "Persistence Layer",
+      "intent": "LiteSpec standardizes on PostgreSQL 18 and LitePersist (\u0060LitePersist.Abstractions\u0060, \u0060LitePersist.Core\u0060, \u0060LitePersist.PostgreSql\u0060, \u0060LitePersist.LiteBus\u0060, \u0060LitePersist.SourceGen\u0060). Every aggregate persists through a strongly typed document or table map co-located beside its repository.",
       "sections": [
-        "A Project\u0027s Selection",
-        "The Page Arrangement",
-        "Page Sections and Provisions",
-        "Waivers from the Rules",
-        "Screen Archetypes",
-        "Next"
+        "Co-Located Aggregate Persistence Folders",
+        "LitePersist Map and Codec Rules",
+        "Single-Commit Command Pipeline"
       ]
     },
     {
-      "file": "docs/learn/working-with-agents.md",
-      "path": "learn/working-with-agents",
-      "style": "explanation",
-      "area": "learn",
-      "title": "Work with Agents",
-      "intent": "",
+      "file": "docs/architecture/svelte-ui-package.md",
+      "path": "architecture/svelte-ui-package",
+      "style": "standard",
+      "area": "architecture",
+      "title": "Svelte UI Package",
+      "intent": "LiteSpec frontends compose screens from three clean layers: upstream \u0060shadcn-svelte\u0060 primitives (\u0060bits-ui\u0060 \u002B Tailwind CSS v4), copy-in **UI Registry items** installed through \u0060litespec ui registry\u0060, and product-specific domain components. Full implementation rules live in [Svelte UI Package Pack](../packs/svelte/ui-package.md) and [Components](../packs/svelte/components.md).",
       "sections": [
-        "Rules, Records, and Checks",
-        "Rule Sources",
-        "One Agent Context for Every Agent",
-        "The MCP Tools",
-        "The Agent Task Sequence",
-        "Agent Decisions and the Closed Specification",
-        "Next Steps"
+        "Single Theme and Token Source",
+        "Copy-In UI Registry Items",
+        "Visual and Accessibility Verification"
       ]
     },
     {
-      "file": "docs/learn/how-litespec-compares.md",
-      "path": "learn/how-litespec-compares",
-      "style": "explanation",
-      "area": "learn",
-      "title": "How LiteSpec Compares",
-      "intent": "",
+      "file": "docs/architecture/svelte.md",
+      "path": "architecture/svelte",
+      "style": "standard",
+      "area": "architecture",
+      "title": "Svelte Frontend",
+      "intent": "LiteSpec frontends use Svelte 5 with runes (\u0060$state\u0060, \u0060$derived\u0060, \u0060$props\u0060), SvelteKit, TypeScript strict mode, Tailwind CSS v4, \u0060@hey-api/openapi-ts\u0060, TanStack Query (\u0060@tanstack/svelte-query\u0060), and Zod. Detailed stack rules live in the [Svelte Pack](../packs/svelte/README.md).",
       "sections": [
-        "The Short Answer",
-        "The Approaches",
-        "Side-by-Side Comparison",
-        "Reasons for LiteSpec",
-        "Reasons for Another Approach",
-        "Combined Use",
-        "Sources",
-        "Next"
+        "Route and Contract Architecture",
+        "ESLint Enforcement (\u0060@litespec/eslint-plugin\u0060)"
       ]
     },
     {
-      "file": "docs/learn/lineage.md",
-      "path": "learn/lineage",
-      "style": "explanation",
-      "area": "learn",
-      "title": "Lineage",
-      "intent": "",
+      "file": "docs/architecture/verification.md",
+      "path": "architecture/verification",
+      "style": "standard",
+      "area": "architecture",
+      "title": "Verification",
+      "intent": "LiteSpec uses LiteVerify (\u0060LiteVerify\u0060, \u0060LiteVerify.Abstractions\u0060, \u0060LiteVerify.LiteBus\u0060, \u0060LiteVerify.Z3\u0060, \u0060LiteVerify.SourceGen\u0060, \u0060LiteVerify.TestingPlatform\u0060) for every backend verification suite, co-located directly beside each module.",
       "sections": [
-        "Domain-Driven Design",
-        "Event Storming",
-        "CQRS",
-        "Behavior-Driven Development",
-        "Requirements Engineering",
-        "Impact Mapping and Jobs to Be Done",
-        "Decision Records",
-        "Role-Based Access Control",
-        "Design by Contract",
-        "Kernel, Platform, and Port",
-        "Next"
+        "Co-Located Verification Projects",
+        "Proof Planes in One Suite",
+        "Test Quality Analyzers and CLI Proof Checks"
+      ]
+    },
+    {
+      "file": "docs/architecture/webapi.md",
+      "path": "architecture/webapi",
+      "style": "standard",
+      "area": "architecture",
+      "title": "WebApi Layer",
+      "intent": "The WebApi layer (\u0060apps/api/Modules/\u003CModule\u003E/\u003CProduct\u003E.\u003CModule\u003E/WebApi/\u0060) exposes HTTP operations as pure ASP.NET Core Minimal API vertical slices wired through \u0060LiteBus.Extensions.AspNetCore\u0060.",
+      "sections": [
+        "Vertical-Slice Endpoint Layout",
+        "LiteBus ASP.NET Core Wiring"
+      ]
+    },
+    {
+      "file": "docs/cli/README.md",
+      "path": "cli/README",
+      "style": "index",
+      "area": "cli",
+      "title": "CLI Reference",
+      "intent": "\u0060litespec\u0060 is the NativeAOT command-line interface for consumer repositories. It exposes ten commands covering initialization, record management, code and agent sync, static checking, offline rule lookup, verification, UI Registry management, MCP serving, the warm workspace daemon, and editor hooks.",
+      "sections": [
+        "Commands",
+        "Global Flags"
+      ]
+    },
+    {
+      "file": "docs/cli/check.md",
+      "path": "cli/check",
+      "style": "command",
+      "area": "cli",
+      "title": "Static Gate (\u0060litespec check\u0060)",
+      "intent": "\u0060litespec check\u0060 runs the closed-world static gate over \u0060.litespec/\u0060 records, source trees, OpenAPI contracts, Svelte frontends, and proof links. When a resident daemon (\u0060litespec daemon start\u0060) is listening, \u0060check\u0060 queries the warm snapshot over its local socket and returns in under 150 ms.",
+      "sections": [
+        "Usage",
+        "Key Options",
+        "Check Levels",
+        "Exit Codes"
+      ]
+    },
+    {
+      "file": "docs/cli/daemon.md",
+      "path": "cli/daemon",
+      "style": "command",
+      "area": "cli",
+      "title": "Workspace Daemon (\u0060litespec daemon\u0060)",
+      "intent": "\u0060litespec daemon\u0060 runs a resident background workspace process over a local Unix domain socket (\u0060.litespec/.serve.sock\u0060) so repeated \u0060litespec check\u0060 and \u0060litespec hook\u0060 invocations answer from a warm, file-watched snapshot in under 150 ms instead of rebuilding the model cold.",
+      "sections": [
+        "Subcommands",
+        "Module-Scoped Mode",
+        "Lifecycle"
+      ]
+    },
+    {
+      "file": "docs/cli/explain.md",
+      "path": "cli/explain",
+      "style": "command",
+      "area": "cli",
+      "title": "Explain Any Rule (\u0060litespec explain\u0060)",
+      "intent": "\u0060litespec explain\u0060 prints the compiled Rule-as-Code metadata for any Roslyn analyzer rule (\u0060LSxxxx\u0060) or cross-repository CLI finding code directly from memory with zero disk reads or network calls.",
+      "sections": [
+        "Usage",
+        "Examples",
+        "Output Fields",
+        "Exit Codes"
+      ]
+    },
+    {
+      "file": "docs/cli/hook.md",
+      "path": "cli/hook",
+      "style": "command",
+      "area": "cli",
+      "title": "Agent Harness Hooks (\u0060litespec hook\u0060)",
+      "intent": "\u0060litespec hook\u0060 implements lightweight callbacks for coding-agent harnesses (such as Claude Code \u0060PostToolUse\u0060 and \u0060Stop\u0060 hooks). Both subcommands query a running \u0060litespec daemon\u0060 or \u0060litespec serve\u0060 socket first (2-second connect timeout) and fall back to a cold model build when no listener answers.",
+      "sections": [
+        "Usage",
+        "Subcommands",
+        "Automatic Registration"
+      ]
+    },
+    {
+      "file": "docs/cli/init.md",
+      "path": "cli/init",
+      "style": "command",
+      "area": "cli",
+      "title": "Initialize a Consumer (\u0060litespec init\u0060)",
+      "intent": "\u0060litespec init\u0060 creates \u0060.litespec/project.yaml\u0060 from a shipped preset and optionally copies the Claimwick-patterned starter workspace into the repository root.",
+      "sections": [
+        "Usage",
+        "Options",
+        "Behavior and Exit Codes"
+      ]
+    },
+    {
+      "file": "docs/cli/record.md",
+      "path": "cli/record",
+      "style": "command",
+      "area": "cli",
+      "title": "Manage Records (\u0060litespec record\u0060)",
+      "intent": "\u0060litespec record\u0060 creates, renames, queries, traces dependency edges across, and inspects governing rules for records under \u0060.litespec/\u0060.",
+      "sections": [
+        "Subcommands",
+        "What Each Subcommand Does",
+        "Exit Codes"
+      ]
+    },
+    {
+      "file": "docs/cli/serve.md",
+      "path": "cli/serve",
+      "style": "command",
+      "area": "cli",
+      "title": "Warm Model Server and MCP (\u0060litespec serve\u0060)",
+      "intent": "\u0060litespec serve\u0060 keeps one warm, file-watched project model in memory and serves five Model Context Protocol (MCP) tools over stdio (or executes one warm tool call via \u0060litespec serve call\u0060). Every tool output is capped at 40,000 characters so agent context stays bounded.",
+      "sections": [
+        "Usage",
+        "Five MCP Tools",
+        "Client MCP Configuration"
+      ]
+    },
+    {
+      "file": "docs/cli/sync.md",
+      "path": "cli/sync",
+      "style": "command",
+      "area": "cli",
+      "title": "Sync Derived Artifacts (\u0060litespec sync\u0060)",
+      "intent": "\u0060litespec sync\u0060 formats \u0060.litespec/\u0060 YAML records, generates deterministic C# and frontend contract tables, refreshes \u0060AGENTS.md\u0060, \u0060.agents/rules/\u0060, \u0060.agents/skills/\u0060, and Claude hooks, and optionally scaffolds a new vertical slice.",
+      "sections": [
+        "Usage",
+        "Options",
+        "What Sync Generates",
+        "Exit Codes"
+      ]
+    },
+    {
+      "file": "docs/cli/ui.md",
+      "path": "cli/ui",
+      "style": "command",
+      "area": "cli",
+      "title": "Manage UI Registry (\u0060litespec ui\u0060)",
+      "intent": "\u0060litespec ui\u0060 inspects, installs, diffs, and upgrades copy-in Svelte **UI Registry items** shipped offline inside the LiteSpec release (\u0060registry/registry.json\u0060 and \u0060registry/blocks/\u0060).",
+      "sections": [
+        "Subcommands",
+        "What Each Subcommand Does",
+        "Exit Codes"
+      ]
+    },
+    {
+      "file": "docs/cli/verify.md",
+      "path": "cli/verify",
+      "style": "command",
+      "area": "cli",
+      "title": "Run Verification (\u0060litespec verify\u0060)",
+      "intent": "\u0060litespec verify\u0060 runs the project\u0027s verification suites (LiteVerify \u0060*.Verification\u0060 executables, frontend Vitest and Playwright suites) or executes targeted persistence and production smoke lanes.",
+      "sections": [
+        "Usage",
+        "Lanes",
+        "Exit Codes"
       ]
     },
     {
@@ -2268,47 +323,11 @@
       "path": "maintain/README",
       "style": "index",
       "area": "maintain",
-      "title": "Overview",
-      "intent": "",
+      "title": "Maintainer Guide",
+      "intent": "\u0060litespec-maintain\u0060 is the repository tool for developing and releasing LiteSpec itself (\u0060apps/maintain/src/LiteSpec.Maintain/\u0060). It exposes three commands covering Rule-as-Code generation, authoring validation, and local consumer publishing.",
       "sections": [
-        "Run the Maintainer Tool",
-        "Maintain the Standard"
-      ]
-    },
-    {
-      "file": "docs/maintain/changelog.md",
-      "path": "maintain/changelog",
-      "style": "command",
-      "area": "maintain",
-      "title": "Generate Provision Changelog",
-      "intent": "\u0060litespec-maintain changelog\u0060 writes the provision changes since a git ref into the changelog.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/maintain/provisions.md",
-      "path": "maintain/provisions",
-      "style": "command",
-      "area": "maintain",
-      "title": "Generate Provisions",
-      "intent": "\u0060litespec-maintain provisions\u0060 rebuilds the provision index and its data file from the active standards, resolving every identifier to its page, record layer, trace, and checked share. The same run writes the finding code table, the record folder table, and the manifest pin table.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
+        "Commands",
+        "Standard Maintainer Verification Loop"
       ]
     },
     {
@@ -2316,35 +335,24 @@
       "path": "maintain/publish-local",
       "style": "command",
       "area": "maintain",
-      "title": "Publish a Local Toolchain",
-      "intent": "\u0060litespec-maintain publish-local\u0060 packs the checkout\u0027s CLI, analyzers and npm packages into a local feed and moves a consumer onto that build, or pins the consumer to a CI-published build instead.",
+      "title": "Publish Local Toolchain (\u0060litespec-maintain publish-local\u0060)",
+      "intent": "\u0060litespec-maintain publish-local\u0060 packs the current LiteSpec checkout (\u0060LiteSpec.Analyzers\u0060, \u0060LiteSpec.Cli\u0060 top-level, framework-dependent, and NativeAOT packages, plus LiteSpec npm packages) into a local feed inside a consumer repository and pins all references in one command.",
       "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
+        "Usage",
+        "What Publish Local Updates"
       ]
     },
     {
-      "file": "docs/maintain/ui-registry-review.md",
-      "path": "maintain/ui-registry-review",
+      "file": "docs/maintain/rules.md",
+      "path": "maintain/rules",
       "style": "command",
       "area": "maintain",
-      "title": "UI Registry Review",
-      "intent": "The UI Registry review is a manual check of one UI Registry item or one page template. It ends in one outcome for that item or template. No command runs it.",
+      "title": "Generate Rule-as-Code Artifacts (\u0060litespec-maintain rules\u0060)",
+      "intent": "\u0060litespec-maintain rules\u0060 parses every Roslyn diagnostic descriptor (\u0060Descriptors.cs\u0060, \u0060GeneratorDiagnostics.cs\u0060), every \u0060CodeFixProvider\u0060, every CLI \u0060FindingCode\u0060, and the active \u0060docs/\u0060 pages, then writes all five derived artifacts deterministically.",
       "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
+        "Usage",
+        "Generated Artifacts",
+        "Drift Check"
       ]
     },
     {
@@ -2352,196 +360,12 @@
       "path": "maintain/validate",
       "style": "command",
       "area": "maintain",
-      "title": "Validate Standards",
-      "intent": "\u0060litespec-maintain validate\u0060 checks the LiteSpec repository against its own authoring contract.",
+      "title": "Validate Repository (\u0060litespec-maintain validate\u0060)",
+      "intent": "\u0060litespec-maintain validate\u0060 checks every authoring contract across the LiteSpec repository in parallel and reports exact file, line, and diagnostic code findings.",
       "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/packs/README.md",
-      "path": "packs/README",
-      "style": "index",
-      "area": "packs",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "Packs"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/README.md",
-      "path": "packs/dotnet/README",
-      "style": "index",
-      "area": "packs",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "Reading Order"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/api.md",
-      "path": "packs/dotnet/api",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET HTTP API",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/application.md",
-      "path": "packs/dotnet/application",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Application Layer",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/architecture.md",
-      "path": "packs/dotnet/architecture",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Architecture",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/config.md",
-      "path": "packs/dotnet/config",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Configuration",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/domain.md",
-      "path": "packs/dotnet/domain",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Domain Layer",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/golden-slice.md",
-      "path": "packs/dotnet/golden-slice",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Golden Slice",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/naming.md",
-      "path": "packs/dotnet/naming",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Naming and Code Style",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/packages.md",
-      "path": "packs/dotnet/packages",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Packages",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/persistence.md",
-      "path": "packs/dotnet/persistence",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Persistence",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/stack.md",
-      "path": "packs/dotnet/stack",
-      "style": "stack",
-      "area": "packs",
-      "title": ".NET Stack",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/testing.md",
-      "path": "packs/dotnet/testing",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Testing",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/dotnet/workspace.md",
-      "path": "packs/dotnet/workspace",
-      "style": "standard",
-      "area": "packs",
-      "title": ".NET Workspace",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
+        "Usage",
+        "Contract Checks",
+        "UI Registry Review Checklist"
       ]
     },
     {
@@ -2550,7 +374,7 @@
       "style": "index",
       "area": "packs",
       "title": "Overview",
-      "intent": "",
+      "intent": "The svelte pack binds LiteSpec to a Svelte web frontend. Selecting \u0060svelte\u0060 applies every page in this folder with its checks and lints. Read the pages below in order when starting frontend work, then load only the pages each task touches.",
       "sections": [
         "Reading Order",
         "Extensions"
@@ -2562,7 +386,7 @@
       "style": "standard",
       "area": "packs",
       "title": "Svelte Web Components",
-      "intent": "",
+      "intent": "**Stack:** svelte **Concern:** frontend-ui",
       "sections": [
         "Concepts",
         "Standards",
@@ -2575,7 +399,7 @@
       "style": "standard",
       "area": "packs",
       "title": "Web Data and State",
-      "intent": "",
+      "intent": "**Stack:** svelte **Concern:** frontend-data",
       "sections": [
         "Concepts",
         "Standards",
@@ -2588,7 +412,7 @@
       "style": "extension",
       "area": "packs",
       "title": "Public Surfaces",
-      "intent": "",
+      "intent": "**Stack:** svelte",
       "sections": [
         "Activation",
         "Baseline Relationship",
@@ -2603,7 +427,7 @@
       "style": "standard",
       "area": "packs",
       "title": "Svelte Golden Slice",
-      "intent": "",
+      "intent": "**Stack:** svelte",
       "sections": [
         "Concepts",
         "Standards",
@@ -2616,7 +440,7 @@
       "style": "standard",
       "area": "packs",
       "title": "Web Rendering and Routes",
-      "intent": "",
+      "intent": "**Stack:** svelte **Concern:** frontend-ui",
       "sections": [
         "Concepts",
         "Standards",
@@ -2629,7 +453,7 @@
       "style": "stack",
       "area": "packs",
       "title": "Svelte Stack",
-      "intent": "",
+      "intent": "**Stack:** svelte",
       "sections": [
         "Concepts",
         "Standards",
@@ -2642,7 +466,7 @@
       "style": "standard",
       "area": "packs",
       "title": "Web Structure",
-      "intent": "",
+      "intent": "**Stack:** svelte **Concern:** frontend-ui",
       "sections": [
         "Concepts",
         "Standards",
@@ -2655,7 +479,7 @@
       "style": "standard",
       "area": "packs",
       "title": "Web Testing",
-      "intent": "",
+      "intent": "**Stack:** svelte **Concern:** tests",
       "sections": [
         "Concepts",
         "Standards",
@@ -2668,152 +492,11 @@
       "style": "standard",
       "area": "packs",
       "title": "Svelte UI Package",
-      "intent": "",
+      "intent": "**Stack:** svelte **Concern:** frontend-ui",
       "sections": [
         "Concepts",
         "Standards",
         "Conventions"
-      ]
-    },
-    {
-      "file": "docs/quality/README.md",
-      "path": "quality/README",
-      "style": "index",
-      "area": "quality",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "How the Pages Fit Together",
-        "Layer Claims",
-        "Pages"
-      ]
-    },
-    {
-      "file": "docs/quality/ci.md",
-      "path": "quality/ci",
-      "style": "standard",
-      "area": "quality",
-      "title": "Continuous Integration",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/quality/development.md",
-      "path": "quality/development",
-      "style": "standard",
-      "area": "quality",
-      "title": "Local Development",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/quality/security.md",
-      "path": "quality/security",
-      "style": "standard",
-      "area": "quality",
-      "title": "Security",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions",
-        "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/quality/testing.md",
-      "path": "quality/testing",
-      "style": "standard",
-      "area": "quality",
-      "title": "Testing",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/reference/README.md",
-      "path": "reference/README",
-      "style": "index",
-      "area": "reference",
-      "title": "Overview",
-      "intent": "",
-      "sections": [
-        "Terms and Provisions",
-        "Files and Contracts",
-        "Decisions and Obligations"
-      ]
-    },
-    {
-      "file": "docs/reference/audit-obligations.md",
-      "path": "reference/audit-obligations",
-      "style": "reference",
-      "area": "reference",
-      "title": "Audit Obligations",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/reference/decision-records.md",
-      "path": "reference/decision-records",
-      "style": "reference",
-      "area": "reference",
-      "title": "Decision Records",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/reference/finding-codes.md",
-      "path": "reference/finding-codes",
-      "style": "reference",
-      "area": "reference",
-      "title": "Finding Codes",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/reference/folders.md",
-      "path": "reference/folders",
-      "style": "reference",
-      "area": "reference",
-      "title": "Record Folders",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/reference/formats.md",
-      "path": "reference/formats",
-      "style": "reference",
-      "area": "reference",
-      "title": "Formats",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
       ]
     },
     {
@@ -2822,23 +505,19 @@
       "style": "glossary",
       "area": "reference",
       "title": "Glossary",
-      "intent": "",
-      "sections": [
-        "Code Terms",
-        "Product and Domain Terms",
-        "Standard Terms"
-      ]
+      "intent": "Canonical terms used across LiteSpec records, analyzers, CLI commands, and documentation.",
+      "sections": []
     },
     {
       "file": "docs/reference/manifest.md",
       "path": "reference/manifest",
       "style": "reference",
       "area": "reference",
-      "title": "Release Manifest",
-      "intent": "",
+      "title": "Release Manifest Reference",
+      "intent": "\u0060litespec.manifest.yaml\u0060 at the root of the LiteSpec repository defines the shipped release version, available stacks, shapes, extensions, runtime versions, package pins, and UI baseline. It is validated against \u0060schemas/litespec-manifest.schema.yaml\u0060.",
       "sections": [
-        "Reference",
-        "Notes"
+        "Top-Level Sections",
+        "Version Pin Semantics"
       ]
     },
     {
@@ -2846,37 +525,24 @@
       "path": "reference/project-file",
       "style": "reference",
       "area": "reference",
-      "title": "Project File",
-      "intent": "",
+      "title": "Project File Reference",
+      "intent": "Every LiteSpec consumer declares its release pin, scale, shape, stacks, extensions, and repository paths in \u0060.litespec/project.yaml\u0060, validated against \u0060schemas/litespec-project.schema.yaml\u0060.",
       "sections": [
-        "Reference"
+        "Minimal Example",
+        "Core Fields"
       ]
     },
     {
-      "file": "docs/reference/provisions.md",
-      "path": "reference/provisions",
+      "file": "docs/reference/record-formats.md",
+      "path": "reference/record-formats",
       "style": "reference",
       "area": "reference",
-      "title": "Provisions",
-      "intent": "",
+      "title": "Record Formats Reference",
+      "intent": "LiteSpec records are YAML mappings under \u0060.litespec/\u0060 validated against \u0060schemas/record.schema.yaml\u0060 and \u0060schemas/glossary.schema.yaml\u0060.",
       "sections": [
-        "Checked Share by Page",
-        "Standard",
-        "Reference",
-        "Learn",
-        "LiteSpec\u0027s Own Records"
-      ]
-    },
-    {
-      "file": "docs/reference/published-urls.md",
-      "path": "reference/published-urls",
-      "style": "reference",
-      "area": "reference",
-      "title": "Published URLs",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
+        "Formatting Rules",
+        "Canonical Identifier Grammar",
+        "Waivers"
       ]
     },
     {
@@ -2885,276 +551,76 @@
       "style": "reference",
       "area": "reference",
       "title": "Executable Rules",
-      "intent": "",
+      "intent": "LiteSpec compiles every enforceable rule into one catalog via \u0060litespec-maintain rules\u0060: 95 compile-time Roslyn analyzer rules (13 with CodeFixes) and 390 cross-repository CLI checks. Inspect any rule offline with \u0060litespec explain \u003Crule-id\u003E\u0060.",
       "sections": [
-        "Reference"
+        "Roslyn Analyzer Rules",
+        "Cross-Repository CLI Checks"
       ]
     },
     {
-      "file": "docs/tools/README.md",
-      "path": "tools/README",
-      "style": "index",
-      "area": "tools",
-      "title": "Tools Overview",
-      "intent": "",
-      "sections": [
-        "Install the CLI",
-        "Run the CLI",
-        "Consumer Repository"
-      ]
-    },
-    {
-      "file": "docs/tools/check.md",
-      "path": "tools/check",
-      "style": "command",
-      "area": "tools",
-      "title": "Check",
-      "intent": "\u0060litespec check\u0060 runs the full closed-world static gate over a consumer: schema, graph, placement whitelists, sync freshness, waivers, and traceability. With \u0060--review\u0060 it reports the prose findings a person weighs.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/hook.md",
-      "path": "tools/hook",
-      "style": "command",
-      "area": "tools",
-      "title": "Hook",
-      "intent": "\u0060litespec hook\u0060 runs the agent harness hooks: it reminds each file edit with the provisions that govern the file, and it gates the stop on the blocking findings of the change set.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/init.md",
-      "path": "tools/init",
-      "style": "command",
-      "area": "tools",
-      "title": "Initialize Consumer",
-      "intent": "\u0060litespec init\u0060 starts a consumer repository from a preset: a ready-made selection of shape, stacks, frontends, and layer claims. The \u0060records\u0060 preset claims Intent and Behavior only, with no stacks.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/record.md",
-      "path": "tools/record",
-      "style": "command",
-      "area": "tools",
-      "title": "Record Commands",
-      "intent": "\u0060litespec record\u0060 works with the record files of a consumer: \u0060record new\u0060 scaffolds a record file and reserves its identifier, \u0060record rename\u0060 renames an identifier and rewrites every link to it, \u0060record query\u0060 prints a record or lists records, \u0060record edges\u0060 prints the links between modules, and \u0060record rules\u0060 lists the provisions that govern a path or record.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/serve.md",
-      "path": "tools/serve",
-      "style": "command",
-      "area": "tools",
-      "title": "Serve",
-      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the five MCP tools agents use instead of shelling out to \u0060litespec check\u0060 and \u0060litespec record rules\u0060 on every question. It also listens on a local socket for the hook commands and for \u0060litespec serve call\u0060, so several workers query one warm model at the same time without rebuilding it.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/sync.md",
-      "path": "tools/sync",
-      "style": "command",
-      "area": "tools",
-      "title": "Sync",
-      "intent": "\u0060litespec sync\u0060 formats the record files, renders the derived artifacts, writes the sealed generated files the records determine for the selected stacks, writes the thin \u0060AGENTS.md\u0060 block with \u0060.agents/rules/\u0060 and the harness hooks, and, with \u0060--scaffold \u003Cid\u003E\u0060, writes the starter hand-owned files of one record.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/ui.md",
-      "path": "tools/ui",
-      "style": "command",
-      "area": "tools",
-      "title": "UI Registry Commands",
-      "intent": "\u0060litespec ui registry\u0060 lists, shows, adds, diffs, and upgrades UI Registry items offline: \u0060list\u0060 names every item, \u0060show \u003Cname\u003E\u0060 prints one item page, \u0060add \u003Cname\u003E\u0060 copies the named item and every item it depends on into the consumer project, \u0060diff [\u003Cname\u003E]\u0060 compares the copied files with the copies this release carries, and \u0060upgrade [\u003Cname\u003E]\u0060 fast-forwards copied files that carry no local edits.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/verify.md",
-      "path": "tools/verify",
-      "style": "command",
-      "area": "tools",
-      "title": "Verify",
-      "intent": "\u0060litespec verify\u0060 runs the verification stages in order by default and writes one report for the run. With \u0060--persistence\u0060 it checks stored snapshots, and with \u0060--production\u0060 it probes the production containers. No \u0060--skip-*\u0060 flag exists.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tutorial/getting-started.md",
-      "path": "tutorial/getting-started",
+      "file": "docs/start/golden-slice.md",
+      "path": "start/golden-slice",
       "style": "tutorial",
-      "area": "tutorial",
-      "title": "Start a Consumer Repository",
-      "intent": "",
+      "area": "start",
+      "title": "Golden Slice",
+      "intent": "This walkthrough traces one Claimwick use case, \u0060SubmitExpenseClaim\u0060, from its YAML contract to its Domain aggregate, thin Application handler, LitePersist document map, vertical-slice Minimal API endpoint, LiteVerify suite, and Svelte 5 screen.",
       "sections": [
-        "Prerequisites",
-        "Lesson",
-        "What You Built"
+        "1. Declare the Behavior Record",
+        "2. Model the Domain Aggregate",
+        "3. Write the Thin Application Slice",
+        "4. Persist with LitePersist",
+        "5. Expose the Minimal API Endpoint",
+        "6. Prove with LiteVerify and Bind the Svelte Screen"
       ]
     },
     {
-      "file": "docs/tutorial/model-domain.md",
-      "path": "tutorial/model-domain",
+      "file": "docs/start/install.md",
+      "path": "start/install",
       "style": "tutorial",
-      "area": "tutorial",
-      "title": "Model a Behavior Module",
-      "intent": "",
+      "area": "start",
+      "title": "Install LiteSpec",
+      "intent": "Install \u0060litespec\u0060 either as a standalone NativeAOT binary or as a pinned .NET local tool inside your repository. Both deliveries ship identical commands, schemas, templates, and compiled rule definitions.",
       "sections": [
-        "Prerequisites",
-        "Lesson",
-        "What You Built"
+        "Standalone NativeAOT Binary",
+        "Pinned .NET Local Tool",
+        "Roslyn Analyzers and CodeFixes",
+        "Local Development Checkout"
       ]
     },
     {
-      "file": "docs/workspace/README.md",
-      "path": "workspace/README",
-      "style": "index",
-      "area": "workspace",
+      "file": "docs/start/overview.md",
+      "path": "start/overview",
+      "style": "tutorial",
+      "area": "start",
       "title": "Overview",
-      "intent": "",
+      "intent": "LiteSpec combines compact YAML specification records with compile-time Roslyn analyzers and a NativeAOT cross-repository CLI so human developers and coding agents build against one enforceable contract.",
       "sections": [
-        "How the Pages Fit Together",
-        "Pages"
+        "How the Factory Works",
+        "Single Official Stack",
+        "Agent Integration",
+        "Next Steps"
       ]
     },
     {
-      "file": "docs/workspace/config.md",
-      "path": "workspace/config",
-      "style": "standard",
-      "area": "workspace",
-      "title": "Configuration",
-      "intent": "",
+      "file": "docs/start/quickstart.md",
+      "path": "start/quickstart",
+      "style": "tutorial",
+      "area": "start",
+      "title": "Quickstart",
+      "intent": "Create a working Claimwick workspace with \u0060.litespec/\u0060 records, a .NET 11 \u002B LitePersist \u002B LiteBus \u002B LiteVerify backend, and a Svelte 5 frontend, then run the full factory loop.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/workspace/dependencies.md",
-      "path": "workspace/dependencies",
-      "style": "standard",
-      "area": "workspace",
-      "title": "Dependencies",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/workspace/design.md",
-      "path": "workspace/design",
-      "style": "standard",
-      "area": "workspace",
-      "title": "Class Design",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/workspace/naming.md",
-      "path": "workspace/naming",
-      "style": "standard",
-      "area": "workspace",
-      "title": "Naming and Code Style",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/workspace/structure.md",
-      "path": "workspace/structure",
-      "style": "standard",
-      "area": "workspace",
-      "title": "Workspace Structure",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
+        "Initialize a Starter Workspace",
+        "Sync Derived Files and Agent Context",
+        "Check the Closed-World Contract",
+        "Build and Verify",
+        "Start the Warm Daemon or MCP Server"
       ]
     }
   ],
   "stacks": [
     {
       "id": "dotnet",
-      "folder": "docs/packs/dotnet",
+      "folder": "docs/architecture",
       "kind": "backend"
     },
     {
@@ -3166,17 +632,17 @@
   "extensions": [
     {
       "id": "delivery",
-      "path": "docs/ext/delivery.md",
+      "path": "docs/architecture/extensions.md",
       "stack": null
     },
     {
       "id": "ai-mcp",
-      "path": "docs/ext/ai-mcp.md",
+      "path": "docs/architecture/extensions.md",
       "stack": null
     },
     {
       "id": "realtime",
-      "path": "docs/ext/realtime.md",
+      "path": "docs/architecture/extensions.md",
       "stack": null
     },
     {
@@ -3188,81 +654,31 @@
   "layers": [
     {
       "key": "core",
-      "title": "Core, Workspace and Quality",
+      "title": "Core Architecture",
       "files": [
-        "docs/core/access.md",
-        "docs/core/agent.md",
-        "docs/core/audit.md",
-        "docs/core/authoring.md",
-        "docs/core/automation.md",
-        "docs/core/backend-api.md",
-        "docs/core/backend-application.md",
-        "docs/core/backend-architecture.md",
-        "docs/core/backend-domain.md",
-        "docs/core/backend-persistence.md",
-        "docs/core/behavior.md",
-        "docs/core/designing.md",
-        "docs/core/domain-model.md",
-        "docs/core/edges.md",
-        "docs/core/intent.md",
-        "docs/core/language.md",
-        "docs/core/layers.md",
-        "docs/core/lifecycle.md",
-        "docs/core/locale.md",
-        "docs/core/maintaining.md",
-        "docs/core/model.md",
-        "docs/core/outbox.md",
-        "docs/core/principles.md",
-        "docs/core/privacy.md",
-        "docs/core/release.md",
-        "docs/core/rulebooks.md",
-        "docs/core/scope.md",
-        "docs/core/scopes.md",
-        "docs/core/stacks.md",
-        "docs/core/system.md",
-        "docs/core/tenancy.md",
-        "docs/core/testing.md",
-        "docs/core/ui-content.md",
-        "docs/core/ui-ia.md",
-        "docs/core/ui-page-types.md",
-        "docs/core/ui-patterns.md",
-        "docs/core/ui-verification.md",
-        "docs/core/use-cases.md",
-        "docs/core/waivers.md",
-        "docs/core/writing.md",
-        "docs/workspace/config.md",
-        "docs/workspace/dependencies.md",
-        "docs/workspace/design.md",
-        "docs/workspace/naming.md",
-        "docs/workspace/structure.md",
-        "docs/quality/ci.md",
-        "docs/quality/development.md",
-        "docs/quality/security.md",
-        "docs/quality/testing.md"
+        "docs/architecture/layers-and-records.md",
+        "docs/architecture/intent.md",
+        "docs/architecture/behavior.md"
       ]
     },
     {
-      "key": "packs/dotnet",
+      "key": "stacks/dotnet",
       "title": "Dotnet Stack",
       "files": [
-        "docs/packs/dotnet/api.md",
-        "docs/packs/dotnet/application.md",
-        "docs/packs/dotnet/architecture.md",
-        "docs/packs/dotnet/config.md",
-        "docs/packs/dotnet/domain.md",
-        "docs/packs/dotnet/golden-slice.md",
-        "docs/packs/dotnet/naming.md",
-        "docs/packs/dotnet/packages.md",
-        "docs/packs/dotnet/persistence.md",
-        "docs/packs/dotnet/stack.md",
-        "docs/packs/dotnet/testing.md",
-        "docs/packs/dotnet/workspace.md"
+        "docs/architecture/domain.md",
+        "docs/architecture/application.md",
+        "docs/architecture/persistence.md",
+        "docs/architecture/webapi.md",
+        "docs/architecture/verification.md",
+        "docs/architecture/analyzers.md"
       ]
     },
     {
-      "key": "packs/svelte",
+      "key": "stacks/svelte",
       "title": "Svelte Stack",
       "files": [
+        "docs/architecture/svelte.md",
+        "docs/architecture/svelte-ui-package.md",
         "docs/packs/svelte/components.md",
         "docs/packs/svelte/data.md",
         "docs/packs/svelte/golden-slice.md",
@@ -3275,23 +691,23 @@
     },
     {
       "key": "ext/delivery",
-      "title": "Delivery",
+      "title": "Extensions",
       "files": [
-        "docs/ext/delivery.md"
+        "docs/architecture/extensions.md"
       ]
     },
     {
       "key": "ext/ai-mcp",
-      "title": "AI and Model Context Protocol",
+      "title": "Extensions",
       "files": [
-        "docs/ext/ai-mcp.md"
+        "docs/architecture/extensions.md"
       ]
     },
     {
       "key": "ext/realtime",
-      "title": "Live Delivery",
+      "title": "Extensions",
       "files": [
-        "docs/ext/realtime.md"
+        "docs/architecture/extensions.md"
       ]
     },
     {
@@ -3310,71 +726,19 @@
         "dotnet"
       ],
       "pages": [
-        "docs/core/access.md",
-        "docs/core/agent.md",
-        "docs/core/audit.md",
-        "docs/core/authoring.md",
-        "docs/core/automation.md",
-        "docs/core/backend-api.md",
-        "docs/core/backend-application.md",
-        "docs/core/backend-architecture.md",
-        "docs/core/backend-domain.md",
-        "docs/core/backend-persistence.md",
-        "docs/core/behavior.md",
-        "docs/core/designing.md",
-        "docs/core/domain-model.md",
-        "docs/core/edges.md",
-        "docs/core/intent.md",
-        "docs/core/language.md",
-        "docs/core/layers.md",
-        "docs/core/lifecycle.md",
-        "docs/core/locale.md",
-        "docs/core/maintaining.md",
-        "docs/core/model.md",
-        "docs/core/outbox.md",
-        "docs/core/principles.md",
-        "docs/core/privacy.md",
-        "docs/core/release.md",
-        "docs/core/rulebooks.md",
-        "docs/core/scope.md",
-        "docs/core/scopes.md",
-        "docs/core/stacks.md",
-        "docs/core/system.md",
-        "docs/core/tenancy.md",
-        "docs/core/testing.md",
-        "docs/core/ui-content.md",
-        "docs/core/ui-ia.md",
-        "docs/core/ui-page-types.md",
-        "docs/core/ui-patterns.md",
-        "docs/core/ui-verification.md",
-        "docs/core/use-cases.md",
-        "docs/core/waivers.md",
-        "docs/core/writing.md",
-        "docs/packs/dotnet/api.md",
-        "docs/packs/dotnet/application.md",
-        "docs/packs/dotnet/architecture.md",
-        "docs/packs/dotnet/config.md",
-        "docs/packs/dotnet/domain.md",
-        "docs/packs/dotnet/golden-slice.md",
-        "docs/packs/dotnet/naming.md",
-        "docs/packs/dotnet/packages.md",
-        "docs/packs/dotnet/persistence.md",
-        "docs/packs/dotnet/stack.md",
-        "docs/packs/dotnet/testing.md",
-        "docs/packs/dotnet/workspace.md",
-        "docs/quality/ci.md",
-        "docs/quality/development.md",
-        "docs/quality/security.md",
-        "docs/quality/testing.md",
-        "docs/workspace/config.md",
-        "docs/workspace/dependencies.md",
-        "docs/workspace/design.md",
-        "docs/workspace/naming.md",
-        "docs/workspace/structure.md"
+        "docs/architecture/analyzers.md",
+        "docs/architecture/application.md",
+        "docs/architecture/behavior.md",
+        "docs/architecture/domain.md",
+        "docs/architecture/intent.md",
+        "docs/architecture/layers-and-records.md",
+        "docs/architecture/persistence.md",
+        "docs/architecture/verification.md",
+        "docs/architecture/webapi.md"
       ],
       "layers": [
         "core",
-        "packs/dotnet"
+        "stacks/dotnet"
       ]
     },
     {
@@ -3385,58 +749,17 @@
         "svelte"
       ],
       "pages": [
-        "docs/core/access.md",
-        "docs/core/agent.md",
-        "docs/core/audit.md",
-        "docs/core/authoring.md",
-        "docs/core/automation.md",
-        "docs/core/backend-api.md",
-        "docs/core/backend-application.md",
-        "docs/core/backend-architecture.md",
-        "docs/core/backend-domain.md",
-        "docs/core/backend-persistence.md",
-        "docs/core/behavior.md",
-        "docs/core/designing.md",
-        "docs/core/domain-model.md",
-        "docs/core/edges.md",
-        "docs/core/intent.md",
-        "docs/core/language.md",
-        "docs/core/layers.md",
-        "docs/core/lifecycle.md",
-        "docs/core/locale.md",
-        "docs/core/maintaining.md",
-        "docs/core/model.md",
-        "docs/core/outbox.md",
-        "docs/core/principles.md",
-        "docs/core/privacy.md",
-        "docs/core/release.md",
-        "docs/core/rulebooks.md",
-        "docs/core/scope.md",
-        "docs/core/scopes.md",
-        "docs/core/stacks.md",
-        "docs/core/system.md",
-        "docs/core/tenancy.md",
-        "docs/core/testing.md",
-        "docs/core/ui-content.md",
-        "docs/core/ui-ia.md",
-        "docs/core/ui-page-types.md",
-        "docs/core/ui-patterns.md",
-        "docs/core/ui-verification.md",
-        "docs/core/use-cases.md",
-        "docs/core/waivers.md",
-        "docs/core/writing.md",
-        "docs/packs/dotnet/api.md",
-        "docs/packs/dotnet/application.md",
-        "docs/packs/dotnet/architecture.md",
-        "docs/packs/dotnet/config.md",
-        "docs/packs/dotnet/domain.md",
-        "docs/packs/dotnet/golden-slice.md",
-        "docs/packs/dotnet/naming.md",
-        "docs/packs/dotnet/packages.md",
-        "docs/packs/dotnet/persistence.md",
-        "docs/packs/dotnet/stack.md",
-        "docs/packs/dotnet/testing.md",
-        "docs/packs/dotnet/workspace.md",
+        "docs/architecture/analyzers.md",
+        "docs/architecture/application.md",
+        "docs/architecture/behavior.md",
+        "docs/architecture/domain.md",
+        "docs/architecture/intent.md",
+        "docs/architecture/layers-and-records.md",
+        "docs/architecture/persistence.md",
+        "docs/architecture/svelte-ui-package.md",
+        "docs/architecture/svelte.md",
+        "docs/architecture/verification.md",
+        "docs/architecture/webapi.md",
         "docs/packs/svelte/components.md",
         "docs/packs/svelte/data.md",
         "docs/packs/svelte/golden-slice.md",
@@ -3444,21 +767,12 @@
         "docs/packs/svelte/stack.md",
         "docs/packs/svelte/structure.md",
         "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-package.md",
-        "docs/quality/ci.md",
-        "docs/quality/development.md",
-        "docs/quality/security.md",
-        "docs/quality/testing.md",
-        "docs/workspace/config.md",
-        "docs/workspace/dependencies.md",
-        "docs/workspace/design.md",
-        "docs/workspace/naming.md",
-        "docs/workspace/structure.md"
+        "docs/packs/svelte/ui-package.md"
       ],
       "layers": [
         "core",
-        "packs/dotnet",
-        "packs/svelte"
+        "stacks/dotnet",
+        "stacks/svelte"
       ]
     },
     {
@@ -3468,46 +782,16 @@
         "svelte"
       ],
       "pages": [
-        "docs/core/access.md",
-        "docs/core/agent.md",
-        "docs/core/audit.md",
-        "docs/core/authoring.md",
-        "docs/core/automation.md",
-        "docs/core/backend-api.md",
-        "docs/core/backend-application.md",
-        "docs/core/backend-architecture.md",
-        "docs/core/backend-domain.md",
-        "docs/core/backend-persistence.md",
-        "docs/core/behavior.md",
-        "docs/core/designing.md",
-        "docs/core/domain-model.md",
-        "docs/core/edges.md",
-        "docs/core/intent.md",
-        "docs/core/language.md",
-        "docs/core/layers.md",
-        "docs/core/lifecycle.md",
-        "docs/core/locale.md",
-        "docs/core/maintaining.md",
-        "docs/core/model.md",
-        "docs/core/outbox.md",
-        "docs/core/principles.md",
-        "docs/core/privacy.md",
-        "docs/core/release.md",
-        "docs/core/rulebooks.md",
-        "docs/core/scope.md",
-        "docs/core/scopes.md",
-        "docs/core/stacks.md",
-        "docs/core/system.md",
-        "docs/core/tenancy.md",
-        "docs/core/testing.md",
-        "docs/core/ui-content.md",
-        "docs/core/ui-ia.md",
-        "docs/core/ui-page-types.md",
-        "docs/core/ui-patterns.md",
-        "docs/core/ui-verification.md",
-        "docs/core/use-cases.md",
-        "docs/core/waivers.md",
-        "docs/core/writing.md",
+        "docs/architecture/application.md",
+        "docs/architecture/behavior.md",
+        "docs/architecture/domain.md",
+        "docs/architecture/intent.md",
+        "docs/architecture/layers-and-records.md",
+        "docs/architecture/persistence.md",
+        "docs/architecture/svelte-ui-package.md",
+        "docs/architecture/svelte.md",
+        "docs/architecture/verification.md",
+        "docs/architecture/webapi.md",
         "docs/packs/svelte/components.md",
         "docs/packs/svelte/data.md",
         "docs/packs/svelte/golden-slice.md",
@@ -3515,20 +799,12 @@
         "docs/packs/svelte/stack.md",
         "docs/packs/svelte/structure.md",
         "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-package.md",
-        "docs/quality/ci.md",
-        "docs/quality/development.md",
-        "docs/quality/security.md",
-        "docs/quality/testing.md",
-        "docs/workspace/config.md",
-        "docs/workspace/dependencies.md",
-        "docs/workspace/design.md",
-        "docs/workspace/naming.md",
-        "docs/workspace/structure.md"
+        "docs/packs/svelte/ui-package.md"
       ],
       "layers": [
         "core",
-        "packs/svelte"
+        "stacks/dotnet",
+        "stacks/svelte"
       ]
     },
     {
@@ -3538,46 +814,11 @@
         "svelte"
       ],
       "pages": [
-        "docs/core/access.md",
-        "docs/core/agent.md",
-        "docs/core/audit.md",
-        "docs/core/authoring.md",
-        "docs/core/automation.md",
-        "docs/core/backend-api.md",
-        "docs/core/backend-application.md",
-        "docs/core/backend-architecture.md",
-        "docs/core/backend-domain.md",
-        "docs/core/backend-persistence.md",
-        "docs/core/behavior.md",
-        "docs/core/designing.md",
-        "docs/core/domain-model.md",
-        "docs/core/edges.md",
-        "docs/core/intent.md",
-        "docs/core/language.md",
-        "docs/core/layers.md",
-        "docs/core/lifecycle.md",
-        "docs/core/locale.md",
-        "docs/core/maintaining.md",
-        "docs/core/model.md",
-        "docs/core/outbox.md",
-        "docs/core/principles.md",
-        "docs/core/privacy.md",
-        "docs/core/release.md",
-        "docs/core/rulebooks.md",
-        "docs/core/scope.md",
-        "docs/core/scopes.md",
-        "docs/core/stacks.md",
-        "docs/core/system.md",
-        "docs/core/tenancy.md",
-        "docs/core/testing.md",
-        "docs/core/ui-content.md",
-        "docs/core/ui-ia.md",
-        "docs/core/ui-page-types.md",
-        "docs/core/ui-patterns.md",
-        "docs/core/ui-verification.md",
-        "docs/core/use-cases.md",
-        "docs/core/waivers.md",
-        "docs/core/writing.md",
+        "docs/architecture/behavior.md",
+        "docs/architecture/intent.md",
+        "docs/architecture/layers-and-records.md",
+        "docs/architecture/svelte-ui-package.md",
+        "docs/architecture/svelte.md",
         "docs/packs/svelte/components.md",
         "docs/packs/svelte/data.md",
         "docs/packs/svelte/golden-slice.md",
@@ -3585,20 +826,11 @@
         "docs/packs/svelte/stack.md",
         "docs/packs/svelte/structure.md",
         "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-package.md",
-        "docs/quality/ci.md",
-        "docs/quality/development.md",
-        "docs/quality/security.md",
-        "docs/quality/testing.md",
-        "docs/workspace/config.md",
-        "docs/workspace/dependencies.md",
-        "docs/workspace/design.md",
-        "docs/workspace/naming.md",
-        "docs/workspace/structure.md"
+        "docs/packs/svelte/ui-package.md"
       ],
       "layers": [
         "core",
-        "packs/svelte"
+        "stacks/svelte"
       ]
     }
   ]

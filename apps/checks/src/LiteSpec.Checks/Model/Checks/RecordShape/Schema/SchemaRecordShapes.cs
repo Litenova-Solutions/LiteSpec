@@ -9,7 +9,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 
 /// <summary>The schema record shapes: every goal observation holds its date, value and source, every product requirement cites its origin, every read model states its freshness, every use case input names a known verifier and rule, every outputs field states its type, and every external system names a role rather than its vendor.</summary>
-/// <follows>litespec/core/model#state-the-common-fields-on-every-record</follows>
 internal static class SchemaRecordShapes
 {
     /// <summary>The observation date key on a goal.</summary>

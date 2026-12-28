@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Verify.Persistence;
 ///     Runs the consumer persistence harness through the platform shell and reads the
 ///     snapshot lines it prints, one JSON object per line.
 /// </summary>
-/// <follows>litespec/core/backend-persistence#evolve-stored-document-contracts-explicitly</follows>
 internal static class PersistenceHarness
 {
     /// <summary>The longest time the harness may run, the limit every harness call in LiteSpec uses.</summary>

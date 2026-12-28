@@ -7,11 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The access checks: role scopes have their glossary terms, permission names open with a use-case verb, and use-case access declares its window, self scope, and preconditions.</summary>
-/// <follows>litespec/core/access#define-each-scope-level-in-the-glossary</follows>
-/// <follows>litespec/core/access#name-each-permission-by-a-use-case-verb</follows>
-/// <follows>litespec/core/access#limit-the-age-of-a-sign-in</follows>
-/// <follows>litespec/core/access#name-the-caller-identity-of-a-self-scope</follows>
-/// <follows>litespec/core/access#name-every-authorization-precondition</follows>
 internal static class AccessChecks
 {
     /// <summary>The prefix every permission identifier carries before its name.</summary>

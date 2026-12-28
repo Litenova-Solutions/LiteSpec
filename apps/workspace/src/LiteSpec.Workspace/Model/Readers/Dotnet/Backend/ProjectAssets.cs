@@ -6,7 +6,6 @@ using Microsoft.CodeAnalysis;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>The build output of a consumer backend: the project assets a restore wrote and the binaries a build wrote.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class ProjectAssets
 {
     /// <summary>The metadata references built in this process, by the file each was built from and that file's stamp.</summary>

@@ -3,7 +3,6 @@ using System;
 namespace LiteSpec.Model.Roslyn;
 
 /// <summary>One event type produced in code: raised, translated, staged, harvested, collected, published through the outbox, or bridged between modules.</summary>
-/// <follows>litespec/core/outbox#decide-every-domain-event-outcome</follows>
 public sealed class EventProducer : IEquatable<EventProducer>
 {
     /// <summary>Initializes a new instance of the <see cref="EventProducer"/> class.</summary>

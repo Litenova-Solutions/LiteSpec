@@ -4,8 +4,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The size checks: every record type the project size requires is held, and the product has one record.</summary>
-/// <follows>litespec/core/model#declare-size-and-stacks</follows>
-/// <follows>litespec/core/intent#state-one-product</follows>
 internal static class SizeTypeChecks
 {
     /// <summary>Reports size-type-missing and product-count-invalid.</summary>

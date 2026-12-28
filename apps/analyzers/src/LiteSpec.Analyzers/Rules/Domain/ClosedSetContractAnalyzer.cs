@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1025: a scalar (payload-free) abstract closed-set record in Domain exposes a string Code property and a static FromCode or TryFromCode factory returning the closed-set type. Aggregate lifecycle states (IDomainState / *State) and polymorphic discriminated unions with case-specific payload fields are exempt.</summary>
-/// <follows>litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ClosedSetContractAnalyzer : LayerAnalyzer
 {

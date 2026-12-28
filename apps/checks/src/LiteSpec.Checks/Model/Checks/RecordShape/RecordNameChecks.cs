@@ -5,10 +5,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The name-shape checks on records: template keys, setting units, published event names and job names.</summary>
-/// <follows>litespec/core/use-cases#state-the-unit-of-every-quantity-setting</follows>
-/// <follows>litespec/core/automation#name-each-job-for-the-use-case-it-runs</follows>
-/// <follows>litespec/core/edges#name-published-events-in-the-domains-words</follows>
-/// <follows>litespec/core/edges#name-each-template-for-its-subject-event-and-audience</follows>
 internal static class RecordNameChecks
 {
     /// <summary>Audience words a template key may end with when the notification declares no audience.</summary>

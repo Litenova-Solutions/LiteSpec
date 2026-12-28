@@ -7,7 +7,6 @@ namespace LiteSpec.Model;
 ///     Unified Rule-as-Code registry indexing every executable LiteSpec rule across Roslyn analyzers
 ///     and CLI cross-repository checks.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 public static class RuleCatalog
 {
     /// <summary>Lazy cache of every executable rule across Roslyn and CLI.</summary>
@@ -41,6 +40,17 @@ public static class RuleCatalog
         return ByIdLazy.Value.TryGetValue(id.Trim(), out var rule) ? rule : null;
     }
 
+    /// <summary>Maps a CLI finding layer to its owning documentation page under <c>docs/</c>.</summary>
+    /// <param name="layer">The finding layer.</param>
+    /// <returns>The docs-relative page path without extension.</returns>
+    public static string DocPageForCliLayer(RecordLayer layer) => layer switch
+    {
+        RecordLayer.Intent => "architecture/intent",
+        RecordLayer.Behavior => "architecture/behavior",
+        RecordLayer.Proof => "architecture/verification",
+        _ => "architecture/layers-and-records",
+    };
+
     /// <summary>Projects every <see cref="FindingCode" /> into an <see cref="ExecutableRule" />.</summary>
     /// <returns>The CLI rule list.</returns>
     private static List<ExecutableRule> BuildCli()
@@ -56,7 +66,9 @@ public static class RuleCatalog
                 TitleFromKebab(code.Code),
                 code.Meaning,
                 code.Fix,
-                hasCodeFix: false));
+                hasCodeFix: false,
+                analyzerClass: null,
+                docPage: DocPageForCliLayer(code.Layer)));
         }
 
         return rules;

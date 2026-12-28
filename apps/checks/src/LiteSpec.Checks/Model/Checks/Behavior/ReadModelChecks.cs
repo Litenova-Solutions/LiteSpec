@@ -11,9 +11,6 @@ namespace LiteSpec.Cli.Model.Checks.Behavior;
 ///     integration event or a domain event of its own module, each personal or sensitive field names the event that
 ///     erases it, each read model is read by a use case, and each read model is keyed by an aggregate or a composite key.
 /// </summary>
-/// <follows>litespec/core/automation#declare-each-read-model-field-from-a-published-field</follows>
-/// <follows>litespec/core/automation#erase-a-read-model-personal-field-with-its-owner</follows>
-/// <follows>litespec/core/backend-application#read-another-modules-state-through-a-read-model</follows>
 internal static class ReadModelChecks
 {
     /// <summary>Runs the read model checks on every read model record.</summary>

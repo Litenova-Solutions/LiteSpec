@@ -10,8 +10,6 @@ namespace LiteSpec.Cli.Model;
 ///     declares, written at the end of its explanation file. A reader of the file, on GitHub or in an editor,
 ///     follows each <c>[text][name]</c> citation without the book, so the region holds the URL the record states.
 /// </summary>
-/// <follows>litespec/core/intent#cite-a-source-for-each-constraint-rule</follows>
-/// <follows>litespec/core/model#render-generated-regions-from-the-model</follows>
 internal static partial class SourceLinks
 {
     /// <summary>The region name, as the fence and the render target name it.</summary>

@@ -7,10 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The automation checks: each reaction is triggered by its own module's domain events, by module events of modules it depends on, or by inbound integration events, each reaction and job declares the outcomes it can reach, and each job carries a schedule a tool can read.</summary>
-/// <follows>litespec/core/automation#trigger-every-reaction-from-its-declared-events</follows>
-/// <follows>litespec/core/automation#declare-the-outcomes-of-each-reaction-and-job</follows>
-/// <follows>litespec/core/automation#keep-failure-handling-on-the-reaction-or-job</follows>
-/// <follows>litespec/core/automation#run-every-job-from-its-declared-kind</follows>
 internal static class AutomationChecks
 {
     /// <summary>The run outcomes a reaction or job may declare.</summary>

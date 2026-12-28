@@ -31,7 +31,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     nested types, and message definition classes, which take no mark.
 ///     FrontendModule is a frontend kind and is never recognized from C#.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class KindReader
 {
     /// <summary>The record id prefix a port mark names.</summary>
@@ -2291,9 +2290,7 @@ public static class KindReader
             || name.EndsWith("NotificationDispatcher", StringComparison.Ordinal)
             || name.EndsWith("NotificationExpectedTemplate", StringComparison.Ordinal)
             || name.EndsWith("WireRequest", StringComparison.Ordinal)
-            || name.EndsWith("WireResponse", StringComparison.Ordinal)
-            || name.EndsWith("Context", StringComparison.Ordinal)
-            || name.EndsWith("ContextLoader", StringComparison.Ordinal))
+            || name.EndsWith("WireResponse", StringComparison.Ordinal))
         {
             return true;
         }

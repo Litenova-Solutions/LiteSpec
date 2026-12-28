@@ -5,7 +5,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Intent;
 
 /// <summary>The requirement check: each exception a requirement names has a fallback, and the fallback carries no exception of its own.</summary>
-/// <follows>litespec/core/intent#state-each-exception-with-its-fallback</follows>
 internal static class RequirementChecks
 {
     /// <summary>Reports a requirement naming an except with no fallback, or a fallback carrying its own except.</summary>

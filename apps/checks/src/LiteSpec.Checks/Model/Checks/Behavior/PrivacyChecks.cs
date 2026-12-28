@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The privacy checks: each aggregate data class and personal field holds an erasure position, each data class states its classification and its field list and holds the fields that name it, and each data class states its retention period, the event it counts from, its basis and what enforces it.</summary>
-/// <follows>litespec/core/privacy#declare-every-data-class-with-its-erasure-position</follows>
 internal static class PrivacyChecks
 {
     /// <summary>The period ends that a data class may count from by a calendar rather than an event.</summary>

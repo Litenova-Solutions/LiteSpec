@@ -18,7 +18,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     by replacing it with <c>UnreachableException</c> and adding <c>using System.Diagnostics;</c>
 ///     when absent.
 /// </summary>
-/// <follows>litespec/core/backend-application#build-collaborators-through-the-container</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ReplaceInvalidOperationWithUnreachableCodeFixProvider))]
 [Shared]
 public sealed class ReplaceInvalidOperationWithUnreachableCodeFixProvider : CodeFixProvider

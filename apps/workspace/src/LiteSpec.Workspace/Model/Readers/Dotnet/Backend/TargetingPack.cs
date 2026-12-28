@@ -4,7 +4,6 @@ using Microsoft.CodeAnalysis;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>The framework reference assemblies from the targeting pack matching the consumer's target framework.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class TargetingPack
 {
     /// <summary>Loads the framework assemblies for the consumer: the pack matching its target framework, highest patch wins.</summary>

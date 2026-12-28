@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The process step checks: every step waits for steps the process holds in an order with no cycle, every step key is stated once and lies on a path from a first step to the completion, the correlation key names a trigger event field and includes the tenant when the process spans modules or a step command requires one, and every step and completion runs a command use case of a participant module that names the process module in via.</summary>
-/// <follows>litespec/core/backend-architecture#run-every-spanning-process-from-its-most-downstream-participant</follows>
 internal static class ProcessStepChecks
 {
     /// <summary>One process step as the checks read it: its key, the command it runs, the steps it waits for, and the command that compensates it.</summary>

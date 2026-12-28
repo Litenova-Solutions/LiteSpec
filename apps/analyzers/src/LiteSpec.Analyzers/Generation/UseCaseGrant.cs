@@ -3,7 +3,6 @@ using System;
 namespace LiteSpec.Analyzers.Generation;
 
 /// <summary>One use case with its access grant.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal sealed class UseCaseGrant : IEquatable<UseCaseGrant>
 {
     /// <summary>Initializes a new instance of the <see cref="UseCaseGrant"/> class.Creates a use-case grant.</summary>

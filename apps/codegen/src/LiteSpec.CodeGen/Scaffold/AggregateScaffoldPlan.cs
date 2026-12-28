@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     The files <c>litespec scaffold aggregate/&lt;id&gt;</c> writes for one aggregate: the plan the
 ///     command renders in memory from the built model before it touches the disk.
 /// </summary>
-/// <follows>litespec/packs/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
 static class AggregateScaffoldPlan
 {
     /// <summary>One declared transition the root shell stubs: its act, its states, and the arguments its moving use case passes.</summary>

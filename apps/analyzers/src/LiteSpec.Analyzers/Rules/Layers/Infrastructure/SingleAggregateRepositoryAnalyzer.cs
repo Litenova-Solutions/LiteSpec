@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
 /// <summary>LS2052: a repository under Infrastructure/Persistence/{Aggregates}/ queries and stages only its own aggregate root and never calls a Domain service.</summary>
-/// <follows>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SingleAggregateRepositoryAnalyzer : LayerAnalyzer
 {
@@ -113,7 +112,7 @@ public sealed class SingleAggregateRepositoryAnalyzer : LayerAnalyzer
             && !rest.StartsWith("ReadModels/", StringComparison.Ordinal);
     }
 
-    /// <summary>Returns the aggregate the repository declares: its class name without the Repository suffix and without a Marten or EfCore prefix.</summary>
+    /// <summary>Returns the aggregate the repository declares: its class name without the Repository suffix and without a LitePersist prefix or suffix.</summary>
     /// <param name="repositoryName">The repository class name.</param>
     /// <returns>The declared aggregate name.</returns>
     private static string AggregateOf(string repositoryName)
@@ -124,26 +123,10 @@ public sealed class SingleAggregateRepositoryAnalyzer : LayerAnalyzer
         {
             stem = stem.Substring("LitePersist".Length);
         }
-        else if (stem.StartsWith("Marten", StringComparison.Ordinal) && stem.Length > "Marten".Length)
-        {
-            stem = stem.Substring("Marten".Length);
-        }
-        else if (stem.StartsWith("EfCore", StringComparison.Ordinal) && stem.Length > "EfCore".Length)
-        {
-            stem = stem.Substring("EfCore".Length);
-        }
 
         if (stem.EndsWith("LitePersist", StringComparison.Ordinal) && stem.Length > "LitePersist".Length)
         {
             stem = stem.Substring(0, stem.Length - "LitePersist".Length);
-        }
-        else if (stem.EndsWith("Marten", StringComparison.Ordinal) && stem.Length > "Marten".Length)
-        {
-            stem = stem.Substring(0, stem.Length - "Marten".Length);
-        }
-        else if (stem.EndsWith("EfCore", StringComparison.Ordinal) && stem.Length > "EfCore".Length)
-        {
-            stem = stem.Substring(0, stem.Length - "EfCore".Length);
         }
 
         return stem;

@@ -1,12 +1,8 @@
-using LiteSpec.Maintain.Changelog;
-using LiteSpec.Maintain.ProvisionIndex;
 using LiteSpec.Maintain.PublishLocal;
 using LiteSpec.Maintain.Rules;
 using LiteSpec.Maintain.Validate;
 using LiteSpec.Standards;
 
-// Messages quote page text verbatim, so the console must write UTF-8 rather
-// than the Windows code page, which turns a non-ASCII character into a control byte.
 Console.OutputEncoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
 const string usage = """
@@ -14,9 +10,7 @@ const string usage = """
 
     Commands:
       validate      Check the authoring contract of the LiteSpec repository.
-      rules         Generate or check Rule-as-Code artifacts (RoslynRuleCatalog, globalconfig, rules.json, rules.md).
-      provisions    Write or check docs/reference/provisions.md.
-      changelog     Write the provision changes since a git ref into CHANGELOG.md.
+      rules         Generate or check Rule-as-Code artifacts (RoslynRuleCatalog, globalconfig, rules.json, rules.md, pages.json).
       publish-local Pack the checkout's CLI, analyzers and npm packages for a consumer's local feed, or pin it to a CI build.
 
     Run 'litespec-maintain <command> --help' for a command's options.
@@ -37,8 +31,6 @@ return args[0] switch
     "--version" => Version(),
     "validate" => StandardsValidator.Run(rest),
     "rules" => RulesCommand.Run(rest),
-    "provisions" => ProvisionsCommand.Run(rest),
-    "changelog" => ChangelogCommand.Run(rest),
     "publish-local" => PublishLocalCommand.Run(rest),
     _ => Unknown(args[0]),
 };

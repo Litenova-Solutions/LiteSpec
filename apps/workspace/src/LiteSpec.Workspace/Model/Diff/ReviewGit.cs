@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Model.Diff;
 ///     The files changed since a git revision: the tracked files differing between the
 ///     revision and the working tree, plus untracked files.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 static class ReviewGit
 {
     /// <summary>How long a git call may run before the read reports a timeout.</summary>

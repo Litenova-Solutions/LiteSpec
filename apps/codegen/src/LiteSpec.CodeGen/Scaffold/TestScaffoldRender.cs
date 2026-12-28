@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     production files of one use case, reaction, job, or process inside the unified
 ///     <c>{Product}.{Module}.Verification</c> project.
 /// </summary>
-/// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 internal static class TestScaffoldRender
 {
     /// <summary>Renders the verification class for one use case inside its module verification project.</summary>

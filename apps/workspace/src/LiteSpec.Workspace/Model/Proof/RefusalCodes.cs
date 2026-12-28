@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Model.Proof;
 ///     The refusal codes of the model: the code each rule refuses with, and the
 ///     codes each class carries, indexed from the literals the code read found.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class RefusalCodes
 {
     /// <summary>

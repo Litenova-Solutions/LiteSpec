@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model;
 ///     caller that starts a process (git, Node) goes through this type, so a timeout,
 ///     a missing program and a killed process read the same way everywhere.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 static class ProcessRunner
 {
     /// <summary>Runs git in a folder with five minutes allowed, the limit every git call in LiteSpec uses.</summary>

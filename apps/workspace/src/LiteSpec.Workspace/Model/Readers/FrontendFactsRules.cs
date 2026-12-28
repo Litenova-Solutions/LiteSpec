@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Model.Readers;
 
 /// <summary>Address matching and call mapping shared by every frontend reader.</summary>
-/// <follows>litespec/core/ui-verification#run-route-health-on-every-route</follows>
 static class FrontendFactsRules
 {
     /// <summary>

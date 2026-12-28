@@ -151,13 +151,13 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "data-display",
     label: "Data Display",
-    slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge", "litespec-fact-list", "litespec-money", "litespec-timeline", "litespec-document-viewer", "litespec-capacity-meter", "litespec-calendar-view", "litespec-report-tree", "litespec-time-series-chart", "litespec-funnel-chart", "litespec-sparkline", "litespec-ticket-view"],
+    slugs: ["litespec-data-table", "litespec-chart-card", "litespec-metric-strip", "litespec-breakdown-list", "litespec-queue-list", "litespec-empty-state", "litespec-status-badge", "litespec-fact-list", "litespec-money", "litespec-timeline", "litespec-document-viewer", "litespec-capacity-meter", "litespec-calendar-view", "litespec-report-tree", "litespec-time-series-chart", "litespec-funnel-chart", "litespec-sparkline"],
   },
   { id: "filters-and-pagination", label: "Filters and Pagination", slugs: ["litespec-table-toolbar"] },
   {
     id: "input-controls",
     label: "Input Controls",
-    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input", "litespec-form-fields", "litespec-money-input", "litespec-line-items-editor", "litespec-file-upload", "litespec-period-picker", "litespec-time-input", "litespec-date-time-input", "litespec-condition-builder", "litespec-permission-matrix", "litespec-check-in-panel"],
+    slugs: ["litespec-combobox", "litespec-multi-select-combobox", "litespec-date-range-picker", "litespec-date-input", "litespec-form-fields", "litespec-money-input", "litespec-line-items-editor", "litespec-file-upload", "litespec-period-picker", "litespec-time-input", "litespec-date-time-input", "litespec-condition-builder", "litespec-permission-matrix"],
   },
   {
     id: "overlays-and-commands",
@@ -167,7 +167,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
   {
     id: "workflow-and-feedback",
     label: "Workflow and Feedback",
-    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary", "litespec-unsaved-changes-guard", "litespec-review-and-confirm", "litespec-reconciliation-matcher", "litespec-import-mapper", "litespec-hold-timer", "litespec-sync-status"],
+    slugs: ["litespec-wizard-stepper", "litespec-readiness-checklist", "litespec-attention-chips", "litespec-action-banner-strip", "litespec-error-summary", "litespec-unsaved-changes-guard", "litespec-review-and-confirm", "litespec-reconciliation-matcher", "litespec-import-mapper"],
   },
   {
     id: "headless-library",
@@ -205,9 +205,7 @@ const categoryDefinitions: BlockCategoryDefinition[] = [
       "litespec-chart-recipe-helpers",
       "litespec-date-time-helpers",
       "litespec-report-page-helpers",
-      "litespec-hold-timer-helpers",
       "litespec-theme-contrast-helpers",
-      "litespec-check-in-helpers",
     ],
   },
 ];
@@ -227,12 +225,12 @@ const viewportShapedSlugs = new Set([
 // page of every list is the Svelte UI Package page, which names every
 // block and its job.
 const UI_PACKAGE_PAGE = "docs/packs/svelte/ui-package.md";
-const UI_IA_PAGE = "docs/core/ui-ia.md";
+const UI_IA_PAGE = "docs/architecture/svelte.md";
 const COMPONENTS_PAGE = "docs/packs/svelte/components.md";
 const DATA_PAGE = "docs/packs/svelte/data.md";
-const UI_VERIFICATION_PAGE = "docs/core/ui-verification.md";
-// The Pattern Decision Guide page, served at /<version>/core/ui-patterns/.
-const UI_PATTERNS_PAGE = "docs/core/ui-patterns.md";
+const UI_VERIFICATION_PAGE = "docs/packs/svelte/testing.md";
+// The Svelte UI guide page, served at /<version>/architecture/svelte/.
+const UI_PATTERNS_PAGE = "docs/architecture/svelte.md";
 
 const standardNotes: Record<string, string> = {
   [UI_PACKAGE_PAGE]: "Registry block placement and the job each block does.",
@@ -287,10 +285,10 @@ const whenToUseNotes: Record<string, string> = {
 
 const DEFAULT_WHEN_TO_USE_NOTE = "See When to Use and Alternatives in the Pattern Decision Guide for the job this item fits and the alternatives to consider.";
 
-/** The Pattern Decision Guide URL: the guide page when the index holds it, else its site path. */
+/** The Svelte UI guide URL: the guide page when the index holds it, else its site path. */
 function uiPatternsUrl(): string {
   const page = pageByFile(UI_PATTERNS_PAGE);
-  return page ? pageUrl(page) : `/${version}/core/ui-patterns/`;
+  return page ? pageUrl(page) : `/${version}/architecture/svelte/`;
 }
 
 // ---- Source scanning helpers ----
@@ -928,7 +926,7 @@ function standardsFor(categoryId: string, viewportShaped: boolean): BlockStandar
     const page = pageByFile(file);
     if (!page) {
       throw new Error(
-        `UI Registry: the standard page "${file}" is missing from the page index. Regenerate it with litespec-maintain provisions.`,
+        `UI Registry: the standard page "${file}" is missing from the page index. Regenerate it with litespec-maintain rules.`,
       );
     }
     return { title: page.title, href: pageUrl(page), note: standardNotes[file] ?? "Related standard page." };

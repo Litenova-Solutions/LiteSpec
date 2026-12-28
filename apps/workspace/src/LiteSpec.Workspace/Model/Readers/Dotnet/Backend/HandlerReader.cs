@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>Reads one handler, one event handler, or one job host, with its shape.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class HandlerReader
 {
     /// <summary>Reads one handler: its use case from its one use-case mark, its shape from its class.</summary>
@@ -102,19 +101,7 @@ static class HandlerReader
     {
         var eventType = EventTypeOf(declared, tree, semantics);
         var dispatches = DispatchReader.DispatchesOf(declared, tree, file, helpers, qualified);
-        if (contexts is not null)
-        {
-            var seenEffects = dispatches
-                .Select(dispatch => (dispatch.Verb, dispatch.Target, dispatch.Detail))
-                .ToHashSet();
-            foreach (var loaderDispatch in contexts.DispatchesForHandler(declared, eventType))
-            {
-                if (seenEffects.Add((loaderDispatch.Verb, loaderDispatch.Target, loaderDispatch.Detail)))
-                {
-                    dispatches.Add(loaderDispatch);
-                }
-            }
-        }
+        _ = contexts;
 
         model.Reactions.Add(new CodeReaction(
             declared.Identifier.ValueText,

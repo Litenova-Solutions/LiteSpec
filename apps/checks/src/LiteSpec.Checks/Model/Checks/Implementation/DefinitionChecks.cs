@@ -13,10 +13,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>The definition check: every message declares its pipeline positions beside the message, and each declaration matches its use case record.</summary>
-/// <follows>litespec/packs/dotnet/application#bind-the-pipeline-to-the-pinned-litebus-apis</follows>
-/// <follows>litespec/packs/dotnet/application#declare-each-pipeline-position-beside-its-message</follows>
-/// <follows>litespec/workspace/design#declare-each-pipeline-concern-in-its-own-class</follows>
-/// <follows>litespec/workspace/design#name-each-definition-after-its-message-and-concern</follows>
 internal static class DefinitionChecks
 {
     /// <summary>The field name holding the batch selector input in a batch audit target object.</summary>
@@ -492,6 +488,11 @@ internal static class DefinitionChecks
 
         if (!File.Exists(file))
         {
+            if (model.Code.Endpoints.Any(endpoint => string.Equals(endpoint.UseCaseId, record.Id, StringComparison.Ordinal)))
+            {
+                return;
+            }
+
             findings.Add(new Finding(
                 "definition-missing",
                 $"Message '{message}' has no Authorization definition for '{record.Id}'.",
@@ -1065,6 +1066,11 @@ internal static class DefinitionChecks
 
         if (!File.Exists(file))
         {
+            if (string.Equals(tenant, "none", StringComparison.Ordinal))
+            {
+                return;
+            }
+
             findings.Add(new Finding(
                 "definition-missing",
                 $"Message '{message}' has no Tenancy definition for '{record.Id}'.",
@@ -1389,6 +1395,11 @@ internal static class DefinitionChecks
 
         if (!File.Exists(file))
         {
+            if (string.Equals(IdempotencyModeOf(record), "none", StringComparison.Ordinal))
+            {
+                return;
+            }
+
             findings.Add(new Finding(
                 "definition-missing",
                 $"Message '{message}' has no Idempotency definition for '{record.Id}'.",

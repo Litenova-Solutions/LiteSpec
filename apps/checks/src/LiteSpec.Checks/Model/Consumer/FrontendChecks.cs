@@ -11,8 +11,6 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     only what a schema cannot: that the paths exist and that a frontend's stack is one
 ///     the project names.
 /// </summary>
-/// <follows>litespec/core/scope#select-a-size-a-shape-and-stacks</follows>
-/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</follows>
 static class FrontendChecks
 {
     /// <summary>The platforms whose frontends compose the shared UI package.</summary>
@@ -67,7 +65,7 @@ static class FrontendChecks
             {
                 run.Err(new Finding(
                     "frontend-invalid",
-                    $"frontend '{name}' platform '{stack}' is not a stack the project names in stacks [litespec/core/scope#select-a-size-a-shape-and-stacks]",
+                    $"frontend '{name}' platform '{stack}' is not a stack the project names in stacks",
                     projectFile,
                     1,
                     null));

@@ -1,0 +1,43 @@
+# Behavior Layer
+
+The Behavior layer lives under `.litespec/behavior/` and defines the exact functional contract of every module, aggregate, use case, reaction, scheduled job, permission, refusal, and screen.
+
+## Module Folder Layout
+
+Each bounded context owns one folder under `.litespec/behavior/modules/<module>/`:
+
+```text
+.litespec/behavior/modules/spending/
+  module.yaml
+  permissions.yaml
+  expense-claims/
+    aggregate.yaml
+    draft-expense-claim.yaml
+    submit-expense-claim.yaml
+    approve-expense-claim.yaml
+    list-expense-claims.yaml
+  reactions/
+    notify-approver-on-claim-submitted.yaml
+  jobs/
+    send-overdue-claim-reminders.yaml
+  settings/
+    spending-settings.yaml
+```
+
+## Core Behavior Contracts
+
+- **Module (`module.yaml`):** Declares module name, boundary summary, and owned aggregates.
+- **Permissions (`permissions.yaml`):** Declares the closed list of `permission/<module>.<action>` entries and which roles hold each permission. The source generator checks collisions (`LS5009`) and undeclared roles (`LS5012`), and `litespec sync` generates strongly typed permission constants.
+- **Aggregate (`<plural>/aggregate.yaml`):** Declares the transaction boundary, lifecycle states, invariants, and domain events.
+- **Use Case (`<plural>/<use-case>.yaml`):** Declares `kind` (`command` or `query`), `access` (`grant`, `permission`, `tenant`), structured `results` (success and named `refusal` outcomes), and concrete `scenarios`.
+- **Entry Points and Screens (`.litespec/behavior/entry-points/<app>/`):** Declare web, API, CLI, or MCP surfaces and screen contracts mapping each route to an archetype, queries, commands, and required permissions.
+
+## Deterministic Code Generation Boundary
+
+LiteSpec generates only deterministic constant tables and typed identifiers from Behavior records via `litespec sync`:
+
+1. Module refusal code constants (`*RefusalCodes.generated.cs`)
+2. Module permission constants (`*Permissions.generated.cs`)
+3. Strongly typed `readonly record struct` aggregate identifiers (`*Id.generated.cs`)
+
+Domain logic, Application handlers, LitePersist maps, and Minimal API endpoints remain hand-authored C# validated continuously by `LiteSpec.Analyzers` and `litespec check`.

@@ -9,9 +9,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 /// <summary>
 ///     The dependency checks, kept in one class so the partial checker holds only the entry point.
 /// </summary>
-/// <follows>litespec/workspace/dependencies#approve-new-packages-explicitly</follows>
-/// <follows>litespec/ext/delivery#match-every-shipped-package-to-its-pin</follows>
-/// <follows>litespec/ext/delivery#accept-every-shipped-package-license-explicitly</follows>
 internal static class DependencyChecks
 {
     /// <summary>The four facts every admits entry names.</summary>
@@ -106,7 +103,6 @@ internal static class DependencyChecks
     /// </summary>
     /// <param name="model">The loaded project model that holds the module and rulebooks roots.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#reference-rulebook-models-from-modules-and-sets-from-hosts</follows>
     private static void CheckRulebookReferences(ProjectModel model, List<Finding> findings)
     {
         var rulebooks = SourceRoots.RulebookRoot(model.Config);

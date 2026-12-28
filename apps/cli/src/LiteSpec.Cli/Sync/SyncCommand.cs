@@ -16,7 +16,6 @@ namespace LiteSpec.Cli.Sync;
 ///     The <c>litespec sync</c> command: writes the pure data the records determine,
 ///     from the <c>generate</c> targets and the frontend clients of the consumer declaration.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class SyncCommand
 {
     /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>

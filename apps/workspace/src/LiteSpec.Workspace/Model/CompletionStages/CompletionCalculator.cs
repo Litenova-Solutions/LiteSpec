@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model.CompletionStages;
 ///     read, and the scenarios with passing, current proof. A parent is only
 ///     as far as its weakest in-scope child.
 /// </summary>
-/// <follows>litespec/core/model#compute-completion-in-the-builder</follows>
 static class CompletionCalculator
 {
     /// <summary>The stage names from least to most complete.</summary>

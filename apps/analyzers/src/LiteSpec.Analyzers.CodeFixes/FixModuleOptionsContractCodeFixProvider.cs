@@ -19,7 +19,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     <c>public sealed</c> and adding a <c>public const string SectionName</c> constant
 ///     when absent.
 /// </summary>
-/// <follows>litespec/packs/dotnet/config#bind-every-keyed-setting-in-one-options-class</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(FixModuleOptionsContractCodeFixProvider))]
 [Shared]
 public sealed class FixModuleOptionsContractCodeFixProvider : CodeFixProvider

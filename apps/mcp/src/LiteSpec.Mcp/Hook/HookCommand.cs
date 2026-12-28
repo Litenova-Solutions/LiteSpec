@@ -21,7 +21,6 @@ namespace LiteSpec.Cli.Hook;
 ///     session first over its local socket and fall back to the cold model build
 ///     when no session answers.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 static partial class HookCommand
 {
     /// <summary>The usage text for the hook command, printed on help and on usage errors.</summary>
@@ -170,37 +169,27 @@ static partial class HookCommand
         return (0, string.Join("\n", Capped(lines)));
     }
 
-    /// <summary>The judgment lines for the edited file: the judgment provisions and one collapsed line per marked record, or null when no provision context applies.</summary>
+    /// <summary>The guidance lines for the edited file: architecture guide, design skill, project conventions, and live waivers.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="edited">The edited file the hook JSON named.</param>
-    /// <returns>The judgment lines in print order, or null when the release, the manifest, or the path context cannot be read.</returns>
+    /// <returns>The guidance lines in print order, or null when the path context cannot be read.</returns>
     static List<string>? JudgmentLines(ConsumerConfig config, string edited)
     {
-        string home;
-
-        try
+        var backendStack = config.Stacks.Contains("dotnet", StringComparer.OrdinalIgnoreCase) ? "dotnet" : "";
+        if (LiteSpecHome.Root is { } home)
         {
-            home = LiteSpecHome.RequireRoot();
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-
-        JsonObject manifest;
-
-        try
-        {
-            manifest = LiteSpecHome.ReadManifest(home);
-        }
-        catch (Exception exception) when (exception is IOException or JsonTextException or UnauthorizedAccessException)
-        {
-            return null;
+            try
+            {
+                var manifest = LiteSpecHome.ReadManifest(home);
+                backendStack = StackSelection.Stacks(manifest)
+                    .FirstOrDefault(stack => stack.Kind == "backend" && config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
+                    ?.Id ?? backendStack;
+            }
+            catch (Exception exception) when (exception is IOException or JsonTextException or UnauthorizedAccessException)
+            {
+            }
         }
 
-        var backendStack = StackSelection.Stacks(manifest)
-            .FirstOrDefault(stack => stack.Kind == "backend" && config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
-            ?.Id ?? "";
         var context = PathContext.Resolve(config, backendStack, edited);
 
         if (context is null)
@@ -208,30 +197,23 @@ static partial class HookCommand
             return null;
         }
 
-        var catalog = ProvisionCatalog.Load(home, manifest, config.Shape, config.Stacks, config.Extensions);
         var conventions = ConventionFiles.Load(config);
         var waivers = WaiverFiles.Load(config, DateOnly.FromDateTime(DateTime.UtcNow));
-        var index = ProvisionRecordIndex.Load(config);
-        var matches = ProvisionRetriever.Retrieve(catalog, conventions, waivers, config, context, index);
+        var guidance = RuleGuidance.For(config, context, conventions, waivers);
 
-        var lines = new List<string>();
-        var judgment = matches
-            .Where(match => !match.IsChecked && !match.IsConcernWide && !match.MatchesOnlyThroughMarkedRecord)
-            .ToList();
-
-        if (judgment.Count > 0)
+        var lines = new List<string>
         {
-            lines.Add($"Judgment provisions for {context.Display}:");
+            $"Guide for {context.Display}: {guidance.Guide} (skill: {guidance.Skill})",
+        };
 
-            foreach (var match in judgment)
-            {
-                lines.Add($"- {match.Entry.Id}: {OneLine(match.Statement)}");
-            }
+        foreach (var convention in guidance.Conventions)
+        {
+            lines.Add($"- {convention.Id}: {OneLine(convention.Statement)}");
         }
 
-        foreach (var collapsed in CollapsedRecordLines(matches))
+        foreach (var waiver in guidance.Waivers)
         {
-            lines.Add(collapsed);
+            lines.Add($"- waiver {waiver.Id}: {OneLine(waiver.Reason)}");
         }
 
         return lines;
@@ -458,27 +440,6 @@ static partial class HookCommand
         return ConsumerRoot.Open(null, json: false, out _);
     }
 
-    /// <summary>One collapsed line per marked record holding provisions about the edited file.</summary>
-    /// <param name="matches">The retrieved provisions.</param>
-    /// <returns>The collapsed lines in record order.</returns>
-    static List<string> CollapsedRecordLines(IReadOnlyList<ProvisionMatch> matches)
-    {
-        var records = matches
-            .Where(match => match.MatchesOnlyThroughMarkedRecord)
-            .SelectMany(match => match.RecordIds)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(id => id, StringComparer.Ordinal)
-            .ToList();
-        var lines = new List<string>();
-
-        foreach (var record in records)
-        {
-            var about = matches.Count(match => match.RecordIds.Contains(record, StringComparer.Ordinal));
-            lines.Add($"{record}: {about} provisions about the record; model check checks them; run rules {record} for the rest");
-        }
-
-        return lines;
-    }
 
     /// <summary>The open findings on the edited file: each standing finding on the file or on its subject record, blocking first.</summary>
     /// <param name="config">The consumer configuration.</param>

@@ -14,7 +14,6 @@ namespace LiteSpec.Cli.Model.Cache;
 ///     <see cref="HashFileFast" /> trusts a matching length plus write-time pair as proof the content
 ///     still hashes to the stored digest, the same stat trust a version-control index makes.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 internal sealed class ModelCacheStore
 {
     /// <summary>The relative cache directory under a consumer repository root.</summary>

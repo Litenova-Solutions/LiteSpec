@@ -5,7 +5,6 @@ using System.Linq;
 namespace LiteSpec.Analyzers.Generation;
 
 /// <summary>One domain event translated into one or more contract events (module events or integration events).</summary>
-/// <follows>litespec/packs/dotnet/stack#generate-the-registry-permissions-and-roles-from-the-records</follows>
 internal sealed class DomainEventTranslationFacts : IEquatable<DomainEventTranslationFacts>
 {
     /// <summary>Initializes a new instance of the <see cref="DomainEventTranslationFacts" /> class.</summary>

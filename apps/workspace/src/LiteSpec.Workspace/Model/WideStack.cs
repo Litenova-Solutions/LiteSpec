@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Model;
 ///     the operating-system thread count. A caller that is already on a pool worker runs its items itself, and pool
 ///     workers never wait for queued work, so the queue always drains and nested calls cannot deadlock.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 static class WideStack
 {
     /// <summary>The stack size of every pool worker thread: 16 MiB, far above what the deepest walk needs.</summary>

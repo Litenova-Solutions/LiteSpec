@@ -7,8 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The HTTP contract checks: a use case reached via an api or browser entry point declares its HTTP method and route, a query reads with GET and a command never does, and each route placeholder names a declared input while each created token names a declared output.</summary>
-/// <follows>litespec/core/backend-api#bind-route-identity-to-typed-identifiers</follows>
-/// <follows>litespec/core/backend-api#keep-each-endpoint-to-one-operation-mapping</follows>
 internal static class HttpContractChecks
 {
     /// <summary>Reports a web-reached use case with no HTTP method and route or a verb against its kind, and a route or created template whose placeholders disagree with its declared inputs or outputs.</summary>

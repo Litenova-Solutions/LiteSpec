@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2076: Application code resolves no service by hand, parses no hard-coded identity, reads no random generator or system time zone, writes no permission literal outside a permissions class, and throws no InvalidOperationException from a handler or mapping.</summary>
-/// <follows>litespec/core/backend-application#build-collaborators-through-the-container</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ApplicationImperativeLeakAnalyzer : LayerAnalyzer
 {

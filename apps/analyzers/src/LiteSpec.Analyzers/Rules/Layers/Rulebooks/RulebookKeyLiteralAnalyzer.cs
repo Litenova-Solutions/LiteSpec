@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Layers.Rulebooks;
 
 /// <summary>LS2040: outside a variant set, code reads rules by role and date, never by building a key from a string literal.</summary>
-/// <follows>litespec/core/rulebooks#read-rules-by-role-and-date</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class RulebookKeyLiteralAnalyzer : LayerAnalyzer
 {

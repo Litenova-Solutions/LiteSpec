@@ -5,7 +5,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>The dispatches a held receiver carries through a helper, one hop deep.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class CalledMethodDispatchReader
 {
     /// <summary>

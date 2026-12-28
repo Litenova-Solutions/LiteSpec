@@ -15,7 +15,6 @@ namespace LiteSpec.Cli.Model.Readers;
 ///     its platform (the TypeScript reader through Node for Svelte), and a test-run
 ///     reader across every supported result format.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class StackReaders
 {
     /// <summary>Picks the readers for the consumer.</summary>

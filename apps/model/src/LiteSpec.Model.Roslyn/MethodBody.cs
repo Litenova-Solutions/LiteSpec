@@ -10,7 +10,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     so two bodies carrying the same logic normalize to one text whatever their locals
 ///     are called.
 /// </summary>
-/// <follows>litespec/core/domain-model#keep-one-home-for-each-rule-calculation-and-projection</follows>
 public sealed class MethodBody : IEquatable<MethodBody>
 {
     /// <summary>Initializes a new instance of the <see cref="MethodBody"/> class.Creates a method body.</summary>

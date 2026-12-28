@@ -11,8 +11,6 @@ namespace LiteSpec.Cli;
 ///     alone, such as Fedora 45, has one. Computing the hash here leaves the executable needing
 ///     only the C library. Tests check it against the FIPS 180-4 vectors and the platform hash.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
-/// <follows>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</follows>
 sealed class Sha256
 {
     /// <summary>The length of a hash in bytes.</summary>

@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of an auth screen: an AuthPage whose fields and command the route fills.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class AuthRoute
 {
     /// <summary>Renders the auth route.</summary>

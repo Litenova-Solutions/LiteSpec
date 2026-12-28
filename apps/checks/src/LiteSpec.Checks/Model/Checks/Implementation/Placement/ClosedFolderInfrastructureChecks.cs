@@ -58,7 +58,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckInfrastructureLevel(ConsumerConfig config, string infrastructure, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<string> portNames, List<string> modules, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(infrastructure, findings))
@@ -127,7 +126,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckAdapterFolder(ConsumerConfig config, string adapter, List<Finding> findings, ProjectModel? model = null)
     {
         var directCount = ChildFiles(adapter, findings).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
@@ -260,7 +258,7 @@ internal static partial class ClosedFolderChecks
         return names;
     }
 
-    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module and no declared read model of the module under ReadModelMappings, every file directly at the root outside module-wide store setup, the module DbContext, the generated Marten document store base files and the standalone persistence registry record files, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store setup, the module DbContext, the Marten document store base files, the standalone registry records and one Upgrades folder; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder, and each read model's table mapping, SQL indexes and optional reader or backfill source sit in its own folder under ReadModelMappings.</summary>
+    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module, every file directly at the root outside module-wide store setup and the standalone persistence registry record files, every use case message, result or transport model under it, and every adapter file under it. Each aggregate's LitePersist document or table map and repository implementation sit together in its own aggregate folder.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="persistence">The absolute Persistence folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -305,12 +303,8 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        CheckPersistenceReadModelReferences(config, persistence, moduleName, homes, findings, model);
-        CheckPersistenceAggregateConfigurationReferences(config, persistence, moduleName, aggregates, findings, model);
-
         var storeSetup = moduleName + "StoreConfiguration.cs";
         var modelSetup = moduleName + "ModelConfiguration.cs";
-        var dbContext = moduleName + "DbContext.cs";
         var persistenceRegistry = moduleName + "PersistenceRegistry.generated.cs";
         var storeJsonConfiguration = moduleName + "StoreJsonConfiguration.generated.cs";
         var expectedSetup = $"'{storeSetup}' and '{modelSetup}'";
@@ -326,13 +320,10 @@ internal static partial class ClosedFolderChecks
             // below with its own remedy, so the root stays silent for those shapes.
             if (string.Equals(checkedName, storeSetup, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(checkedName, modelSetup, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(checkedName, dbContext, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, persistenceRegistry, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, storeJsonConfiguration, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "IChangedAggregateCollector.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "ChangedAggregateCollector.generated.cs", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(fileName, "MartenDocumentRepository.generated.cs", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(fileName, "MartenDocumentRepositoryBase.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || IsOrganizerDataEraserFile(fileName, moduleName)
                 || fileName.EndsWith("StoredType.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || fileName.EndsWith("HierarchyCase.generated.cs", StringComparison.OrdinalIgnoreCase)
@@ -350,7 +341,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/, which holds only module-wide store setup ('{expectedSetup}'), the generated module eraser and one folder per aggregate.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/, which holds only module-wide store setup ('{expectedSetup}'), the module eraser and one folder per aggregate.", file, 1, null));
         }
 
         List<string> files;
@@ -428,12 +419,12 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Persistence/{name}/', which holds only '{root}Configuration(.generated).cs', '{root}StoreConfiguration(.generated).cs', '{root}Repository(.generated).cs', 'Marten{root}Repository(.generated).cs', 'EfCore{root}Repository(.generated).cs', 'InMemory{root}Repository(.generated).cs', '{root}Document(.generated).cs', '{root}DocumentRow(.generated).cs', '{root}Row(.generated).cs', '{root}StoredType.generated.cs', '{root}ScopeLookup(.generated).cs', '{root}Eraser(.generated).cs', '(EfCore|Marten){root}ScopeOwner(.generated).cs' and '(EfCore|Marten)*SelectionReader(.generated).cs' files.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Persistence/{name}/', which holds only '{root}DocumentMap.cs', '{root}TableMap.cs', '{root}Repository.cs', '{root}Configuration(.generated).cs', '{root}StoreConfiguration(.generated).cs', '{root}Document(.generated).cs', '{root}Row(.generated).cs', '{root}ScopeLookup(.generated).cs', '{root}Eraser(.generated).cs', and '*SelectionReader(.generated).cs' files.", file, 1, null));
             }
         }
     }
 
-    /// <summary>Whether a file name is one of the persistence files of its aggregate: the configuration, store configuration, repository, document, document row, row, stored type, scope lookup, eraser, scope owner or sweep selection reader file of the aggregate root, hand-written or generated.</summary>
+    /// <summary>Whether a file name is one of the persistence files of its aggregate: its LitePersist document or table map, repository, configuration, document, row, scope lookup, eraser, or sweep selection reader file.</summary>
     /// <param name="fileName">The file name as written on disk.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
     /// <returns>True when the file is a persistence file of the aggregate; otherwise false.</returns>
@@ -456,28 +447,21 @@ internal static partial class ClosedFolderChecks
             root + "DocumentMap",
             root + "TableMap",
             root + "Repository",
-            "Marten" + root + "Repository",
-            "EfCore" + root + "Repository",
+            "LitePersist" + root + "Repository",
             "InMemory" + root + "Repository",
             root + "Document",
             root + "DocumentRow",
             root + "Row",
             root + "ScopeLookup",
             root + "Eraser",
-            "EfCore" + root + "ScopeOwner",
-            "Marten" + root + "ScopeOwner",
+            root + "ScopeOwner",
         ];
-
-        if (string.Equals(fileName, "EfCore" + root + "Repository.Queries.cs", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
 
         return stems.Any(stem => string.Equals(fileName, stem + ".cs", StringComparison.OrdinalIgnoreCase)
             || string.Equals(fileName, stem + ".generated.cs", StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Whether a file name is the generated organizer data eraser of its module: an <c>(EfCore|Marten)&lt;Module&gt;OrganizerDataEraser</c> file, hand-written or generated, at the Persistence root.</summary>
+    /// <summary>Whether a file name is the organizer data eraser of its module: a <c>&lt;Module&gt;OrganizerDataEraser</c> file at the Persistence root.</summary>
     /// <param name="fileName">The file name as written on disk.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <returns>True when the file is the module organizer data eraser file; otherwise false.</returns>
@@ -491,23 +475,15 @@ internal static partial class ClosedFolderChecks
 
         var head = stem[..^"OrganizerDataEraser".Length];
 
-        if (head.StartsWith("EfCore", StringComparison.Ordinal))
+        if (head.StartsWith("LitePersist", StringComparison.Ordinal))
         {
-            head = head["EfCore".Length..];
-        }
-        else if (head.StartsWith("Marten", StringComparison.Ordinal))
-        {
-            head = head["Marten".Length..];
-        }
-        else
-        {
-            return false;
+            head = head["LitePersist".Length..];
         }
 
         return head.Length > 0 && SameName(head, moduleName);
     }
 
-    /// <summary>Whether a file name is a sweep selection reader file: an <c>(EfCore|Marten)*SelectionReader</c> file, hand-written or generated.</summary>
+    /// <summary>Whether a file name is a sweep selection reader file: a <c>*SelectionReader</c> file, hand-written or generated.</summary>
     /// <param name="fileName">The file name as written on disk.</param>
     /// <returns>True when the file is a sweep selection reader file; otherwise false.</returns>
     private static bool IsSelectionReaderFile(string fileName)
@@ -518,22 +494,7 @@ internal static partial class ClosedFolderChecks
             return false;
         }
 
-        var head = stem[..^"SelectionReader".Length];
-
-        if (head.StartsWith("EfCore", StringComparison.Ordinal))
-        {
-            head = head["EfCore".Length..];
-        }
-        else if (head.StartsWith("Marten", StringComparison.Ordinal))
-        {
-            head = head["Marten".Length..];
-        }
-        else
-        {
-            return false;
-        }
-
-        return head.Length > 0;
+        return stem.Length > "SelectionReader".Length;
     }
 
     /// <summary>The stem of one C# file name, without its <c>.cs</c> or <c>.generated.cs</c> suffix, or null when the name carries neither.</summary>
@@ -563,151 +524,6 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every read model entity configuration outside its Persistence ReadModelMappings folder: each read model table mapping sits in its own plural folder under ReadModelMappings/.</summary>
-    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="persistence">The absolute Persistence folder of one module.</param>
-    /// <param name="moduleName">The module folder name as written on disk.</param>
-    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    private static void CheckPersistenceReadModelReferences(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
-    {
-        var plurals = homes
-            .Where(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "ReadModels", StringComparison.OrdinalIgnoreCase))
-            .Select(home => home.Folder)
-            .ToList();
-
-        if (plurals.Count == 0)
-        {
-            return;
-        }
-
-        List<string> files;
-
-        try
-        {
-            files = CsFilesUnder(model, persistence)
-                .Where(file => !PathText.Relative(persistence, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
-                .Order(StringComparer.Ordinal)
-                .ToList();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        foreach (var file in files)
-        {
-            var relative = PathText.Relative(persistence, file);
-            var segments = relative.Split('/');
-
-            if (segments.Length > 0 && string.Equals(segments[0], "ReadModelMappings", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            string text;
-
-            try
-            {
-                if (!File.Exists(file))
-                {
-                    continue;
-                }
-
-                text = TextOf(model, file);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            if (!text.Contains("IEntityTypeConfiguration<", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            foreach (var plural in plurals)
-            {
-                var singular = PlacementPath.SingularOf(plural);
-
-                if (text.Contains("IEntityTypeConfiguration<" + singular, StringComparison.Ordinal)
-                    || text.Contains("IEntityTypeConfiguration<" + plural, StringComparison.Ordinal))
-                {
-                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' configures the read model '{plural}' outside 'Persistence/ReadModelMappings/{plural}/'.", file, 1, null));
-                    break;
-                }
-            }
-        }
-    }
-
-    /// <summary>Reports every per-aggregate EF Core configuration file under a module Persistence folder that names another file than the aggregate root configuration: a configuration of the aggregate root sits in {Root}Configuration.cs, or its generated sync file, in the aggregate folder.</summary>
-    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="persistence">The absolute Persistence folder of one module.</param>
-    /// <param name="moduleName">The module folder name as written on disk.</param>
-    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    private static void CheckPersistenceAggregateConfigurationReferences(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, List<Finding> findings, ProjectModel? model = null)
-    {
-        List<string> files;
-
-        try
-        {
-            files = CsFilesUnder(model, persistence)
-                .Where(file => !PathText.Relative(persistence, file).Split('/').Any(segment => SourceTree.SkippedFolders.Contains(segment)))
-                .Order(StringComparer.Ordinal)
-                .ToList();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        foreach (var file in files)
-        {
-            var relative = PathText.Relative(persistence, file);
-            var segments = relative.Split('/');
-            var folder = segments.Length > 1 ? segments[0] : null;
-
-            if (folder is null
-                || !aggregates.Any(aggregate => SameName(moduleName, aggregate.Module) && SameName(folder, aggregate.Expected)))
-            {
-                continue;
-            }
-
-            var rootName = SingularOf(folder);
-            var fileName = Path.GetFileName(file);
-
-            if (string.Equals(fileName, rootName + "Configuration.cs", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(fileName, rootName + "Configuration.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            string text;
-
-            try
-            {
-                if (!File.Exists(file))
-                {
-                    continue;
-                }
-
-                text = TextOf(model, file);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            if (text.Contains("IEntityTypeConfiguration<" + rootName + ">", StringComparison.Ordinal))
-            {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the EF Core configuration of '{rootName}' under another name; it belongs in '{rootName}Configuration.cs' in 'Persistence/{folder}/'.", file, 1, null));
-            }
-        }
-    }
-
     /// <summary>
     ///     Reports every folder under a module Persistence ReadModelMappings folder that names no declared read model of
     ///     the module, every file directly beside them, every handler under a named read model folder, and every
@@ -720,7 +536,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckPersistenceReadModelMappingsLevel(ConsumerConfig config, string mappings, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
         foreach (var child in ChildFolders(mappings, findings))
@@ -775,8 +590,8 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>
     ///     Reports every folder under a module Infrastructure Readers folder that names no declared read model of
-    ///     the module, and every file directly beside them outside the reader files: each read model's generated
-    ///     cross-module reader sits in its own plural folder as an EF Core or Marten reader file.
+    ///     the module, and every file directly beside them outside the reader files: each read model's
+    ///     cross-module reader sits in its own plural folder.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="readers">The absolute Readers folder under Infrastructure of one module.</param>
@@ -812,7 +627,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every subfolder under one Infrastructure Readers read model folder outside Models and every file under it outside its reader files: each read model folder holds its generated EF Core or Marten reader with its optional Models folder.</summary>
+    /// <summary>Reports every subfolder under one Infrastructure Readers read model folder outside Models and every file under it outside its reader files: each read model folder holds its reader files with its optional Models folder.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="folder">The absolute read model folder under Infrastructure Readers.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>

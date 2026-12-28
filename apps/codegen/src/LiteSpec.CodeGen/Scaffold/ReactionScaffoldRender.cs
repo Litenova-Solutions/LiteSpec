@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     Renders one reaction scaffold as C#: the event handler answering its fact in its On fact
 ///     folder, sending its declared command with explicit mediation settings.
 /// </summary>
-/// <follows>litespec/packs/dotnet/application#pass-explicit-mediation-settings-to-nested-use-cases</follows>
 static class ReactionScaffoldRender
 {
     /// <summary>Renders every scaffold file of the plan, in write order.</summary>

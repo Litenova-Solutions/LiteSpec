@@ -22,7 +22,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsLevel(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(contracts))
@@ -186,7 +185,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsAggregate(ConsumerConfig config, string aggregate, string owner, string name, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel? model = null)
     {
         var owned = publicUseCases
@@ -382,7 +380,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="publicUseCases">The public use cases by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsModule(ConsumerConfig config, string module, string owner, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(module))
@@ -413,7 +410,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsEvents(ConsumerConfig config, string folder, string owner, string aggregate, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(folder))
@@ -576,7 +572,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="identifiers">The absolute Identifiers folder under the aggregate in Contracts.</param>
     /// <param name="aggregateName">The aggregate folder name in Contracts.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsIdentifiers(ConsumerConfig config, string identifiers, string aggregateName, List<Finding> findings)
     {
         foreach (var child in ChildFolders(identifiers))
@@ -602,7 +597,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="states">The absolute States folder under the aggregate in Contracts.</param>
     /// <param name="aggregateName">The aggregate folder name in Contracts.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsStates(ConsumerConfig config, string states, string aggregateName, List<Finding> findings)
     {
         foreach (var child in ChildFolders(states))
@@ -628,7 +622,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="folder">The absolute use case folder under Contracts.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsUseCaseFolder(ConsumerConfig config, string folder, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(folder);
@@ -759,7 +752,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
     private static void CheckContractsTypes(ConsumerConfig config, string contracts, string owner, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> publicUseCases, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
         List<string> files;

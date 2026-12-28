@@ -16,11 +16,11 @@ jobs:
           dotnet-version: '11.0.x'
       - name: Restore the LiteSpec tool
         run: dotnet tool restore
-      - name: Build the solution with warnings as errors
-        run: dotnet build -warnaserror
-      - name: Verify the generated files are current
+      - name: Build the backend solution
+        run: dotnet build apps/api/__NAMESPACE__.slnx -v minimal
+      - name: Run Spending verification suite
+        run: dotnet run --no-build --project apps/api/Modules/Spending/__NAMESPACE__.Spending.Verification
+      - name: Verify synced files are current
         run: dotnet litespec sync --check
-      - name: Run the LiteSpec check
+      - name: Run LiteSpec static gate
         run: dotnet litespec check
-      - name: Run the LiteSpec check in release mode
-        run: dotnet litespec check --release

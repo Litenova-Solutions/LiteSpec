@@ -10,8 +10,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
-/// <summary>LS2090: raw storage access stays inside sanctioned Persistence slots. A string literal naming a Marten document table, a raw SQL invocation, or an NpgsqlCommand creation outside Infrastructure/Persistence or Platform/Persistence is reported. Generated files and test projects are skipped.</summary>
-/// <follows>litespec/packs/dotnet/persistence#stage-aggregate-writes-through-repositories</follows>
+/// <summary>LS2090: raw storage access stays inside sanctioned Persistence slots. A string literal naming a raw document table, a raw SQL invocation, or an NpgsqlCommand creation outside Infrastructure/Persistence or Platform/Persistence is reported. Generated files and test projects are skipped.</summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class RawStorageAccessAnalyzer : LayerAnalyzer
 {

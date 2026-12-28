@@ -1,0 +1,70 @@
+type: aggregate
+id: aggregate/spending.expense-claim
+title: Expense Claim
+summary: >-
+  One employee reimbursement request tracking title, monetary amount, optional
+  receipt attachment, and draft, submitted, or approved lifecycle state.
+dataScope: product
+parts:
+- name: expense-claim-title
+- name: expense-claim-receipt
+states:
+- name: Draft
+  meaning: Prepared claim not yet submitted for manager approval.
+- name: Submitted
+  meaning: Submitted claim awaiting manager approval; receipt threshold already verified.
+- name: Approved
+  meaning: Approved claim ready for reimbursement; terminal state.
+transitions:
+- from: "-"
+  to: Draft
+  movedBy: use-case/spending.draft-expense-claim
+- from: Draft
+  to: Submitted
+  movedBy: use-case/spending.submit-expense-claim
+  refusal: refusal/spending.claim-state-transition-invalid
+- from: Submitted
+  to: Approved
+  movedBy: use-case/spending.approve-expense-claim
+  refusal: refusal/spending.claim-state-transition-invalid
+data:
+- name: id
+  meaning: Unique expense claim identifier.
+  classification: internal
+  type: id
+  identifies: aggregate/spending.expense-claim
+  required: true
+- name: title
+  meaning: Short business description of the expense.
+  classification: internal
+  type: text
+  required: true
+- name: amount
+  meaning: Positive monetary reimbursement amount.
+  classification: internal
+  type: money
+  required: true
+- name: receipt
+  meaning: Closed polymorphic receipt attachment (absent or attached reference).
+  classification: internal
+  type: object
+  required: true
+- name: state
+  meaning: Closed lifecycle state carrying submitted and approved timestamps once reached.
+  classification: internal
+  type: choice
+  required: true
+- name: draftedAt
+  meaning: UTC timestamp when the claim was drafted.
+  classification: internal
+  type: date-time
+  required: true
+indexes:
+- name: by-state-drafted
+  fields:
+  - state
+  - draftedAt
+  tenantScoped: false
+terms:
+- term/expense-claim
+- term/receipt-threshold

@@ -11,10 +11,6 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
 /// <summary>The backend placement check: every backend mark sits under the code folder its record's placement names, with a namespace that names the same path.</summary>
-/// <follows>litespec/core/model#match-each-backend-mark-to-its-folder</follows>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
-/// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
-/// <follows>litespec/core/backend-application#use-this-use-case-layout</follows>
 internal static class BackendPlacementChecks
 {
     /// <summary>The layer folders a use case holds its folder under: Application for its handler, WebApi for its endpoint, and Mcp for its tool.</summary>
@@ -346,14 +342,13 @@ internal static class BackendPlacementChecks
     {
         var useCase = Naming.Pascal(path.Name!);
         var expected = path.Aggregate is null
-            ? $"Application/UseCases/Module/{useCase}"
-            : $"Application/UseCases/{ExpectedAggregateFolder(model, path.Module!, path.Aggregate!)}/{useCase}";
+            ? $"Application/Module/{useCase}"
+            : $"Application/{ExpectedAggregateFolder(model, path.Module!, path.Aggregate!)}/{useCase}";
 
-        if (folders.Length == 4
-            && string.Equals(folders[1], "UseCases", StringComparison.OrdinalIgnoreCase)
+        if (folders.Length == 3
             && (path.Aggregate is null
-                ? string.Equals(folders[2], "Module", StringComparison.OrdinalIgnoreCase)
-                : SameAggregate(folders[2], path.Aggregate!)))
+                ? string.Equals(folders[1], "Module", StringComparison.OrdinalIgnoreCase)
+                : SameAggregate(folders[1], path.Aggregate!)))
         {
             return false;
         }
@@ -413,8 +408,7 @@ internal static class BackendPlacementChecks
 
         if (UseCaseLayerFolders.Contains(above))
         {
-            var aboveHome = string.Equals(above, "Application", StringComparison.OrdinalIgnoreCase) ? "Application/UseCases" : above;
-            findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{module}/{aboveHome}/{expected}/{useCase}/'.", mark.File, mark.Line, mark.RecordId));
+            findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[^1]}', but marks '{mark.RecordId}', so it belongs in '{module}/{above}/{expected}/{useCase}/'.", mark.File, mark.Line, mark.RecordId));
             return true;
         }
 
@@ -436,7 +430,7 @@ internal static class BackendPlacementChecks
 
         var home = layer is not null && UseCaseLayerFolders.Contains(layer)
             ? layer
-            : element.Kind == CodeKind.Endpoint ? "WebApi" : "Application/UseCases";
+            : element.Kind == CodeKind.Endpoint ? "WebApi" : "Application";
 
         findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{above}', but marks '{mark.RecordId}', so it belongs in '{module}/{home}/{expected}/{useCase}/'.", mark.File, mark.Line, mark.RecordId));
         return true;
@@ -505,7 +499,6 @@ internal static class BackendPlacementChecks
     /// <param name="path">The module, aggregate and name the record's folder path states.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <returns>True when the folder was reported, so the namespace stays silent for the same mark.</returns>
-    /// <follows>litespec/workspace/naming#place-each-trigger-with-what-it-runs</follows>
     private static bool CheckTriggerFolder(ProjectModel model, MarkedElement element, CodeMark mark, Record record, PlacementPath path, List<Finding> findings)
     {
         var homes = TriggerHomesOf(model, record).ToList();
@@ -550,7 +543,6 @@ internal static class BackendPlacementChecks
     /// <param name="element">The marked port interface or adapter whose folder is checked.</param>
     /// <param name="mark">The mark naming the external system the port talks to.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckPortPlacement(ProjectModel model, MarkedElement element, CodeMark mark, List<Finding> findings)
     {
         if (RawModulePath(model.Config, element.File) is not { } raw || raw.Length < 2)
@@ -685,7 +677,6 @@ internal static class BackendPlacementChecks
     /// <param name="readModel">The marked read model record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     /// <returns>True when the folder was reported, so the namespace stays silent for the same mark.</returns>
-    /// <follows>litespec/packs/dotnet/architecture#place-each-read-model-in-its-top-level-read-models-folder</follows>
     private static bool CheckReadModelPlacement(ProjectModel model, MarkedElement element, CodeMark mark, Record readModel, List<Finding> findings)
     {
         var path = PathOf(readModel);

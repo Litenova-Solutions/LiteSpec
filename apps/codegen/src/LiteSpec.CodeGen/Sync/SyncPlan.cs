@@ -21,7 +21,6 @@ namespace LiteSpec.Cli.Sync;
 ///     shared TypeScript refusal/permission tables for frontends with a client, and navigation,
 ///     capabilities, and screen contracts for Svelte frontends.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static partial class SyncPlan
 {
     /// <summary>One file the plan renders: its absolute path and its expected text.</summary>

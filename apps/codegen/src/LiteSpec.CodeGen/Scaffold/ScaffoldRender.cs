@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     the endpoint at the WebApi use case root with its request models in Requests and
 ///     its response models in Responses when a web entry point reaches it.
 /// </summary>
-/// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 static class ScaffoldRender
 {
     /// <summary>Renders every scaffold file of the plan, in write order.</summary>
@@ -23,7 +22,7 @@ static class ScaffoldRender
     {
         var names = NamesOf(plan);
         var moduleDir = Path.GetRelativePath(root, plan.ModuleProject);
-        string[] appLayers = plan.AggregateName is null ? ["UseCases", "Module"] : ["UseCases", names.Aggregates];
+        string[] appLayers = plan.AggregateName is null ? ["Module"] : [names.Aggregates];
         string[] webLayers = plan.AggregateName is null ? ["Module"] : [names.Aggregates];
         var appDir = Path.Combine([moduleDir, "Application", .. appLayers, plan.Stem]);
         var inputsDir = Path.Combine(appDir, "Inputs");
@@ -130,7 +129,7 @@ static class ScaffoldRender
         var segment = plan.AggregateName is null ? "Module" : aggregates;
         var message = plan.Stem + (plan.Kind == "command" ? "Command" : "Query");
         var result = plan.Stem + (plan.Kind == "command" ? "CommandResult" : "QueryResult");
-        var app = $"{plan.NamespaceBase}.Application.UseCases.{segment}.{plan.Stem}";
+        var app = $"{plan.NamespaceBase}.Application.{segment}.{plan.Stem}";
         var web = $"{plan.NamespaceBase}.WebApi.{segment}.{plan.Stem}";
         var domain = aggregates.Length == 0 ? $"{plan.NamespaceBase}.Domain" : $"{plan.NamespaceBase}.Domain.{aggregates}";
 
@@ -468,23 +467,16 @@ static class ScaffoldRender
         return lines;
     }
 
-    /// <summary>Renders a thin partial query handler companion with a commented ApplyCustomFilter stub, used when a query-handlers sync target is active.</summary>
+    /// <summary>Renders a thin partial query handler companion using LitePersist <c>IReadSession</c>.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="names">The computed namespaces and type names.</param>
     /// <param name="dialect">The persistence dialect of the query-handlers sync target, or null when the target names none.</param>
     /// <returns>The file lines.</returns>
     private static List<string> QueryHandlerCompanion(ScaffoldedUseCase plan, ScaffoldNames names, string? dialect)
     {
-        var marten = dialect switch
-        {
-            "marten-standard" or "marten-module-store" => true,
-            "relational" or "hybrid-sqlite" => false,
-            _ => string.Equals(plan.PersistenceOrm, "marten", StringComparison.OrdinalIgnoreCase),
-        };
-        var sourceType = marten ? "IMartenQueryable<TSource>" : "IQueryable<TSource>";
-
-        var lines = new List<string>
-        {
+        _ = dialect;
+        return
+        [
             $"using {names.Inputs};",
             "",
             $"namespace {names.App};",
@@ -493,17 +485,8 @@ static class ScaffoldRender
             ScaffoldNaming.ImplementsLine(plan.UseCaseId),
             $"internal sealed partial class {names.Message}Handler",
             "{",
-            $"    // partial void ApplyCustomFilter({names.Message} query, ref {sourceType} source);",
-        };
-
-        if (string.Equals(dialect, "hybrid-sqlite", StringComparison.Ordinal))
-        {
-            lines.Add($"    // partial void ApplyPostLoadFilter({names.Message} query, ref IEnumerable<TSource> rows);");
-        }
-
-        lines.Add("}");
-
-        return lines;
+            "}",
+        ];
     }
 
     /// <summary>Appends the command handler body: load the aggregate, call the act, and stage it.</summary>
@@ -682,32 +665,28 @@ static class ScaffoldRender
         return $"new {names.Result}({values})";
     }
 
-    /// <summary>Appends the query handler body: project the read through the configured read session or database context.</summary>
+    /// <summary>Appends the query handler body: project the read through LitePersist <c>IReadSession</c>.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="names">The computed namespaces and type names.</param>
     /// <param name="lines">The file lines built so far.</param>
     /// <returns>The complete file lines.</returns>
     private static List<string> QueryHandler(ScaffoldedUseCase plan, ScaffoldNames names, List<string> lines)
     {
-        var efCore = string.Equals(plan.PersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase);
-        var contextType = efCore ? "IReadDbContext" : "IQuerySession";
-        var paramName = efCore ? "readContext" : "session";
-        var fieldName = efCore ? "_readContext" : "_session";
-        var role = efCore ? "read database context" : "read session";
-
+        _ = plan;
+        lines.Insert(0, "using LitePersist.Abstractions.Sessions;");
         lines.Add($"internal sealed class {names.Message}Handler : IQueryHandler<{names.Message}, {names.Result}>");
         lines.Add("{");
-        lines.Add($"    /// <summary>The {role} the handler projects through.</summary>");
-        lines.Add($"    private readonly {contextType} {fieldName};");
+        lines.Add("    /// <summary>The LitePersist read session the handler projects through.</summary>");
+        lines.Add("    private readonly IReadSession _readSession;");
         lines.Add("");
         lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{names.Message}Handler\"/> class.</summary>");
-        lines.Add($"    /// <param name=\"{paramName}\">The {role} the handler projects through.</param>");
-        lines.Add($"    public {names.Message}Handler({contextType} {paramName})");
+        lines.Add("    /// <param name=\"readSession\">The LitePersist read session the handler projects through.</param>");
+        lines.Add($"    public {names.Message}Handler(IReadSession readSession)");
         lines.Add("    {");
-        lines.Add($"        {fieldName} = {paramName};");
+        lines.Add("        _readSession = readSession;");
         lines.Add("    }");
         lines.Add("");
-        lines.Add($"    /// <summary>Handles the query: projects the {role} into the result.</summary>");
+        lines.Add("    /// <summary>Handles the query: projects the read session into the result.</summary>");
         lines.Add("    /// <param name=\"query\">The query to handle.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>The query result.</returns>");

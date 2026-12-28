@@ -5,13 +5,10 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Maintain.Validate.Repository;
 
-/// <summary>The link check: every relative link in a page resolves to a file, and every record link names a record that exists.</summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
+/// <summary>The link check: every relative Markdown link and heading anchor resolves to an existing target.</summary>
 internal sealed partial class LinkValidator
 {
-    /// <summary>
-    ///     Initializes a new instance of the <see cref="LinkValidator"/> class.
-    /// </summary>
+    /// <summary>Initializes a new instance of the <see cref="LinkValidator"/> class.</summary>
     /// <param name="context">The shared validation context.</param>
     public LinkValidator(ValidationContext context)
     {
@@ -21,37 +18,25 @@ internal sealed partial class LinkValidator
     /// <summary>Gets the shared validation context.</summary>
     private ValidationContext Context { get; }
 
-    // A record citation as a link target: a record type, a slash, and the record
-    // name. The book resolves it to the record file.
     /// <summary>The pattern of a record identifier link target.</summary>
     internal static readonly Regex RecordLinkTarget = new(
         $"^(?:{string.Join("|", RecordTypes.All.OrderBy(kind => kind, StringComparer.Ordinal).Select(Regex.Escape))})/[A-Za-z0-9][A-Za-z0-9._-]*$",
         RegexOptions.Compiled);
 
-    /// <summary>Checks that every link and anchor in the given files resolves.</summary>
-    /// <param name="files">The files to check.</param>
-    internal void CheckLinks(List<string> files) => CheckLinks(files, null);
-
     /// <summary>Checks that every link and anchor in the given files resolves, reusing pages a caller already read.</summary>
     /// <param name="files">The files to check.</param>
     /// <param name="sharedReaders">The read pages by repository-relative path, or null to read every file here.</param>
-    internal void CheckLinks(List<string> files, IReadOnlyDictionary<string, PageReader>? sharedReaders)
+    internal void CheckLinks(List<string> files, IReadOnlyDictionary<string, PageReader>? sharedReaders = null)
     {
         var root = Context.Root;
         var add = Context.Add;
-        var known = RecordsValidator.OwnRecordIds(root);
-        known.UnionWith(RecordsValidator.ExampleRecordIds(root));
 
-        // A file outside the shared reads is read on first use and kept for the rest of
-        // this check, so an anchor target linked from many pages parses once.
         var fallback = new ConcurrentDictionary<string, PageReader>(StringComparer.Ordinal);
         PageReader ReaderFor(string file) =>
             sharedReaders is not null && sharedReaders.TryGetValue(PathText.Relative(root, file), out var shared)
                 ? shared
                 : fallback.GetOrAdd(file, path => PageReader.Parse(FileText.ReadText(path)));
 
-        // Each file's findings stay in its own slot and merge in file order afterward,
-        // so the parallel reads never reorder the diagnostics.
         var slots = new List<StandardsDiagnostic>?[files.Count];
         Parallel.ForEach(Enumerable.Range(0, files.Count), index =>
         {
@@ -73,14 +58,6 @@ internal sealed partial class LinkValidator
                 var targetPart = parts[0];
                 var anchor = parts.Length > 1 ? parts[1] : "";
 
-                // A link whose target is a known record identifier cites that record;
-                // the book resolves it, so the file check below does not apply. An
-                // unknown identifier falls through and reports as a broken link.
-                if (targetPart.Length > 0 && RecordLinkTarget.IsMatch(targetPart) && known.Contains(targetPart))
-                {
-                    continue;
-                }
-
                 if (!TryDecodeURIComponent(targetPart, out var decoded))
                 {
                     Refuse(link.Line, MaintainerDiagnostics.Codes.LinkBroken, $"link target '{href}' holds a malformed percent escape");
@@ -96,7 +73,7 @@ internal sealed partial class LinkValidator
                     continue;
                 }
 
-                if (anchor.Length > 0 && (File.Exists(target) || Directory.Exists(target)) && target.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                if (anchor.Length > 0 && File.Exists(target) && target.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
                 {
                     var targetReader = ReaderFor(target);
                     if (!targetReader.Anchors.Contains(anchor))

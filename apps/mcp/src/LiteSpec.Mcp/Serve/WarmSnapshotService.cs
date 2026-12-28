@@ -18,7 +18,6 @@ namespace LiteSpec.Cli.Serve;
 ///     debouncing, immutable snapshot publication, and per-record freshness delta
 ///     computation for both <see cref="ServeModel"/> and <c>BookLive</c>.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed class WarmSnapshotService : IDisposable
 {
     /// <summary>The default quiet time after the last watched change before rebuilding, in milliseconds.</summary>
@@ -305,16 +304,19 @@ sealed class WarmSnapshotService : IDisposable
 
                 try
                 {
-                    var home = LiteSpecHome.RequireRoot();
-                    var manifest = LiteSpecHome.ReadManifest(home);
-                    var backend = StackSelection.Stacks(manifest)
-                        .FirstOrDefault(stack => stack.Kind == "backend" && basis.Config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
-                        ?.Id ?? "";
-                    var catalog = ProvisionCatalog.Load(home, manifest, basis.Config.Shape, basis.Config.Stacks, basis.Config.Extensions);
+                    JsonObject? manifest = null;
+                    var backend = basis.Config.Stacks.Contains("dotnet", StringComparer.OrdinalIgnoreCase) ? "dotnet" : "";
+                    if (LiteSpecHome.Root is { } home)
+                    {
+                        manifest = LiteSpecHome.ReadManifest(home);
+                        backend = StackSelection.Stacks(manifest)
+                            .FirstOrDefault(stack => stack.Kind == "backend" && basis.Config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
+                            ?.Id ?? backend;
+                    }
+
                     var conventions = ConventionFiles.Load(basis.Config);
                     var waivers = WaiverFiles.Load(basis.Config, DateOnly.FromDateTime(DateTime.UtcNow));
-                    var index = ProvisionRecordIndex.Load(basis.Config);
-                    bundle = new ServeModel.JudgmentBundle(catalog, manifest, conventions, waivers, index, backend);
+                    bundle = new ServeModel.JudgmentBundle(manifest, conventions, waivers, backend);
                 }
                 catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException or JsonException or JsonTextException)
                 {

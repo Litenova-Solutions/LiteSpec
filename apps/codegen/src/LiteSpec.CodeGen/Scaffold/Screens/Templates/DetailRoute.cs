@@ -3,7 +3,6 @@ using LiteSpec.Cli.Sync;
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of a detail screen: a DetailPage whose record the route fills from the read query.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class DetailRoute
 {
     /// <summary>Renders the detail route.</summary>

@@ -4,7 +4,6 @@ namespace LiteSpec.Cli.Rules;
 ///     A glob over consumer-relative paths: <c>*</c> crosses no folder and
 ///     <c>**</c> crosses folders. Convention scopes and waiver paths use it.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal static class Glob
 {
     /// <summary>Whether the glob matches the path.</summary>

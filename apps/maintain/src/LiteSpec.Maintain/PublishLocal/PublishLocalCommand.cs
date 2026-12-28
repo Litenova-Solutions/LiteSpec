@@ -13,7 +13,6 @@ namespace LiteSpec.Maintain.PublishLocal;
 ///     feed, moves a consumer onto that build, and restores its tool and its npm package,
 ///     or pins the consumer to a CI-published dev version instead of packing locally.
 /// </summary>
-/// <follows>litespec/core/release#run-one-litespec-build</follows>
 static class PublishLocalCommand
 {
     /// <summary>The command's usage text.</summary>

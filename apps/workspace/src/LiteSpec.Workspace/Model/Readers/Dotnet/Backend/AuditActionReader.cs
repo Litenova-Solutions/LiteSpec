@@ -5,7 +5,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>Reads the audit action literal each message class declares.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class AuditActionReader
 {
     /// <summary>

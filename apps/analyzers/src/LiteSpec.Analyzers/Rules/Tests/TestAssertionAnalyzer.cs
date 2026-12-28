@@ -13,7 +13,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Tests;
 
 /// <summary>LS4001: a test method contains at least one assertion, directly or in a step it calls.</summary>
-/// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestAssertionAnalyzer : LayerAnalyzer
 {
@@ -274,21 +273,21 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         typeName is "Assert" or "Expect" or "SmtSolver" or "StateMachine" or "OutboxDriver"
         || (typeName?.EndsWith("Assertions", StringComparison.Ordinal) ?? false);
 
-    /// <summary>Returns true when the type is an assertion library type by name or by AwesomeAssertions or FluentAssertions namespace; otherwise false.</summary>
+    /// <summary>Returns true when the type is an assertion library type by name or by LiteVerify namespace; otherwise false.</summary>
     /// <param name="type">The containing type under inspection, or null when the target has none.</param>
     /// <returns>True when the type belongs to an assertion library; otherwise false.</returns>
     private static bool IsAssertionLibraryType(INamedTypeSymbol? type) =>
         type is not null
         && (IsAssertionLibraryType(type.Name) || IsAssertionLibraryNamespace(type.ContainingNamespace));
 
-    /// <summary>Returns true when the namespace is or sits under AwesomeAssertions or FluentAssertions; otherwise false.</summary>
+    /// <summary>Returns true when the namespace is or sits under LiteVerify; otherwise false.</summary>
     /// <param name="namespaceSymbol">The namespace under inspection, or null.</param>
     /// <returns>True when the namespace belongs to an assertion library; otherwise false.</returns>
     private static bool IsAssertionLibraryNamespace(INamespaceSymbol? namespaceSymbol)
     {
         for (var current = namespaceSymbol; current is { IsGlobalNamespace: false }; current = current.ContainingNamespace)
         {
-            if (current.Name is "LiteVerify" or "AwesomeAssertions" or "FluentAssertions")
+            if (current.Name is "LiteVerify")
             {
                 return true;
             }

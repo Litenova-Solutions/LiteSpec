@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Rulebooks;
 
 /// <summary>LS2039: a variant set holds only rows built through its model's constructors.</summary>
-/// <follows>litespec/core/rulebooks#keep-variant-sets-free-of-logic</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class VariantSetLogicAnalyzer : LayerAnalyzer
 {

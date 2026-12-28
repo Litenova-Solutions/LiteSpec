@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS2095: a Domain declaration carries no serialization or persistence attribute. Json-prefixed, Bson-prefixed, Column, Table, Key, ForeignKey, Index, NotMapped, and Serializable attributes are refused on types, properties, fields, methods, and parameters inside Domain.</summary>
-/// <follows>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainSerializationAttributeAnalyzer : LayerAnalyzer
 {

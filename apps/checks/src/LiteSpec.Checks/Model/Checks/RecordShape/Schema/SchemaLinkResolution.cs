@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 
 /// <summary>The schema reference resolution: every link names a record of the type its field allows, every use-case step cites only rules, results, settings and events, and every fragment names an operation its system holds.</summary>
-/// <follows>litespec/core/model#write-links-on-the-record-that-points</follows>
 internal static class SchemaLinkResolution
 {
     /// <summary>Reports each link whose target record type the linking field forbids.</summary>

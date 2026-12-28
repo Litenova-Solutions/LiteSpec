@@ -4,7 +4,6 @@ namespace LiteSpec.Model;
 ///     One finding code: its check level, the record layer it governs, whether it ties that layer
 ///     to the records, the extension that adds it, what it means, and how to fix it. <see cref="FindingCodes" /> holds every code the tools emit.
 /// </summary>
-/// <follows>litespec/core/language#name-each-finding-code-by-subject-and-problem</follows>
 public sealed class FindingCode
 {
     /// <summary>Initializes a new instance of the <see cref="FindingCode" /> class.</summary>

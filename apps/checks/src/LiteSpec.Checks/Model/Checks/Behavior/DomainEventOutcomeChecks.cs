@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model.Checks.Behavior;
 ///     translating event or a read model projection, or states that nothing consumes it,
 ///     but never both and never neither.
 /// </summary>
-/// <follows>litespec/core/outbox#decide-every-domain-event-outcome</follows>
 internal static class DomainEventOutcomeChecks
 {
     /// <summary>Reports each domain event with no decided outcome, and each ignored event a consumer names.</summary>

@@ -6,7 +6,6 @@ namespace LiteSpec.Cli.Model.Readers;
 /// <summary>
 ///     Reads one run across several result formats. Absent when no reader finds a result file.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed class CombinedTestRunReader : ITestRunReader
 {
     /// <summary>The readers, one per result format, in the order their runs merge.</summary>

@@ -12,11 +12,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     runbook and carries its measure's numbers, every quality requirement is
 ///     watched, and every operations file points at its decision.
 /// </summary>
-/// <follows>litespec/ext/delivery#name-the-requirement-and-runbook-on-every-alert</follows>
-/// <follows>litespec/ext/delivery#tie-alert-thresholds-to-requirement-measures</follows>
-/// <follows>litespec/ext/delivery#cover-every-quality-requirement-with-an-alert-or-a-check</follows>
-/// <follows>litespec/ext/delivery#link-each-operations-file-to-its-decision</follows>
-/// <follows>litespec/core/automation#write-every-runbook-to-run-or-recover</follows>
 internal static class OperationsChecks
 {
     /// <summary>Runs alert-link-missing, alert-threshold-drift, quality-alert-missing, runbook-section-missing and the operations-file marks.</summary>
@@ -222,23 +217,16 @@ internal static class OperationsChecks
         var name = $"Operations file '{relative}'";
         var id = mark.Id;
 
+        if (RuleCatalog.Find(id) is not null)
+        {
+            return;
+        }
+
         if (id.StartsWith("litespec/", StringComparison.Ordinal))
         {
-            if (!Provisions.IsProvisionId(id) || (model.Provisions.Count > 0 && !model.Provisions.Contains(id)))
+            if (!Provisions.IsProvisionId(id))
             {
-                findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no provision of the carried release.", mark.File, mark.Line, id));
-            }
-            else if (model.AppliedPages.Count > 0
-                && Provisions.Parse(id) is { } parsed
-                && !model.AppliedPages.Contains("docs/" + parsed.Page + ".md"))
-            {
-                findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which sits on a page the project's stacks and extensions do not apply.", mark.File, mark.Line, id));
-            }
-            else if (model.AppliedProvisions.Count > 0
-                && Provisions.Parse(id) is { }
-                && !model.AppliedProvisions.Contains(id))
-            {
-                findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which a selected extension replaces.", mark.File, mark.Line, id));
+                findings.Add(new Finding("mark-unknown", $"{name} follows '{id}', which matches no rule of the carried release.", mark.File, mark.Line, id));
             }
 
             return;

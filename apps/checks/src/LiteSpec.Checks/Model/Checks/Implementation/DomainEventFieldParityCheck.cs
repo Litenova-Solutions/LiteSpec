@@ -16,7 +16,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     positional or declared property per declared field, with no property left
 ///     undocumented.
 /// </summary>
-/// <follows>litespec/packs/dotnet/domain#raise-immutable-domain-facts</follows>
 internal static class DomainEventFieldParityCheck
 {
     /// <summary>Reports domain-event-field-drift.</summary>

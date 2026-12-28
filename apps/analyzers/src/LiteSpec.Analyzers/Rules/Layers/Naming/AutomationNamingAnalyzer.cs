@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Naming;
 
 /// <summary>LS2007: a reaction or job names its trigger.</summary>
-/// <follows>litespec/workspace/naming#use-architectural-suffixes</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AutomationNamingAnalyzer : LayerAnalyzer
 {

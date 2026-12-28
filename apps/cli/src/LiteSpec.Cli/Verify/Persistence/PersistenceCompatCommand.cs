@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Verify.Persistence;
 ///     The <c>litespec verify persistence-compat</c> command: runs the consumer persistence
 ///     harness and reports the stored snapshots that no longer read through the current serializer.
 /// </summary>
-/// <follows>litespec/core/backend-persistence#evolve-stored-document-contracts-explicitly</follows>
 internal static class PersistenceCompatCommand
 {
     /// <summary>The usage text for the persistence compatibility command, printed on help and on usage errors.</summary>

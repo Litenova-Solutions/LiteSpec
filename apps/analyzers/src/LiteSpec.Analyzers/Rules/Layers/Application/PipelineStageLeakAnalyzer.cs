@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2086: command and query handlers never inject pipeline-owned authorization or audit trail collaborators.</summary>
-/// <follows>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 #pragma warning disable SA1600, SA1611, SA1615
 public sealed class PipelineStageLeakAnalyzer : LayerAnalyzer

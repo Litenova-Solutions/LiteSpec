@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Model.Tests;
 
 /// <summary>The latest test run, read from result files.</summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed class TestRun
 {
     /// <summary>Gets the files read, relative to the root.</summary>

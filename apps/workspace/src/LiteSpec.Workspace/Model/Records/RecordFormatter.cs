@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model.Records;
 /// <summary>
 ///     Rewrites every record file into canonical form, leaving all other files untouched.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class RecordFormatter
 {
     /// <summary>

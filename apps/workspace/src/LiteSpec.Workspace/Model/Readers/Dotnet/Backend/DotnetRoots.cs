@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>Every dotnet installation root that exists on disk, in lookup order.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class DotnetRoots
 {
     /// <summary>Every dotnet root that exists on disk: the environment roots, the dotnet on PATH, then the standard locations.</summary>

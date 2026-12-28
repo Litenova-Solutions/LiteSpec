@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Rules;
 ///     <c>.litespec/intent/directions/</c>, printed on core design targets so an author weighs
 ///     future growth before fixing a core model, stored shape, contract, rulebook, or decision.
 /// </summary>
-/// <follows>litespec/core/principles#weigh-declared-directions-on-core-changes</follows>
 internal static class RulesDirections
 {
     /// <summary>Record artifacts whose shape commits a core model, contract, rulebook, or decision.</summary>

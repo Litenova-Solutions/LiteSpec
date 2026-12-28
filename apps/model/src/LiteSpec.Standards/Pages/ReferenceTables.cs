@@ -10,7 +10,6 @@ namespace LiteSpec.Standards;
 ///     record folder table and the manifest pin table. The generator writes them and the freshness
 ///     gate compares them, so a checked-in table and its check cannot disagree.
 /// </summary>
-/// <follows>litespec/core/authoring#regenerate-the-provision-index</follows>
 public static class ReferenceTables
 {
     /// <summary>The generated finding code page, relative to the repository root.</summary>

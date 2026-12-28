@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Model.Screens;
 ///     mistyped mark fails the type check, and the <c>proves</c> helper a
 ///     browser test annotates with.
 /// </summary>
-/// <follows>litespec/packs/svelte/structure#generate-the-records-file-into-the-frame</follows>
 static class FrontendRecords
 {
     /// <summary>How long a single-line union may run before each id takes its own line.</summary>

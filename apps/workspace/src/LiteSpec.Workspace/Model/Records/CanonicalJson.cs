@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model.Records;
 ///     numbers written by value, so the semantic hash and the contract-break comparison read
 ///     the same bytes for the same meaning.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 static class CanonicalJson
 {
     /// <summary>The canonical text of one JSON value, with no field left out.</summary>

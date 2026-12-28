@@ -3,7 +3,6 @@ using LiteSpec.Cli.Sync;
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of a form screen: a FormPage whose fields come from the command the screen submits.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class FormRoute
 {
     /// <summary>Renders the form route.</summary>

@@ -1,0 +1,21 @@
+type: decision
+id: decision/0001-postgresql-litepersist
+title: Store Expense Claims in PostgreSQL with LitePersist
+summary: Use PostgreSQL 18 and LitePersist document maps for all Spending persistence.
+kind: package
+context: >-
+  __PROJECT__ needs durable transactional storage with indexed queries, unique
+  constraints, and zero runtime reflection on .NET 11.
+options:
+- name: PostgreSQL 18 with LitePersist
+  pros: Source-generated document maps with zero runtime reflection and native LiteBus unit-of-work commits.
+  cons: Requires PostgreSQL 18 for local development and integration verification.
+- name: Hand-written raw SQL repositories
+  pros: Full manual control over every SQL statement.
+  cons: Requires repetitive JSON serialization and mapping boilerplate per aggregate.
+choice: PostgreSQL 18 with LitePersist
+consequences: >-
+  All aggregates use IDocumentMap with LitePersist.SourceGen and LiteBus
+  unit-of-work commits; local development and verification run on PostgreSQL 18.
+reopenedWhen: >-
+  Another database engine becomes a contractual requirement for a deployment target.

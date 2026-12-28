@@ -10,10 +10,6 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     release, the stack names and the extension selections against the
 ///     pinned manifest.
 /// </summary>
-/// <follows>litespec/core/authoring#record-the-reviewed-litespec-release</follows>
-/// <follows>litespec/core/scope#select-a-size-a-shape-and-stacks</follows>
-/// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
-/// <follows>litespec/core/scope#record-selected-extensions</follows>
 static class ManifestSelectionChecks
 {
     /// <summary>The frontend stacks assumed when no manifest is present.</summary>
@@ -89,7 +85,7 @@ static class ManifestSelectionChecks
             {
                 run.Err(new Finding(
                     "stack-invalid",
-                    $"stack '{stack}' is not a stack the pinned LiteSpec release ships [litespec/core/scope#select-a-size-a-shape-and-stacks]",
+                    $"stack '{stack}' is not a stack the pinned LiteSpec release ships",
                     projectFile,
                     1,
                     null));
@@ -110,7 +106,7 @@ static class ManifestSelectionChecks
                 {
                     run.Err(new Finding(
                         "stack-invalid",
-                        $"shape 'client-only' names backend stack '{backend}'; a client-only project names no backend stack [litespec/core/scope#select-a-size-a-shape-and-stacks]",
+                        $"shape 'client-only' names backend stack '{backend}'; a client-only project names no backend stack",
                         projectFile,
                         1,
                         null));
@@ -120,7 +116,7 @@ static class ManifestSelectionChecks
             {
                 run.Err(new Finding(
                     "stack-invalid",
-                    $"stacks name {backends.Count} backend stacks; name exactly one of {string.Join(", ", backendIds)} [litespec/core/scope#select-a-size-a-shape-and-stacks]",
+                    $"stacks name {backends.Count} backend stacks; name exactly one of {string.Join(", ", backendIds)}",
                     projectFile,
                     1,
                     null));
@@ -136,7 +132,7 @@ static class ManifestSelectionChecks
                     {
                         run.Err(new Finding(
                             "stack-invalid",
-                            $"stack '{stack}' requires '{required}', which the project does not name in stacks [litespec/core/scope#select-a-size-a-shape-and-stacks]",
+                            $"stack '{stack}' requires '{required}', which the project does not name in stacks",
                             projectFile,
                             1,
                             null));
@@ -159,7 +155,7 @@ static class ManifestSelectionChecks
                 {
                     run.Err(new Finding(
                         "stack-invalid",
-                        $"frontend stack '{stack}' pairs only with {string.Join(", ", pairs)}, not with backend stack '{backend}' [litespec/core/scope#select-a-size-a-shape-and-stacks]",
+                        $"frontend stack '{stack}' pairs only with {string.Join(", ", pairs)}, not with backend stack '{backend}'",
                         projectFile,
                         1,
                         null));
@@ -192,20 +188,20 @@ static class ManifestSelectionChecks
                     }
                     else
                     {
-                        // An extension under a stack folder supports that stack only;
-                        // under docs/ext/ it supports every stack. Selecting it without
-                        // its stack applies nothing it states.
-                        var path = JsonValues.AsString((shipped as JsonObject)?["path"]);
+                        // An extension under <stack>/ext/ supports that stack only;
+                        // extensions elsewhere support every stack. Selecting a
+                        // stack-scoped extension without its stack applies nothing.
+                        var path = JsonValues.AsString((shipped as JsonObject)?["path"])?.Split('#')[0];
 
-                        if (path is not null && !IsUnder(path, "docs/ext"))
+                        if (path is not null && path.Contains("/ext/", StringComparison.Ordinal))
                         {
-                            var supported = stacks.Where(stack => IsUnder(path, stack.Folder)).Select(stack => stack.Id).OrderBy(id => id, StringComparer.Ordinal).ToList();
+                            var supported = stacks.Where(stack => IsUnder(path, stack.Folder + "/ext")).Select(stack => stack.Id).OrderBy(id => id, StringComparer.Ordinal).ToList();
 
                             if (supported.Count > 0 && !named.Any(supported.Contains))
                             {
                                 run.Err(new Finding(
                                     "extension-invalid",
-                                    $"extensions '{selection.IdText}' supports only the {string.Join(", ", supported)} stack, which the project does not name in stacks [litespec/core/scope#select-a-size-a-shape-and-stacks]",
+                                    $"extensions '{selection.IdText}' supports only the {string.Join(", ", supported)} stack, which the project does not name in stacks",
                                     projectFile,
                                     1,
                                     null));

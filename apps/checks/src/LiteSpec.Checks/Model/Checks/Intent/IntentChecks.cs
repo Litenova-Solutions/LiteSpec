@@ -9,11 +9,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Intent;
 
 /// <summary>The Intent checks: a problem is an outside pain with evidence, an actor is a person, organization or system named from a flow, a problem, an access position or a represented external system, and a goal is moved by a flow, a process or a quality requirement.</summary>
-/// <follows>litespec/core/intent#admit-only-outside-pains-as-problems</follows>
-/// <follows>litespec/core/intent#grade-problem-evidence-by-kind</follows>
-/// <follows>litespec/core/intent#name-every-actor-from-a-flow-a-problem-or-an-access-position</follows>
-/// <follows>litespec/core/intent#move-every-goal-with-a-flow-or-a-quality-requirement</follows>
-/// <follows>litespec/core/intent#define-each-recurring-capitalized-phrase</follows>
 internal static class IntentChecks
 {
     /// <summary>The field recording whether an actor belongs to the team building and running the product.</summary>

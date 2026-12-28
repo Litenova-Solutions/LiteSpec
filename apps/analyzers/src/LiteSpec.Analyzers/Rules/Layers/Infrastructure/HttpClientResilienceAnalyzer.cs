@@ -12,7 +12,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
 /// <summary>LS2068: production code never constructs a raw HttpClient, and every AddHttpClient registration in a port adapter folder or Platform configures an explicit Timeout and a resilience handler.</summary>
-/// <follows>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class HttpClientResilienceAnalyzer : LayerAnalyzer
 {

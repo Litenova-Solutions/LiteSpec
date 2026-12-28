@@ -21,7 +21,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     effective dates and decimal values. A rule table whose rows name no variant
 ///     varies by nothing and holds no variant-set code to compare.
 /// </summary>
-/// <follows>litespec/core/rulebooks#keep-variant-sets-free-of-logic</follows>
 internal static class RuleTableCodeParityCheck
 {
     /// <summary>An ISO calendar date as text.</summary>

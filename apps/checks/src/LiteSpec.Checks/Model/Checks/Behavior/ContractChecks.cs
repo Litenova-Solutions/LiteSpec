@@ -10,11 +10,6 @@ using static LiteSpec.Cli.Model.Checks.Behavior.Contracts.ContractPartResolution
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The contract checks: each use-case input and each integration-event payload field holds a known type and its required flag, a claim-shaped input is not taken from a caller of an authenticated entry point, a module event selects only fields its translated domain event carries, each entry point states a known auth kind, and each identifies naming an aggregate part resolves to a declared identified part.</summary>
-/// <follows>litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification</follows>
-/// <follows>litespec/core/use-cases#mark-every-provider-verified-input</follows>
-/// <follows>litespec/core/use-cases#type-every-output-field</follows>
-/// <follows>litespec/core/edges#describe-every-integration-event-the-product-sends-or-receives</follows>
-/// <follows>litespec/core/access#authenticate-every-caller-through-a-declared-authentication-kind</follows>
 internal static class ContractChecks
 {
     /// <summary>The contract field types a use-case input or an integration-event payload field may carry.</summary>

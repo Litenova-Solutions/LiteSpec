@@ -17,7 +17,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     statement stands alone on it. Fix All removes every reported direct
 ///     commit in scope.
 /// </summary>
-/// <follows>litespec/core/backend-persistence#commit-each-command-pipeline-once</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(RemoveDirectCommitCodeFixProvider))]
 [Shared]
 public sealed class RemoveDirectCommitCodeFixProvider : CodeFixProvider

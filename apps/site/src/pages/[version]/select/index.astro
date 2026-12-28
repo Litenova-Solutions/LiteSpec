@@ -2,8 +2,6 @@
 /* The project selection page: /[version]/select/. Static HTML with defaults,
    plus the SelectForm island for live updates. */
 import fs from "node:fs";
-import { breadcrumbs, pageTitle, webPage } from "../../../lib/seo";
-import { readingTime } from "../../../lib/nav";
 import path from "node:path";
 import { parse } from "yaml";
 import Base from "../../../layouts/Base.astro";
@@ -17,17 +15,21 @@ import {
   loadAgentProtocolRegion,
   siteDefaultStacks,
 } from "../../../lib/agent-protocol";
+import { describe as describePage } from "../../../lib/agent-text";
+import { pageOrder, readingTime } from "../../../lib/nav";
+import { breadcrumbs, pageTitle, webPage } from "../../../lib/seo";
 import {
-  root,
-  version,
-  manifest,
-  selections,
-  selectionKey,
   backendStacks,
-  frontendStacks,
   extensionStack,
+  frontendStacks,
+  manifest,
   pageByFile,
   pageUrl,
+  root,
+  rulesUrl,
+  selectionKey,
+  selections,
+  version,
 } from "../../../lib/spec";
 
 export function getStaticPaths() {
@@ -44,8 +46,6 @@ interface PresetFile {
   stacks?: string[];
 }
 
-// The form picks the stack pages a project applies, so it offers the presets that name stacks;
-// the records preset names none and is set up by `litespec init` alone.
 const presets = fs
   .readdirSync(path.join(root, "templates/presets"))
   .filter((file) => file.endsWith(".yaml"))
@@ -59,7 +59,7 @@ const presets = fs
 const extensions = Object.entries(manifest.extensions)
   .map(([id, ext]) => ({
     id,
-    title: pageByFile(ext.path)?.title ?? id,
+    title: pageByFile(ext.path.split("#")[0])?.title ?? id,
     activationScope: ext.activationScope ?? "project",
     stack: extensionStack(id),
   }))
@@ -76,46 +76,53 @@ const defaultShape = SITE_DEFAULT_SHAPE;
 const [defaultBackend = "", defaultFrontend = ""] = siteDefaultStacks();
 const agentProtocolRegion = loadAgentProtocolRegion();
 
-// The learn pages in the reading order their index states, each with a
-// reading time at 220 words a minute.
-const learnIndex = pageByFile("docs/learn/README.md");
-const readingOrder = [...(learnIndex?.markdown ?? "").matchAll(/^- \[[^\]]+\]\(([a-z0-9-]+)\.md\): (.+)$/gm)]
-  .map((match) => ({ page: pageByFile(`docs/learn/${match[1]}.md`), note: match[2] }))
-  .filter((entry) => entry.page !== undefined)
-  .map((entry) => ({
-    title: entry.page!.title,
-    url: pageUrl(entry.page!),
-    note: entry.note.replace(/^./, (c) => c.toUpperCase()),
-    minutes: readingTime(entry.page!),
-  }));
+const readingOrder = pageOrder("docs/start").map((page) => ({
+  title: page.title,
+  url: pageUrl(page),
+  note: describePage(page)
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1"),
+  minutes: readingTime(page),
+}));
 const readingMinutes = readingOrder.reduce((sum, entry) => sum + entry.minutes, 0);
 
 const starterPrompt = [
   `Read ${siteOrigin}/llms.txt. Pick the selection index that matches this project's shape and stacks,`,
-  "then fetch only the pages each task touches.",
+  "then fetch only the pages each task touches and use `dotnet litespec explain <rule-id>` for diagnostics.",
 ].join("\n");
 
-const skillCommand = `${SITE_DEFAULT_COMMAND} skill add`;
+const syncCommand = `${SITE_DEFAULT_COMMAND} sync`;
+const serveCommand = `${SITE_DEFAULT_COMMAND} serve`;
 
 const title = pageTitle("Use with Agents");
 const description =
-  "Set up an AI coding agent to follow LiteSpec: pick the core and stack packs your project uses, install the skill, and verify each change with the rules and the model check.";
+  "Configure AI coding agents for LiteSpec: generate your AGENTS.md block, sync design skills, and connect to the warm CLI daemon and MCP server.";
 ---
 
-<Base title={title} description={description} active="agents" jsonLd={[webPage({ title: "Use with Agents", description, path: `/${version}/select/` }), breadcrumbs([{ name: "LiteSpec", path: "/" }, { name: "Use with Agents", path: `/${version}/select/` }])]}>
+<Base
+  title={title}
+  description={description}
+  active="agents"
+  jsonLd={[
+    webPage({ title: "Use with Agents", description, path: `/${version}/select/` }),
+    breadcrumbs([
+      { name: "LiteSpec", path: "/" },
+      { name: "Use with Agents", path: `/${version}/select/` },
+    ]),
+  ]}
+>
   <div class="select-page">
     <h1>Use with Agents</h1>
     <p class="select-lead">
-      An AI coding agent follows LiteSpec only when it reads the rules before it writes code. Every LiteSpec page is
-      published as plain Markdown that an agent can fetch. This page sets that up: answer four questions about your
-      project and commit the block they produce to its <code>AGENTS.md</code> file, which agents read at the start of
-      every session, or read how LiteSpec works and start one session with a prompt.
+      LiteSpec gives AI coding agents a deterministic feedback loop: an <code>AGENTS.md</code> project contract,
+      synced design skills, compile-time Roslyn analyzers, a sub-150 ms CLI check daemon, and a warm five-tool MCP
+      server. Configure your stack below or start directly with a one-session prompt.
     </p>
     <nav class="select-nav" aria-label="On this page">
       <a href="#set-up">Set Up Your Project</a>
       <a href="#how-it-works">How It Works</a>
     </nav>
-    <section class="select-section" aria-labelledby="set-up-heading">
+    <section class="select-section" id="set-up" aria-labelledby="set-up-heading">
       <h2 id="set-up-heading">Set Up Your Project</h2>
       <ol class="steps">
         <SelectForm
@@ -134,21 +141,22 @@ const description =
         />
       </ol>
     </section>
-    <section class="select-section" aria-labelledby="how-it-works-heading">
+    <section class="select-section" id="how-it-works" aria-labelledby="how-it-works-heading">
       <h2 id="how-it-works-heading">How It Works</h2>
       <p>
-        Projects selecting the <code>svelte</code> stack can browse live previews, copy-in source, and install commands in the <a href={`/${version}/ui-registry/`}>UI Registry</a>, and install blocks offline with <code>litespec ui registry add</code>.
+        Projects selecting the <code>svelte</code> stack can browse live previews, copy-in source, and install commands
+        in the <a href={`/${version}/ui-registry/`}>UI Registry</a>, and install blocks offline with
+        <code>litespec ui registry add</code>.
       </p>
       <ol class="steps">
         <li class="step">
           <span class="step-n" aria-hidden="true">1</span>
           <div class="step-body">
             <div class="step-head">
-              <h2>Read the Learn Pages</h2>
+              <h2>Read the Start Guides</h2>
               <p>
-                The agent applies the rules, but you decide what it may do on its own and you review what it brings back.
-                These {readingOrder.length} pages explain the rules and how LiteSpec's parts fit together, in reading
-                order. They take about {readingMinutes} minutes in all.
+                These {readingOrder.length} guides walk through the four-layer contract, tool installation, the Claimwick
+                quickstart, and one complete golden slice. They take about {readingMinutes} minutes in total.
               </p>
             </div>
             <ol class="reading">
@@ -170,9 +178,8 @@ const description =
             <div class="step-head">
               <h2>Start a Session with One Prompt</h2>
               <p>
-                Paste this prompt into an agent session to try LiteSpec without setting anything up. The agent reads the
-                site index, picks the selection index that matches your project's shape and stacks, and fetches only the
-                pages each task needs. The setup lasts for that session only.
+                Paste this prompt into an agent session to explore LiteSpec without writing any configuration files.
+                Every page and executable rule on this site is served as plain Markdown and JSON.
               </p>
             </div>
             <section class="select-output" aria-labelledby="select-prompt-heading">
@@ -190,22 +197,21 @@ const description =
           <span class="step-n" aria-hidden="true">3</span>
           <div class="step-body">
             <div class="step-head">
-              <h2>Install the Skill</h2>
+              <h2>Sync Skills and Generated Context</h2>
               <p>
-                Install the LiteSpec skill so the agent loads the LiteSpec procedure on demand when it works in a
-                repository that holds a <code>.litespec/project.yaml</code> file. With no flags the command covers
-                Claude Code and OpenCode; the <a href={`/${version}/tools/skill/`}>skill command</a> lists the agent
-                and scope options.
+                Running <a href={`/${version}/cli/sync/`}><code>dotnet litespec sync</code></a> refreshes the
+                <code>AGENTS.md</code> region, formats <code>.litespec/</code> YAML records, regenerates deterministic
+                module constants, and installs the matching design skills under <code>.agents/skills/</code>.
               </p>
             </div>
-            <section class="select-output" aria-labelledby="select-skill-heading">
+            <section class="select-output" aria-labelledby="select-sync-heading">
               <div class="select-output-head">
-                <h3 id="select-skill-heading">Skill Command</h3>
-                <button class="btn btn-outline btn-sm" type="button" data-copy={skillCommand}>
+                <h3 id="select-sync-heading">Sync Command</h3>
+                <button class="btn btn-outline btn-sm" type="button" data-copy={syncCommand}>
                   <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
                 </button>
               </div>
-              <pre class="select-output-body"><code>{skillCommand}</code></pre>
+              <pre class="select-output-body"><code>{syncCommand}</code></pre>
             </section>
           </div>
         </li>
@@ -213,11 +219,25 @@ const description =
           <span class="step-n" aria-hidden="true">4</span>
           <div class="step-body">
             <div class="step-head">
-              <h2>Verify Each Change</h2>
+              <h2>Connect the Warm MCP Server and Verify</h2>
               <p>
-                Before the agent reports done, it runs the rules for each file it edited and the model check for the project. The rules list the provisions that govern the change. The model check reports findings that block the change until they are fixed or covered.
+                Point your agent at <a href={`/${version}/cli/serve/`}><code>dotnet litespec serve</code></a> to expose
+                five warm MCP tools (<code>litespec_task_packet</code>, <code>litespec_check</code>,
+                <code>litespec_impact</code>, <code>litespec_verify_slice</code>, and
+                <code>litespec_explain_rule</code>). Before finishing a slice, agents verify zero build diagnostics,
+                zero blocking findings in <code>dotnet litespec check</code>, and passing LiteVerify suites, looking up
+                any rule in the <a href={rulesUrl()}>Rules Explorer</a> or with <code>dotnet litespec explain</code>.
               </p>
             </div>
+            <section class="select-output" aria-labelledby="select-serve-heading">
+              <div class="select-output-head">
+                <h3 id="select-serve-heading">MCP Server Command</h3>
+                <button class="btn btn-outline btn-sm" type="button" data-copy={serveCommand}>
+                  <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+                </button>
+              </div>
+              <pre class="select-output-body"><code>{serveCommand}</code></pre>
+            </section>
           </div>
         </li>
       </ol>

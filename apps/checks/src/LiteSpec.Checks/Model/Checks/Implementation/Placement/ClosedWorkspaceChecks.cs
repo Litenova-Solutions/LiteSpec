@@ -4,7 +4,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
 /// <summary>The closed workspace check: the repository root, the <c>.litespec/</c> root, and the <c>packages/</c> folder hold only their built-in entries, the roots the project file declares, and the entries <c>workspace.entries</c> declares; a structure extension that matches no folder on disk is unused.</summary>
-/// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
 internal static class ClosedWorkspaceChecks
 {
     /// <summary>Built-in entries at the repository root that every closed workspace admits without a declaration.</summary>

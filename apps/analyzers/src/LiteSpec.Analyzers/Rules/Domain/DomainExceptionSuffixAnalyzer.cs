@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1024: every exception in Domain inherits DomainException and ends in DomainException. LS1024 owns the suffix everywhere in Domain.</summary>
-/// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainExceptionSuffixAnalyzer : LayerAnalyzer
 {

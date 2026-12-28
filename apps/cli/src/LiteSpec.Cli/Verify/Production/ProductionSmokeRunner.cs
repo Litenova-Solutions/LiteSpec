@@ -6,7 +6,6 @@ using LiteSpec.Cli.Model.Configuration;
 namespace LiteSpec.Cli.Verify.Production;
 
 /// <summary>Runs the production smoke: compose up, the optional migrate, the health wait, the path checks, and the stub read, ending with compose down when the smoke booted the stack. Probing an already-running host runs no container command.</summary>
-/// <follows>litespec/core/release#boot-the-production-configuration-before-release</follows>
 static class ProductionSmokeRunner
 {
     /// <summary>Runs the whole smoke and returns its findings, always running the down command before returning.</summary>

@@ -1,18 +1,22 @@
 namespace __NAMESPACE__.Kernel.Domain;
 
 /// <summary>
-/// A refused domain operation. Each subclass carries exactly one refusal code,
-/// and no two subclasses return one code.
+///     Base type for every business rule rejection. Concrete subclasses own both their
+///     stable refusal code and plain business message without carrying transport details.
 /// </summary>
 public abstract class DomainException : Exception
 {
-    /// <summary>Creates a refusal with its code and a message for logs, never for clients.</summary>
-    protected DomainException(string code, string message)
+    /// <summary>
+    ///     Initializes the domain exception with its business message.
+    /// </summary>
+    /// <param name="message">The violated rule in business language.</param>
+    protected DomainException(string message)
         : base(message)
     {
-        Code = code;
     }
 
-    /// <summary>The refusal code, such as health.check-in-unknown.</summary>
-    public string Code { get; }
+    /// <summary>
+    ///     Stable caller-safe refusal code in <c>{module}.{reason}</c> format.
+    /// </summary>
+    public abstract string Code { get; }
 }

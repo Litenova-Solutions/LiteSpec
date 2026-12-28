@@ -13,8 +13,6 @@ using static LiteSpec.Analyzers.Generation.Sources.RoleWriter;
 namespace LiteSpec.Analyzers.Generation.Sources;
 
 /// <summary>Writes the generator's sources from the records, the marked types and the host: it decides which sources a project gets and hands each to its writer. Every value is written only where no member of that name is declared in source, and only where its record is known.</summary>
-/// <follows>litespec/packs/dotnet/stack#generate-runtime-values-from-the-records</follows>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal static class GeneratedSourceWriter
 {
     /// <summary>Writes every source the inputs call for, or nothing without a usable project file, with no records and no marks, or in the Kernel.</summary>
@@ -56,7 +54,7 @@ internal static class GeneratedSourceWriter
 
         if (records.Style == MarkStyle.Attribute)
         {
-            context.AddSource("LiteSpecAttributes.g.cs", AttributesText(host.XunitV3));
+            context.AddSource("LiteSpecAttributes.g.cs", AttributesText());
         }
 
         var events = new HashSet<string>(records.EventIds, StringComparer.Ordinal);

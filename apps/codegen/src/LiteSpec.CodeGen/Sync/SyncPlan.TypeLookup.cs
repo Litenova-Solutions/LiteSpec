@@ -17,7 +17,6 @@ namespace LiteSpec.Cli.Sync;
 ///     Shared module type and contracts-folder lookup helpers used by typed-id rendering
 ///     and the Roslyn model bridge.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 #pragma warning disable SA1649 // Partial class extension of SyncPlan lives in its own focused file.
 static partial class SyncPlan
 {

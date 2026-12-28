@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Naming;
 
 /// <summary>LS2061: an architectural suffix lives in its fixed folder, so the file path names the role the type plays.</summary>
-/// <follows>litespec/workspace/naming#use-architectural-suffixes</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
 {

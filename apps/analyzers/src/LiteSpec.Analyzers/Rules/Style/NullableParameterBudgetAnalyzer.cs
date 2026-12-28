@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Style;
 
 /// <summary>LS3007: a method or constructor takes at most 2 nullable parameters.</summary>
-/// <follows>litespec/packs/dotnet/naming#keep-implementation-style-consistent</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NullableParameterBudgetAnalyzer : LayerAnalyzer
 {

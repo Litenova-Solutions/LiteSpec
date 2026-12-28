@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Model.Checks.Behavior
 ///     event), each reaction answers an event at its own boundary, and no field of an integration
 ///     event or an integration-visibility event carries the domain-only money value type.
 /// </summary>
-/// <follows>litespec/core/automation#trigger-every-reaction-from-its-declared-events</follows>
 internal static class EventVisibilityChecks
 {
     /// <summary>The domain visibility: the event stays inside its publishing module.</summary>

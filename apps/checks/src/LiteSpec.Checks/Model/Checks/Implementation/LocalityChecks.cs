@@ -10,10 +10,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 /// <summary>
 ///     The locality checks, kept in one class so the partial checker holds only the entry point.
 /// </summary>
-/// <follows>litespec/core/model#connect-across-modules-only-through-declared-dependencies</follows>
-/// <follows>litespec/core/model#declare-cross-module-references-in-depends-on</follows>
-/// <follows>litespec/core/model#keep-module-dependencies-free-of-cycles</follows>
-/// <follows>litespec/core/model#publish-each-integration-event-from-one-module</follows>
 internal static class LocalityChecks
 {
     /// <summary>
@@ -1184,7 +1180,6 @@ internal static class LocalityChecks
     /// </summary>
     /// <param name="model">The loaded project model that holds every module event, integration event and use case.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/core/edges#publish-every-outbound-integration-event-from-the-event-it-translates</follows>
     private static void CheckPublishers(ProjectModel model, List<Finding> findings)
     {
         var publishers = PublishersByEvent(model);

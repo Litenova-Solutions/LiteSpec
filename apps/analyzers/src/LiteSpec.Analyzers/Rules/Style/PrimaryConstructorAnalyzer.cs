@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Style;
 
 /// <summary>LS3005: a class or struct declares no primary constructor.</summary>
-/// <follows>litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PrimaryConstructorAnalyzer : LayerAnalyzer
 {

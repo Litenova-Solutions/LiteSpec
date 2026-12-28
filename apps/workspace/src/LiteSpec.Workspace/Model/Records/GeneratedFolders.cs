@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Model.Records;
 ///     writes, and the report folders of the verify, audit and explore commands. No record, page or placement check
 ///     reads them.
 /// </summary>
-/// <follows>litespec/core/model#give-every-record-one-parent</follows>
 internal static class GeneratedFolders
 {
     /// <summary>Gets the generated folder names, each directly under a record root.</summary>

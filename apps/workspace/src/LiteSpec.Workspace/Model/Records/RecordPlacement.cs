@@ -6,7 +6,6 @@ namespace LiteSpec.Cli.Model.Records;
 ///     Where a record file sits in the consumer: the folder it is in, relative to the
 ///     consumer root, and the module folder it is under.
 /// </summary>
-/// <follows>litespec/core/model#give-every-record-one-parent</follows>
 static class RecordPlacement
 {
     /// <summary>The folder a record file sits in, relative to the consumer root with forward slashes.</summary>

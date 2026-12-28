@@ -5,10 +5,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The extension field checks: every use case declares its audit position or exemption, hosted MCP entry points carry token authentication and protected resource metadata, and only writing MCP tools declare confirmation.</summary>
-/// <follows>litespec/core/audit#declare-which-commands-are-audited</follows>
-/// <follows>litespec/core/backend-persistence#document-write-conflict-behavior</follows>
-/// <follows>litespec/ext/ai-mcp#authenticate-hosted-mcp-with-scoped-oauth</follows>
-/// <follows>litespec/ext/ai-mcp#mark-untrusted-content-and-bound-mcp-writes</follows>
 internal static class ExtensionFieldChecks
 {
     /// <summary>The extension id that brings MCP fields into a project.</summary>

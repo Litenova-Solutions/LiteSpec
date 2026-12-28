@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model.Readers;
 /// <param name="UsesSharedPresenter">Whether the site delegates to the shared refusal presenter.</param>
 /// <param name="Marks">Optional frontend marks carried on the refusal handler file.</param>
 /// <param name="Facet">Optional facet anchor carried on the refusal handler mark.</param>
-/// <follows>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</follows>
 sealed record RefusalSwitchFact(
     string File,
     int Line,

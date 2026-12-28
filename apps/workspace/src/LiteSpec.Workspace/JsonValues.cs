@@ -10,7 +10,6 @@ namespace LiteSpec.Cli;
 ///     the value counts as present, and whether two values are strictly equal. Every
 ///     reader of parsed JSON shares these three readings instead of copying them.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 static class JsonValues
 {
     /// <summary>The pattern matching a template placeholder token such as <c>__EXAMPLE__</c>.</summary>

@@ -14,7 +14,6 @@ namespace LiteSpec.Cli.RecordEditing;
 ///     form. Permission files carry no record identifier, so the file argument is
 ///     the file's consumer-relative path.
 /// </summary>
-/// <follows>litespec/core/model#scaffold-pages-and-reserve-identifiers</follows>
 static class AppendListEntry
 {
     /// <summary>Runs the append path and returns its exit code.</summary>

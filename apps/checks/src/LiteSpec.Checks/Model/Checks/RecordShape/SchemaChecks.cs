@@ -14,11 +14,6 @@ using static LiteSpec.Cli.Model.Checks.RecordShape.Schema.SchemaWaiverShapes;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The schema checks: every record carries the fields its type requires, names links of the types they may name, and holds its waiver, idempotency and failure-policy shapes.</summary>
-/// <follows>litespec/core/model#state-the-common-fields-on-every-record</follows>
-/// <follows>litespec/core/model#write-links-on-the-record-that-points</follows>
-/// <follows>litespec/core/waivers#record-accepted-gaps-as-waivers</follows>
-/// <follows>litespec/core/waivers#state-the-kind-of-every-waiver</follows>
-/// <follows>litespec/core/waivers#name-the-records-that-close-a-gap</follows>
 internal static class SchemaChecks
 {
     /// <summary>The flow field that a flow no longer carries; its paths are branches now.</summary>

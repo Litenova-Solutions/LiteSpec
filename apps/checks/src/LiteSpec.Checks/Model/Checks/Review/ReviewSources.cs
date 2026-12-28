@@ -19,7 +19,6 @@ namespace LiteSpec.Cli.Model.Checks.Review;
 ///     new configuration, as a reload loads, parses again. A model projects the trees its backend
 ///     read already parsed instead of parsing the same files again.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class ReviewSources
 {
     /// <summary>The backend files of one configuration, computed once and shared by every check of that configuration.</summary>

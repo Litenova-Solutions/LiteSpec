@@ -9,7 +9,6 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
 /// <summary>The frontend placement check: every frontend module folder names a declared module, and every web module of a use case sits in the folder its record home mirrors.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal static class FrontendPlacementChecks
 {
     /// <summary>

@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The lifecycle checks: every aggregate transition names states of the aggregate and a use case that performs it, and every state is reached.</summary>
-/// <follows>litespec/core/domain-model#connect-every-state-through-transitions</follows>
 internal static class LifecycleChecks
 {
     /// <summary>Reports reference-unknown and state-unreached.</summary>

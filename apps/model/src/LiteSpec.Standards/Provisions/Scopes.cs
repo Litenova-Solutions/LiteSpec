@@ -10,7 +10,6 @@ namespace LiteSpec.Standards;
 ///     value is <c>yes</c> or <c>no</c>, and a when value is one of the conditions below,
 ///     so all stand in code.
 /// </summary>
-/// <follows>litespec/core/scopes#use-only-declared-scope-values</follows>
 public sealed class Scopes
 {
     /// <summary>One named field of a Scope block or an Applies to line, with its values in order.</summary>

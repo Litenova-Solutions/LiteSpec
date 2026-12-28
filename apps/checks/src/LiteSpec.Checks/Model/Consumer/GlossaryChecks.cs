@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     The glossary check of the consumer validator: the glossary file against
 ///     its schema.
 /// </summary>
-/// <follows>litespec/core/language#record-the-project-vocabulary-as-data</follows>
 static class GlossaryChecks
 {
     /// <summary>

@@ -5,11 +5,10 @@ using LiteSpec.Cli.Model.Records;
 namespace LiteSpec.Cli.Rules;
 
 /// <summary>
-///     The Decided group of <c>litespec rules</c> on a code path: each decision the file
-///     follows with its choice and reopen condition, then each waiver covering a provision
-///     in the result with its reason and, for a gap, its expiry date.
+///     The Decided group of <c>litespec record rules</c> on a code path: each decision the file
+///     follows with its choice and reopen condition, then each waiver covering the target
+///     with its reason and optional expiry date.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal static class RulesDecided
 {
     /// <summary>One followed decision with the fields the Decided group prints.</summary>
@@ -34,6 +33,7 @@ internal static class RulesDecided
             return [];
         }
 
+        var wantedSet = new HashSet<string>(wanted, StringComparer.Ordinal);
         var found = new Dictionary<string, DecidedDecision>(StringComparer.Ordinal);
 
         foreach (var root in config.RecordRoots)
@@ -76,7 +76,7 @@ internal static class RulesDecided
 
                 var id = Text(parsed, "id");
 
-                if (id.Length > 0 && wanted.Contains(id, StringComparer.Ordinal) && !found.ContainsKey(id))
+                if (id.Length > 0 && wantedSet.Contains(id) && !found.ContainsKey(id))
                 {
                     found[id] = new DecidedDecision(id, Text(parsed, "choice"), Text(parsed, "reopenedWhen"));
                 }
@@ -98,23 +98,12 @@ internal static class RulesDecided
 
     /// <summary>Prints the Decided group: each followed decision, then each covering waiver.</summary>
     /// <param name="decisions">The followed decisions in marked order.</param>
-    /// <param name="results">The retrieved provisions with their covering waivers.</param>
-    public static void Print(IReadOnlyList<DecidedDecision> decisions, IReadOnlyList<ProvisionMatch> results)
+    /// <param name="waivers">The active waivers covering the target.</param>
+    public static void Print(IReadOnlyList<DecidedDecision> decisions, IReadOnlyList<WaiverFiles.Waiver> waivers)
     {
-        var waivers = new List<WaiverFiles.Waiver>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var orderedWaivers = waivers.OrderBy(waiver => waiver.Id, StringComparer.Ordinal).ToList();
 
-        foreach (var match in results)
-        {
-            if (match.Waiver is { } waiver && seen.Add(waiver.Id))
-            {
-                waivers.Add(waiver);
-            }
-        }
-
-        waivers.Sort((left, right) => string.CompareOrdinal(left.Id, right.Id));
-
-        if (decisions.Count == 0 && waivers.Count == 0)
+        if (decisions.Count == 0 && orderedWaivers.Count == 0)
         {
             return;
         }
@@ -127,7 +116,7 @@ internal static class RulesDecided
             CliHost.Out.WriteLine(display.Length > 0 ? $"- {decision.Id}: {display}" : $"- {decision.Id}");
         }
 
-        foreach (var waiver in waivers)
+        foreach (var waiver in orderedWaivers)
         {
             CliHost.Out.WriteLine(waiver.ExpiresOn.Length > 0
                 ? $"- {waiver.Id}: {waiver.Reason}; expires {waiver.ExpiresOn}"

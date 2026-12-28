@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     The files <c>litespec scaffold</c> writes for one process: the plan the command
 ///     renders in memory from the built model before it touches the disk.
 /// </summary>
-/// <follows>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</follows>
 static class ProcessScaffoldPlan
 {
     /// <summary>One participant command the orchestrator sends, with the names the skeleton writes.</summary>

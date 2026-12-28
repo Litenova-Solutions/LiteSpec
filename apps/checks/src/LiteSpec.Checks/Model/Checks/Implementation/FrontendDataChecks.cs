@@ -14,8 +14,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     composition hook of the command invalidates it through the imported query-key factory, and every
 ///     frontend with a client contract enables the svelte-use-case-hooks sync target.
 /// </summary>
-/// <follows>litespec/packs/svelte/data#prefetch-route-data-without-failing-the-load</follows>
-/// <follows>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</follows>
 internal static class FrontendDataChecks
 {
     /// <summary>The generated use-case hook contract export with its body: the export base and the contract fields.</summary>

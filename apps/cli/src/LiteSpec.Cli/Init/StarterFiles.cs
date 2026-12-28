@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Init;
 ///     <c>templates/bootstrap/&lt;preset&gt;.zip</c> the tool package carries in its place, because a
 ///     package path NuGet accepts holds at most 128 characters and the starter's own paths run longer.
 /// </summary>
-/// <follows>litespec/core/scope#select-a-size-a-shape-and-stacks</follows>
 internal static class StarterFiles
 {
     /// <summary>One starter file: its path inside the starter with forward slashes, and its bytes.</summary>

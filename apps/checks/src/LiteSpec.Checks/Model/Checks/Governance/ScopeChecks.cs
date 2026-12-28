@@ -6,7 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Governance;
 
 /// <summary>The scope checks: every runbook is named by an alert, a job, a reaction or a failure policy.</summary>
-/// <follows>litespec/ext/delivery#link-every-runbook-to-its-caller</follows>
 internal static class ScopeChecks
 {
     /// <summary>Runs runbook-unused.</summary>

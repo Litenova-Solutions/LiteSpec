@@ -39,7 +39,7 @@ function fileWithContent(pathName: string, content: string): RegistryFileWithCon
 describe("the catalog on disk", () => {
   it("holds every registry item exactly once, in the nine categories", () => {
     const registry = loadRegistry();
-    assert.strictEqual(registry.items.length, 104);
+    assert.strictEqual(registry.items.length, 98);
     assert.strictEqual(catalog.byName.has("litespec-date-picker"), false);
     assert.strictEqual(catalog.byName.has("litespec-filter-bar"), false);
     assert.strictEqual(catalog.items.length, registry.items.length);
@@ -73,7 +73,7 @@ describe("the catalog on disk", () => {
     );
     assert.deepStrictEqual(
       catalog.categories.map((category) => category.items.length),
-      [3, 13, 5, 18, 1, 14, 4, 11, 35],
+      [3, 13, 5, 17, 1, 13, 4, 9, 33],
     );
 
     const categorized = catalog.categories.flatMap((category) => category.items.map((entry) => entry.name));
@@ -175,7 +175,7 @@ describe("the catalog on disk", () => {
 
   it("gives every block When to Use guidance with sibling alternatives", () => {
     for (const entry of catalog.items) {
-      assert.strictEqual(entry.whenToUse.patternsUrl, `/${version}/core/ui-patterns/`, entry.name);
+      assert.strictEqual(entry.whenToUse.patternsUrl, `/${version}/architecture/svelte/`, entry.name);
       assert.ok(entry.whenToUse.note !== "", entry.name);
       assert.ok(/^[\x00-\x7F]*$/.test(entry.whenToUse.note), entry.name);
       for (const alternative of entry.whenToUse.alternatives) {

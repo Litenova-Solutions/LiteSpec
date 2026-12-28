@@ -16,7 +16,6 @@ namespace LiteSpec.Analyzers.LayerMap;
 ///     Every other rule states LiteSpec's practice for Implementation and runs only when that
 ///     practice is <c>litespec</c>. A layer left out of the claim runs nothing for it.
 /// </summary>
-/// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 internal static class ClaimGate
 {
     /// <summary>The analyzer config key the package's build props make visible for Implementation.</summary>

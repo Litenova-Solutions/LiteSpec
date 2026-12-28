@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Style;
 
 /// <summary>LS3010: a production type or folder outside the Kernel uses a banned vague name.</summary>
-/// <follows>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ProductionBannedNameAnalyzer : LayerAnalyzer
 {
@@ -24,7 +23,6 @@ public sealed class ProductionBannedNameAnalyzer : LayerAnalyzer
     private static readonly string[] FrameworkFactoryContracts =
     [
         "System.Text.Json.Serialization.JsonConverterFactory",
-        "Microsoft.EntityFrameworkCore.Design.IDesignTimeDbContextFactory`1",
         "Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1",
         "System.Net.Http.IHttpClientFactory",
         "Microsoft.Extensions.Logging.ILoggerFactory",

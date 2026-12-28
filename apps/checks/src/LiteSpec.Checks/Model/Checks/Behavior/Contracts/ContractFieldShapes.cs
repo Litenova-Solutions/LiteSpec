@@ -7,9 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior.Contracts;
 
 /// <summary>The contract field shapes: every use-case input and integration-event payload field holds a known type with its required flag, an id field identifies a record it names, a choice field lists its choices, a list field holds its row shape, and a file field holds its content types and size.</summary>
-/// <follows>litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification</follows>
-/// <follows>litespec/core/use-cases#type-every-output-field</follows>
-/// <follows>litespec/core/edges#describe-every-integration-event-the-product-sends-or-receives</follows>
 internal static class ContractFieldShapes
 {
     /// <summary>Reports one contract field holding no type, no required, or a dangling of.</summary>

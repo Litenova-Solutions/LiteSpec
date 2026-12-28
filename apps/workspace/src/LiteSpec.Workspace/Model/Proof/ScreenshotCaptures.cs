@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Model.Proof;
 ///     or dollar parameter to its name, and names the root route <c>home</c>.
 ///     A missing gallery folder captures nothing and fails nothing.
 /// </summary>
-/// <follows>litespec/core/model#record-each-screens-captures-from-the-gallery</follows>
 static class ScreenshotCaptures
 {
     /// <summary>Computes the captures and capture state of every screen record in the model.</summary>

@@ -12,7 +12,6 @@ namespace LiteSpec.Model;
 ///     returned with an empty identifier: text readers report what they find,
 ///     never what they cannot parse.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class MarkParser
 {
     /// <summary>Reads every documentation tag mark in the text, in source order, except the seeds tags.</summary>

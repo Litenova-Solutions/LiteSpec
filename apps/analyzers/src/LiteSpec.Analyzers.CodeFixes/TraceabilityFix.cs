@@ -14,7 +14,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     What a traceability fix needs for one diagnostic: the consumer's records,
 ///     the marked member, its symbol and its kind.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal sealed class TraceabilityFix
 {
     /// <summary>Initializes a new instance of the <see cref="TraceabilityFix"/> class.</summary>

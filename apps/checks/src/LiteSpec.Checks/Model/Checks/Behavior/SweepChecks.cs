@@ -5,7 +5,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>Checks system command sweep inputs so non-HTTP commands dispatched per record declare <c>origin: caller</c> on their identifying input.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class SweepChecks
 {
     /// <summary>Reports non-HTTP system commands whose identifying <c>type: id</c> input declares <c>origin: derived</c>.</summary>

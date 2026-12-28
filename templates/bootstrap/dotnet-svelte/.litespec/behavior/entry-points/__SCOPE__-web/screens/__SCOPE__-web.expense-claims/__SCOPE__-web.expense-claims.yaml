@@ -1,0 +1,28 @@
+type: screen
+id: screen/__SCOPE__-web.expense-claims
+title: Expense Claims
+summary: Lists drafted, submitted, and approved expense claims with submit and approve actions.
+route: /
+serves:
+- step/submit-and-approve-claim.review-claims
+- step/submit-and-approve-claim.submit-claim
+- step/submit-and-approve-claim.approve-claim
+offers:
+- use-case/spending.list-expense-claims
+- use-case/spending.submit-expense-claim
+- use-case/spending.approve-expense-claim
+leadsTo:
+- screen/__SCOPE__-web.new-expense-claim
+job: Review expense claims and move eligible claims forward to submission or approval.
+archetype: list
+states:
+- name: loading
+  shows: Loading expense claims.
+- name: empty
+  shows: No expense claims yet. Draft your first expense claim.
+- name: error
+  shows: Could not load expense claims. Try again.
+shell: custom
+shellBecause: Minimal starter list screen using shared semantic tokens without generated chrome.
+slices: custom
+placement: page

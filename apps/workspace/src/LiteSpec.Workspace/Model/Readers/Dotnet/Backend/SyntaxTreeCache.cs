@@ -13,7 +13,6 @@ using Microsoft.CodeAnalysis.Text;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>The parse cache of one backend read: every file parsed once, in parallel.</summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 static class SyntaxTreeCache
 {
     /// <summary>The trees parsed for one configuration, shared by every check of that configuration.</summary>

@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Rules;
 ///     Explains any executable LiteSpec rule (Roslyn <c>LSxxxx</c> diagnostic or CLI finding code)
 ///     directly from the compiled <see cref="RuleCatalog" /> without reading disk files.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class ExplainCommand
 {
     /// <summary>Command usage text printed for help and argument errors.</summary>
@@ -16,7 +15,7 @@ internal static class ExplainCommand
         Usage: litespec explain <rule-id> [--format json]
                litespec explain --list [--engine roslyn|cli] [--format json]
 
-        Prints the compiled Rule-as-Code definition for any Roslyn analyzer rule (such as LS2103)
+        Prints the compiled Rule-as-Code definition for any Roslyn analyzer rule (such as LS2104)
         or cross-repository CLI finding code (such as di-registration-missing).
         """;
 
@@ -165,9 +164,9 @@ internal static class ExplainCommand
             CliHost.Out.WriteLine($"Analyzer: {rule.AnalyzerClass}");
         }
 
-        if (rule.Provision is not null)
+        if (rule.DocPage is not null)
         {
-            CliHost.Out.WriteLine($"Spec:     {rule.Provision}");
+            CliHost.Out.WriteLine($"Guide:    docs/{rule.DocPage}.md");
         }
 
         CliHost.Out.WriteLine();
@@ -176,6 +175,23 @@ internal static class ExplainCommand
         CliHost.Out.WriteLine();
         CliHost.Out.WriteLine("Guidance:");
         CliHost.Out.WriteLine($"  {rule.Guidance}");
+
+        if (rule.InvalidExample is not null && rule.ValidExample is not null)
+        {
+            CliHost.Out.WriteLine();
+            CliHost.Out.WriteLine("Invalid:");
+            foreach (var line in rule.InvalidExample.Split('\n'))
+            {
+                CliHost.Out.WriteLine($"  {line}");
+            }
+
+            CliHost.Out.WriteLine();
+            CliHost.Out.WriteLine("Valid:");
+            foreach (var line in rule.ValidExample.Split('\n'))
+            {
+                CliHost.Out.WriteLine($"  {line}");
+            }
+        }
     }
 
     /// <summary>Writes one rule as formatted JSON.</summary>
@@ -210,9 +226,17 @@ internal static class ExplainCommand
             writer.WriteString("analyzerClass", rule.AnalyzerClass);
         }
 
-        if (rule.Provision is not null)
+        if (rule.DocPage is not null)
         {
-            writer.WriteString("provision", rule.Provision);
+            writer.WriteString("docPage", rule.DocPage);
+        }
+
+        if (rule.InvalidExample is not null && rule.ValidExample is not null)
+        {
+            writer.WriteStartObject("examples");
+            writer.WriteString("invalid", rule.InvalidExample);
+            writer.WriteString("valid", rule.ValidExample);
+            writer.WriteEndObject();
         }
 
         writer.WriteEndObject();

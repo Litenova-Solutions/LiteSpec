@@ -9,7 +9,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 
 /// <summary>The schema effect shapes: every idempotency key templates its record inputs, every reaction or job runs at most one use case, and every failure policy states a mode object with a retry that names its attempts, delays and dead letter.</summary>
-/// <follows>litespec/core/model#state-the-common-fields-on-every-record</follows>
 internal static class SchemaEffectShapes
 {
     /// <summary>The key scopes an idempotency key may name.</summary>
@@ -101,7 +100,6 @@ internal static class SchemaEffectShapes
     /// </summary>
     /// <param name="record">The reaction or job record whose effects are counted.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/core/automation#run-at-most-one-use-case-from-a-reaction-or-job</follows>
     internal static void CheckRunsAtMostOne(Record record, List<Finding> findings)
     {
         if (!record.Raw.TryGetProperty(RecordFields.Effects, out var list) || list.ValueKind != JsonValueKind.Array)

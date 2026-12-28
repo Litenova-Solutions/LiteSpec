@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1026: the shared Kernel contracts AggregateRoot, Entity, IDomainEvent, DomainException and Money are declared once in the Kernel assembly and referenced by modules.</summary>
-/// <follows>litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class KernelContractOwnershipAnalyzer : LayerAnalyzer
 {

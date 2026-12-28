@@ -18,7 +18,6 @@ namespace LiteSpec.Cli.Model.Proof;
 ///     <c>.litespec/proof/proofs.json</c>. A proof is fresh when its run commit is
 ///     HEAD or only record paths changed since it.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed class ProofLedger
 {
     /// <summary>The recorded proofs by scenario id, updated in place when a run passes.</summary>

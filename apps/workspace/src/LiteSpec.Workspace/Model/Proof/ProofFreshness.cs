@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Model.Proof;
 ///     changed between the run commit and the working tree is a record or documentation
 ///     path. Changed paths are read once per distinct run commit and cached.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed class ProofFreshness
 {
     /// <summary>The consumer root git runs in.</summary>

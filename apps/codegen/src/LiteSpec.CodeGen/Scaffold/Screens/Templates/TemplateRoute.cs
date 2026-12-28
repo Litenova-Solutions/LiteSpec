@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 ///     labels, the offered commands, the state copy and the page title. An archetype renderer only fills
 ///     what its template takes, so the route itself holds no placeholder copy.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class TemplateRoute
 {
     /// <summary>The folder every page template is imported from.</summary>

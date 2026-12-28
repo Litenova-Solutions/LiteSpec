@@ -14,7 +14,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     site in the solution follows through the rename service. The provider
 ///     offers no Fix All: each rename applies on its own.
 /// </summary>
-/// <follows>litespec/workspace/naming#reveal-asynchrony-and-cancellation-in-operation-names</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(RenameAsyncMethodCodeFixProvider))]
 [Shared]
 public sealed class RenameAsyncMethodCodeFixProvider : CodeFixProvider

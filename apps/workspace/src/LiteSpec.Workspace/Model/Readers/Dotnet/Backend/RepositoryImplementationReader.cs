@@ -6,7 +6,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 
 /// <summary>Reads every Infrastructure class implementing a domain repository interface.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class RepositoryImplementationReader
 {
     /// <summary>

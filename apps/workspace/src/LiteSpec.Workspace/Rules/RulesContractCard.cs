@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Rules;
 ///     reaction, job or process the target names, printed before the provisions so the agent reads
 ///     the record's contract without opening its file.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal static class RulesContractCard
 {
     /// <summary>An XML implements mark.</summary>

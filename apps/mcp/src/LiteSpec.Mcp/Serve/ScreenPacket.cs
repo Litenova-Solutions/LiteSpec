@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Serve;
 ///     that screen with its page type definition and the regions it fills, instead
 ///     of the whole set of records the target implements.
 /// </summary>
-/// <follows>litespec/core/agent#select-task-context</follows>
 static class ScreenPacket
 {
     /// <summary>The screen a task packet target names, or null when the target names no screen.</summary>

@@ -12,7 +12,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1014: a file outside an aggregate's Domain folder constructs no type from that folder, the root's input types, typed ids, and the DomainException refusals an Application handler, validator, or context loader throws aside.</summary>
-/// <follows>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateAccessAnalyzer : LayerAnalyzer
 {
@@ -182,8 +181,8 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             return false;
         }
 
-        // A mappings class never constructs a DomainException refusal itself: the handler,
-        // validator, or context loader that owns the refusal throws it. A repository of the
+        // A mappings class never constructs a DomainException refusal itself: the handler
+        // or validator that owns the refusal throws it. A repository of the
         // aggregate keeps throwing its not-found refusal below.
         if (IsDomainExceptionType(created)
             && builder.Name.EndsWith("Mappings", StringComparison.Ordinal))
@@ -193,7 +192,7 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
 
         if (scope.LayerOf(builder) == ArchitectureLayer.Application
             && IsSameModule(builder, aggregate, compilation)
-            && (IsMessageHandler(builder) || IsValidatorType(builder) || IsContextLoaderType(builder)))
+            && (IsMessageHandler(builder) || IsValidatorType(builder)))
         {
             return true;
         }
@@ -296,12 +295,6 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
 
         return false;
     }
-
-    /// <summary>Returns true when the type is a context loader: its name ends in ContextLoader; otherwise false.</summary>
-    /// <param name="builder">The type that constructs.</param>
-    /// <returns>True for a context loader type.</returns>
-    private static bool IsContextLoaderType(INamedTypeSymbol builder) =>
-        builder.Name.EndsWith("ContextLoader", StringComparison.Ordinal);
 
     /// <summary>Returns true when the file sits under an Application folder; otherwise false.</summary>
     /// <param name="file">The path of the constructing file.</param>

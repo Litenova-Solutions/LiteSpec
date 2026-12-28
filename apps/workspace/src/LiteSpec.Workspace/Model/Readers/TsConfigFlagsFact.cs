@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Model.Readers;
 /// <param name="NoImplicitOverride">Whether <c>noImplicitOverride</c> is enabled.</param>
 /// <param name="NoFallthroughCasesInSwitch">Whether <c>noFallthroughCasesInSwitch</c> is enabled.</param>
 /// <param name="VerbatimModuleSyntax">Whether <c>verbatimModuleSyntax</c> is enabled.</param>
-/// <follows>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</follows>
 sealed record TsConfigFlagsFact(
     string File,
     bool Strict,

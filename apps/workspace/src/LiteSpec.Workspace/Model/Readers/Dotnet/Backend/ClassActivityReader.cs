@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     What a class does with what it holds: the collaborators it builds, the
 ///     repository reads it makes inside a loop, and the filters it applies in memory.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class ClassActivityReader
 {
     /// <summary>The LINQ operators that filter, order, page or count in memory.</summary>

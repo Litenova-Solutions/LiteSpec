@@ -6,8 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Intent;
 
 /// <summary>The fulfilment checks: every requirement is fulfilled or decided and names a reason in basedOn, and every applying constraint is named.</summary>
-/// <follows>litespec/core/intent#restrict-requirement-fulfillment-to-behavior</follows>
-/// <follows>litespec/core/intent#cite-the-reasons-of-every-requirement</follows>
 internal static class FulfilmentChecks
 {
     /// <summary>Requirement kinds that code makes true, so some rule, use case, reaction, job, notification, setting or screen fulfills them.</summary>

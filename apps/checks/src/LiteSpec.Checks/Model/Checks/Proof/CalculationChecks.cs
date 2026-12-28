@@ -6,7 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Proof;
 
 /// <summary>The calculation checks: every calculation rule is shown by a scenario with an examples table, and every examples table shares one column key set with an expected-output column.</summary>
-/// <follows>litespec/core/domain-model#tabulate-every-calculation-with-examples</follows>
 internal static class CalculationChecks
 {
     /// <summary>Reports a calculation rule shown by no scenario examples table.</summary>

@@ -7,7 +7,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Style;
 
 /// <summary>LS3008: a method or constructor takes fewer than 2 boolean parameters.</summary>
-/// <follows>litespec/packs/dotnet/naming#keep-implementation-style-consistent</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class BooleanTrapParameterAnalyzer : LayerAnalyzer
 {

@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     simple name in different namespaces never share a kind, a helper or a port.
 ///     The marked ports of the read live here, so no read shares mutable static state.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 sealed class QualifiedKinds
 {
     /// <summary>Initializes a new instance of the <see cref="QualifiedKinds"/> class for one read.</summary>

@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Model.Configuration;
 ///     to the first folder holding the project file. <c>init</c> alone writes into
 ///     the start folder itself.
 /// </summary>
-/// <follows>litespec/core/scope#keep-every-litespec-file-under-one-folder</follows>
 static class ConsumerRoot
 {
     /// <summary>The folder under the repository root that holds every LiteSpec file.</summary>

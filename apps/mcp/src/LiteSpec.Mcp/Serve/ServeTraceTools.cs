@@ -17,7 +17,6 @@ namespace LiteSpec.Cli.Serve;
 ///     contracts, screens, and tests, with optional depth, facet, and
 ///     proof-plane filters.
 /// </summary>
-/// <follows>litespec/core/agent#select-task-context</follows>
 static class ServeTraceTools
 {
     /// <summary>The most characters of JSON trace context one task packet carries, leaving room for record fields inside <see cref="ServeTools.PacketCap"/>.</summary>

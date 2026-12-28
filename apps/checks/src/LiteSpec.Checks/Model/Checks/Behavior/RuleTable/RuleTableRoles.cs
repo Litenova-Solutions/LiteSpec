@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior.RuleTable;
 
 /// <summary>The rule-table role checks: every required role is played by a row of each variant, and every required role and row role stays in kebab-case.</summary>
-/// <follows>litespec/core/rulebooks#name-a-role-not-a-row</follows>
 internal static class RuleTableRoles
 {
     /// <summary>Gets the name of the `requiredRoles` field.</summary>

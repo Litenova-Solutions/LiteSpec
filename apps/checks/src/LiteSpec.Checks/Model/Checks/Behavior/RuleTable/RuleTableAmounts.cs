@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior.RuleTable;
 
 /// <summary>The rule-table amount checks: every money and decimal field states a known sign convention, and the use cases one calculation rule computes agree on the sign of each amount they share.</summary>
-/// <follows>litespec/core/domain-model#state-the-sign-of-every-amount</follows>
 internal static class RuleTableAmounts
 {
     /// <summary>Gets the name of the `sign` field.</summary>

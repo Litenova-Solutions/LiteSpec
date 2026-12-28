@@ -24,7 +24,6 @@ namespace LiteSpec.Cli.Serve;
 ///     listener alone, and a clean shutdown deletes the socket files it bound. When
 ///     no session listens, the client call fails and the hook runs its cold path.
 /// </summary>
-/// <follows>litespec/core/agent#select-task-context</follows>
 sealed class ServeIpcServer : IDisposable
 {
     /// <summary>The connect timeout for a warm request, in milliseconds, after which the caller falls back to the cold path.</summary>

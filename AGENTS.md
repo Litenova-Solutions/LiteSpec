@@ -1,101 +1,61 @@
 # LiteSpec Agent Protocol
 
-Read this file before you change the LiteSpec repository or a consumer application. The pages it links own every rule; this file only maps the repository and names the commands.
-
-## What This Repository Is
-
-LiteSpec is a closed-world agentic software factory: standards, schemas, a CLI, Roslyn analyzers, an ESLint plugin, a UI Registry, and starter templates. Humans own business research, Intent records, product decisions, and factory standards. Parallel AI agents produce Behavior, Implementation, and Proof artifacts from those decisions. `docs/core/principles.md` is authoritative. Where this file and a linked page disagree, the linked page wins.
+Read this file before changing the LiteSpec repository. It maps the workspace, states the non-negotiable factory rules, and lists the exact verification commands.
 
 ## Repository Map
 
 | Path | Holds |
 |:---|:---|
-| `docs/` | Standards pages and the provision index source |
-| `schemas/` | Record and project schemas |
-| `litespec.manifest.yaml` | Stacks, shapes, extensions, pinned versions |
-| `apps/model/` | Shared rule library |
-| `apps/analyzers/` | Roslyn analyzers |
-| `apps/cli/` | The `litespec` CLI and book |
-| `apps/maintain/` | `litespec-maintain` validator and provision index |
-| `apps/eslint-plugin/` | ESLint plugin |
-| `apps/registry/` | UI Registry Preview |
-| `registry/` | UI Registry items and manifest |
-| `templates/bootstrap/` | Starter templates |
-| `templates/skill/` | Project skill templates |
+| `docs/` | Start guides, architecture guides, CLI docs, Svelte pack (`docs/packs/svelte/`), and generated `rules.json`, `rules.md`, `pages.json` |
+| `schemas/` | YAML schemas for manifest, project file, records, glossary, and check output |
+| `litespec.manifest.yaml` | Shipped release version, stacks, shapes, extensions, and package pins |
+| `apps/model/` | `LiteSpec.Model`, `LiteSpec.Model.Roslyn`, `LiteSpec.CommandLine`, `LiteSpec.Standards`, and `LiteSpec.Model.Verification` |
+| `apps/analyzers/` | `LiteSpec.Analyzers`, `LiteSpec.Analyzers.CodeFixes`, and `LiteSpec.Analyzers.Verification` |
+| `apps/workspace/`, `apps/codegen/`, `apps/checks/`, `apps/mcp/`, `apps/cli/` | Modular NativeAOT `litespec` CLI, warm model server, daemon, and `LiteSpec.Cli.Verification` |
+| `apps/maintain/` | `litespec-maintain` (`rules`, `validate`, `publish-local`) and `LiteSpec.Maintain.Verification` |
+| `apps/eslint-plugin/` | `@litespec/eslint-plugin` for Svelte 5 and TanStack Query |
+| `apps/registry/`, `registry/` | Copy-in Svelte UI Registry blocks, manifest, and Preview app |
+| `apps/site/` | Astro documentation site and Rules Explorer (`litespec.dev`) |
+| `templates/` | Runnable starter (`templates/bootstrap/dotnet-svelte/`), consumer templates, presets, and agent skills |
 
-## Factory Law
+## Factory Rules
 
-1. One contract across skills, docs, schemas, CLI, checks, and analyzers. Change every instance in one change.
-2. Closed whitelists, fail loud, resolved Roslyn and syntax-tree semantics. No substring scans, no silent skip.
-3. Zero proprietary consumer names or domain vocabulary in LiteSpec. Examples: Claimwick or the library product only.
-4. Pure deterministic sync (`litespec sync`) owns YAML formatting (88 columns), `.litespec/generated/litespec-model.json`, `.agents/skills/` and `.agents/rules/`, plus optional pure constant tables (`RefusalCodes`, `Permissions`, `TypedIds`). Domain, Application, Persistence, WebApi, and Verification code are authored cleanly against the design skills and verified by Roslyn analyzers, `litespec check`, and `LiteVerify`.
-5. Plain keyboard ASCII and literal prose per `WRITING.md`. Title Case headings, one line per paragraph.
-6. Concept-first module structure: Domain uses fixed lifecycle folders (`States/`, `Events/`, `Exceptions/`, optional `Policies/`) and PascalCase business-concept folders (no `ValueObjects/`, `Values/`, or `Entities/` technical buckets); Application uses flat `Application/<Aggregate>/<UseCase>/`; module options live at root `Options/` with `SectionName` and `.ValidateOnStart()`; LitePersist maps and repositories co-locate in `Infrastructure/Persistence/<Aggregate>/`; WebApi uses flat vertical slices `WebApi/<Aggregate>/<UseCase>/` plus `WebApi/Webhooks/<Vendor>/`.
-7. Zero third-party payment or external vendor names inside `Domain/` or `Application/`: store generic value objects (such as `PaymentProvider`) and translate vendor payloads strictly at outer webhook or adapter edges.
-8. Every `DomainException` subclass is a top-level, sealed class carrying a stable refusal `Code` in `Domain/<Aggregate>/Exceptions/` or module-shared `Domain/Exceptions/`.
-9. Single first-class .NET persistence binding: `postgresql` with `litepersist`, verified with co-located `LiteVerify` `*.Verification` suites.
+1. **Rule-as-Code single source:** Canonical rules live in C# (`LSxxxx` Roslyn analyzers and kebab-case CLI finding codes) and generate `RoslynRuleCatalog.generated.cs`, `.globalconfig`, `docs/reference/rules.json`, `docs/reference/rules.md`, and `docs/reference/pages.json` via `litespec-maintain rules`.
+2. **One official stack:** `.NET 11`, `PostgreSQL 18`, `LitePersist`, `LiteBus 8.3+`, `LiteVerify`, vertical-slice Minimal APIs, and `Svelte 5` with `Tailwind CSS v4`, `shadcn-svelte`, and `UI Registry`.
+3. **Concept-first .NET modules:** Domain uses `States/`, `Events/`, `Exceptions/`, and PascalCase concept folders (no `ValueObjects/`, `Values/`, or `Entities/`); Application uses flat `Application/<Aggregate>/<UseCase>/`; module options live in root `Options/` (`public sealed`, `SectionName`, `.ValidateOnStart()`); LitePersist maps and repositories co-locate in `Infrastructure/Persistence/<Aggregate>/`; WebApi uses flat `WebApi/<Aggregate>/<UseCase>/` slices.
+4. **Zero proprietary consumer names:** Use `Claimwick` (or the library example) everywhere in LiteSpec.
+5. **Single-pass plain ASCII prose:** Follow [WRITING.md](WRITING.md): keyboard ASCII only, Title Case headings, present tense, one line per paragraph (at most 120 words).
 
-## Surface Reference
+## Command and MCP Surface
 
-CLI commands: `init`, `record`, `sync`, `check`, `verify`, `ui`, `serve`, plus internal `hook`. Subcommands: `record new|rename|query|edges|rules`, `sync --check|--kind`, `check --since|--module|--review`, `ui registry ...`. MCP tools from `litespec serve`: `litespec_task_packet`, `litespec_check`, and `litespec_impact`.
+- **CLI (`10` commands):** `init`, `record` (`new|rename|query|edges|rules`), `sync`, `check`, `explain`, `verify`, `ui` (`registry list|show|add|diff|upgrade`), `serve`, `daemon` (`start|status|stop`), and `hook` (`post-edit|pre-stop`).
+- **MCP (`5` tools, 40,000-character cap):** `litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`, and `litespec_explain_rule`.
+- **Maintainer (`3` commands):** `rules`, `validate`, and `publish-local`.
 
 ## Authoring and Verification Workflow
 
-In this repository, run the CLI with `dotnet run --project apps/cli/src/LiteSpec.Cli -- <command>`. Before editing, run `litespec rules <path>` and read the full pages it cites. Keep work inside the task paths. Build with `dotnet build LiteSpec.slnx`. Run tests for the classes you changed, never the full suite by default. Write the provision index with `dotnet run --project apps/maintain/src/LiteSpec.Maintain -- provisions`. Validate with `dotnet run --project apps/maintain/src/LiteSpec.Maintain -- validate` and `git diff --check`. Web gates: `pnpm --dir apps/eslint-plugin test` and `pnpm --dir apps/registry test:unit` for the areas you changed. Report each command, its result, what it covered, and every check you skipped with the reason.
+```bash
+dotnet build LiteSpec.slnx -v minimal
+dotnet run --no-build --project apps/maintain/src/LiteSpec.Maintain -- rules --check
+dotnet run --no-build --project apps/maintain/src/LiteSpec.Maintain -- validate
+dotnet run --no-build --project apps/model/tests/LiteSpec.Model.Verification
+dotnet run --no-build --project apps/analyzers/tests/LiteSpec.Analyzers.Verification
+dotnet run --no-build --project apps/cli/tests/LiteSpec.Cli.Verification
+dotnet run --no-build --project apps/maintain/tests/LiteSpec.Maintain.Verification
+```
+
+For web changes, also run `pnpm --dir apps/site test && pnpm --dir apps/site build`, `pnpm --dir apps/eslint-plugin test`, or `pnpm --dir apps/registry test:unit`.
 
 ## Authoritative References
 
 - [WRITING.md](WRITING.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md)
-- [Principles](docs/core/principles.md)
-- [Authoring](docs/core/authoring.md)
-- [Maintaining](docs/core/maintaining.md)
-- [Designing](docs/core/designing.md)
-- [Provision Index](docs/reference/provisions.md)
+- [Documentation Index](docs/README.md)
+- [Executable Rules](docs/reference/rules.md)
+- [Maintainer Guide](docs/maintain/README.md)
 
 <!-- fuse:begin -->
 ## Fuse
 
-This repository uses [Fuse](https://fuse.codes) to check .NET changes. Its hooks run on their own; these commands are for when you need them.
-
-Day to day
-
-- After each edit, the post-edit hook reports the compiler errors that edit introduced. Fix them before you move on.
-- `fuse check` reports the errors the working tree has that HEAD does not, across the files a changed declaration reaches.
-- `fuse check <paths>` checks only the changed files under the named files, directories or patterns and what they reach. `--brief` adds a repair packet to each error.
-- `fuse check` names the changed non-C# files, which the repository's other gates cover.
-- `fuse test` runs the tests your changes affect. `dotnet test` is rewritten to it, and `fuse test --all` runs every test.
-- `fuse test --all --project <path>` and `fuse test --all --solution <path>` run every test in one project or solution.
-- `fuse test` leaves out the test projects that need a container runtime when none answers. Start Docker or Podman to run them.
-- `fuse build` replaces `dotnet build`: it prints only the errors, and waits for another agent's build instead of colliding with it.
-- `fuse build <same arguments> --all-errors` replays every error from the finished build. `fuse build --changed` builds only the projects that own changed files and their dependents.
-- After editing a `.csproj` file or `Directory.Packages.props`, run `dotnet restore` (or `fuse build`). Fuse never restores, and reloads once `obj/project.assets.json` updates.
-
-Navigate and refactor
-
-- `fuse outline <paths...>` prints the declarations in files, directories or patterns. `--types` prints one line per type, `--project <name>` outlines one project.
-- `fuse refs --at <path:line:col>` (or `--symbol <name>`) prints where a symbol is defined, implemented and referenced.
-- `fuse refactor` previews `rename`, `move`, `adjust-namespaces`, `fix-usings` and `batch` without editing anything. Add `--apply` to write the previewed changes.
-- `fuse fix [paths...]` previews deterministic auto-fixes for introduced compiler errors (missing or unused usings, interface stubs, unambiguous member typos, `async` signatures). Add `--apply` to write the verified fixes. `fuse gate --autofix` runs the same fixes for a session, then rechecks.
-- `fuse brief <paths...>` prints a byte-budgeted context pack for a worker slice: owned files and projects, referenced type outlines, test fixtures, and active frozen guards.
-- `fuse partition [paths...]` splits files into conflict-free parallel worker slices and execution waves, and can emit session and guard files.
-- `fuse judge --combine <patch-or-worktree...>` evaluates candidates together in memory. Add `--bisect` to isolate the clean subset when the combination has errors, and `--test` to run affected tests on a clean combination before writing anything.
-
-Several agents
-
-- Subagents with hooks are isolated automatically: each is told only the errors its own edits cause.
-- A worker without hooks registers with `fuse session begin <name> --paths <paths...> --pid <pid>`, which the launcher runs for it.
-- Check a worker with `fuse gate --session <name>`, list sessions with `fuse session list`, and end a worker with `fuse session end <name>`.
-- A worker without hooks sets `FUSE_SESSION=<name>` before `fuse check`, `fuse test` or `fuse mcp`, so it is told only its own errors. A check that names files credits them to it.
-- An orchestrator sets `FUSE_SESSION=judge` for its checks after workers finish.
-- Parallel workers verify with `fuse gate --session <name>` (add `--autofix` for unambiguous fixes and `--test` for affected tests) or `fuse check <paths>`, and use coalesced `fuse build` when a build is needed. Do not loop raw `dotnet build` commands; they collide with other workers and lose Fuse's introduced-error reporting.
-
-Keeping it fast
-
-- Read https://fuse.codes/docs/best-practices for keeping checks fast.
-- Commit finished work so uncommitted files stay well under 500. Past 500 a check skips its kept answer.
-- In tests, find the repository root with `[CallerFilePath]`, not by walking up from `AppContext.BaseDirectory`.
-- Keep template and fixture projects out of the tree with `.fuseignore` or `.template.config`.
-- `fuse status` shows the tree size, the sessions and memory.
-- Run `fuse slim` before a heavy external build. Run `fuse stop` when the engine stops answering.
+This repository uses [Fuse](https://fuse.codes) to check .NET changes. Use `fuse check [paths...]`, `fuse build`, and `fuse test` for incremental verification during edits.
 <!-- fuse:end -->

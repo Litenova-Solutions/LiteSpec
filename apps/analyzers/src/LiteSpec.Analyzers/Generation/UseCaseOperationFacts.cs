@@ -5,7 +5,6 @@ using System.Linq;
 namespace LiteSpec.Analyzers.Generation;
 
 /// <summary>Compile-time facts for one use-case operation, emitted into host assemblies so OpenAPI transformers and startup checks need no runtime assembly scan.</summary>
-/// <follows>litespec/packs/dotnet/stack#generate-the-registry-permissions-and-roles-from-the-records</follows>
 internal sealed class UseCaseOperationFacts : IEquatable<UseCaseOperationFacts>
 {
     /// <summary>Initializes a new instance of the <see cref="UseCaseOperationFacts" /> class.</summary>

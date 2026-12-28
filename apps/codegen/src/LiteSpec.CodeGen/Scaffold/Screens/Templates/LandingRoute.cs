@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of a landing screen: a LandingPage that starts the person's next job.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class LandingRoute
 {
     /// <summary>Renders the landing route.</summary>

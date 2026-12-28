@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     outbound integration event resolves to a concrete produced class. Inbound integration events
 ///     and open-interface subscriptions are produced outside this system and are exempt.
 /// </summary>
-/// <follows>litespec/core/outbox#decide-every-domain-event-outcome</follows>
 internal static class EventProducerChecks
 {
     /// <summary>Reports each subscribed module or outbound integration event that no code produces.</summary>

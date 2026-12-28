@@ -8,7 +8,6 @@ namespace LiteSpec.Maintain.PublishLocal;
 ///     The npm packs behind <c>litespec-maintain publish-local</c>: the tarball names,
 ///     the package version stamping, and the consumer package.json rewrites.
 /// </summary>
-/// <follows>litespec/core/release#run-one-litespec-build</follows>
 static class PublishNpm
 {
     /// <summary>The LiteSpec Svelte lint package.</summary>

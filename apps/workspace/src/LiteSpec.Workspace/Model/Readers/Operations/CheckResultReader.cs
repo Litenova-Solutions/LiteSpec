@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Model.Readers.Operations;
 ///     that is not JSON or does not match schemas/check-result.schema.yaml is a
 ///     proof-invalid finding, never a silent skip.
 /// </summary>
-/// <follows>litespec/ext/delivery#record-each-drill-run-as-a-check-result</follows>
 static class CheckResultReader
 {
     /// <summary>The check result schema file, in the pinned LiteSpec release.</summary>
@@ -92,7 +91,7 @@ static class CheckResultReader
     static Finding Invalid(string file, string detail) =>
         new(
             "proof-invalid",
-            $"check result {detail} [litespec/ext/delivery#record-each-drill-run-as-a-check-result]",
+            $"check result {detail}",
             file,
             1,
             null);

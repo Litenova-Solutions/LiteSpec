@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <summary>
 ///     What the model builder reads from the consumer's declaration.
 /// </summary>
-/// <follows>litespec/core/model#declare-size-and-stacks</follows>
 sealed class ConsumerConfig
 {
     /// <summary>Initializes a new instance of the <see cref="ConsumerConfig" /> class for one consumer root.</summary>
@@ -108,10 +107,10 @@ sealed class ConsumerConfig
     /// <summary>Gets the template store file, from <c>stackConfig.dotnet.templateStore</c>, or empty.</summary>
     public string TemplateStore { get; private set; } = "";
 
-    /// <summary>Gets the .NET persistence provider, from <c>stackConfig.dotnet.persistence.provider</c>: <c>postgresql</c> or <c>sqlite</c>.</summary>
+    /// <summary>Gets the .NET persistence provider, from <c>stackConfig.dotnet.persistence.provider</c>: <c>postgresql</c>.</summary>
     public string DotnetPersistenceProvider { get; private set; } = "postgresql";
 
-    /// <summary>Gets the .NET ORM selection, from <c>stackConfig.dotnet.persistence.orm</c>: defaults to <c>litepersist</c>.</summary>
+    /// <summary>Gets the .NET ORM selection, from <c>stackConfig.dotnet.persistence.orm</c>: <c>litepersist</c>.</summary>
     public string DotnetPersistenceOrm { get; private set; } = "litepersist";
 
     /// <summary>Gets the optional isolated-scope dispatcher port type for generated dispatch sweep handlers.</summary>

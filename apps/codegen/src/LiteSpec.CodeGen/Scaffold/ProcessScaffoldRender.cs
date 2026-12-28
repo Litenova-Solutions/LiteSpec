@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     process state record it carries between steps, in the process Application folder
 ///     of the module driving the process.
 /// </summary>
-/// <follows>litespec/packs/dotnet/architecture#place-each-process-orchestrator-in-application-processes</follows>
 static class ProcessScaffoldRender
 {
     /// <summary>Renders every scaffold file of the plan, in write order.</summary>

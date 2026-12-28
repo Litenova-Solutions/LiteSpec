@@ -3,16 +3,11 @@ using Microsoft.CodeAnalysis;
 
 namespace LiteSpec.Analyzers.Generation;
 
-/// <summary>Every diagnostic the generator reports.</summary>
+/// <summary>Every diagnostic the source generator reports.</summary>
 internal static class GeneratorDiagnostics
 {
-    /// <summary>The provision the related descriptors enforce: generate runtime values from the records (litespec/packs/dotnet/stack#generate-runtime-values-from-the-records).</summary>
-    private static readonly Provision RuntimeValues =
-        Provision.Of("packs/dotnet/stack", "generate-runtime-values-from-the-records");
-
-    /// <summary>The provision the registry descriptors enforce: generate the registry permissions and roles from the records (litespec/packs/dotnet/stack#generate-the-registry-permissions-and-roles-from-the-records).</summary>
-    private static readonly Provision RegistryPermissionsAndRoles =
-        Provision.Of("packs/dotnet/stack", "generate-the-registry-permissions-and-roles-from-the-records");
+    /// <summary>The guide page that documents source-generated constants and roles.</summary>
+    private static readonly RuleGuide AnalyzersGuide = RuleGuide.Of("architecture/analyzers");
 
     /// <summary>LS5009: two permission records produce one constant name.</summary>
     public static readonly DiagnosticDescriptor PermissionCollision = new(
@@ -22,9 +17,9 @@ internal static class GeneratorDiagnostics
         "LiteSpec.Traceability",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "One constant per permission record names the record by PascalCasing each kebab word of the permission name. Provision: " + RuntimeValues.Id,
-        helpLinkUri: RuntimeValues.HelpLink,
-        customTags: [RuntimeValues.Id]);
+        description: "One constant per permission record names the record by PascalCasing each kebab word of the permission name.",
+        helpLinkUri: RuleGuide.RuleLink("LS5009"),
+        customTags: [AnalyzersGuide.DocPage]);
 
     /// <summary>LS5009: two role records produce one constant name.</summary>
     public static readonly DiagnosticDescriptor RoleCollision = new(
@@ -34,9 +29,9 @@ internal static class GeneratorDiagnostics
         "LiteSpec.Traceability",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "One constant per role record names the record by PascalCasing each kebab word of the role name. Provision: " + RuntimeValues.Id,
-        helpLinkUri: RuntimeValues.HelpLink,
-        customTags: [RuntimeValues.Id]);
+        description: "One constant per role record names the record by PascalCasing each kebab word of the role name.",
+        helpLinkUri: RuleGuide.RuleLink("LS5009"),
+        customTags: [AnalyzersGuide.DocPage]);
 
     /// <summary>LS5012: a permission grants a role no role record declares.</summary>
     public static readonly DiagnosticDescriptor PermissionGrantsUndeclaredRole = new(
@@ -46,7 +41,7 @@ internal static class GeneratorDiagnostics
         "LiteSpec.Traceability",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A permission grants only roles the role records declare. Provision: " + RegistryPermissionsAndRoles.Id,
-        helpLinkUri: RegistryPermissionsAndRoles.HelpLink,
-        customTags: [RegistryPermissionsAndRoles.Id]);
+        description: "A permission grants only roles the role records declare.",
+        helpLinkUri: RuleGuide.RuleLink("LS5012"),
+        customTags: [AnalyzersGuide.DocPage]);
 }

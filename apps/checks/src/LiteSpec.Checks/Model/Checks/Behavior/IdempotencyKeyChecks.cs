@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Model.Checks.Behavior;
 ///     The idempotency key check: every placeholder an idempotency or deduplication key names is
 ///     carried by the record that uses the key, as an input or a field of a triggering event.
 /// </summary>
-/// <follows>litespec/core/use-cases#carry-every-key-placeholder</follows>
 internal static class IdempotencyKeyChecks
 {
     /// <summary>A placeholder in a key template, written between braces.</summary>

@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Sync;
 ///     The C# file lands at <c>{Module}/Application/Security/{Module}Permissions.generated.cs</c>
 ///     in namespace <c>{Module}</c>.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class PermissionsRenderer
 {
     /// <summary>

@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     The production files <c>litespec scaffold reaction/&lt;id&gt;</c> writes for one reaction: the
 ///     plan the command renders in memory from the built model before it touches the disk.
 /// </summary>
-/// <follows>litespec/packs/dotnet/application#pass-explicit-mediation-settings-to-nested-use-cases</follows>
 static class ReactionScaffoldPlan
 {
     /// <summary>The command a reaction runs for its fact, with the names the handler writes.</summary>
@@ -312,7 +311,7 @@ static class ReactionScaffoldPlan
 
         var stem = ScaffoldNaming.Stem(useCaseName);
         var segment = aggregateName is null ? "Module" : Naming.PluralPascal(aggregateName);
-        var space = $"{baseName}.Application.UseCases.{segment}.{stem}.Inputs";
+        var space = $"{baseName}.Application.{segment}.{stem}.Inputs";
 
         command = new ReactionCommand(runs, space, stem + "Command", ScaffoldPlan.ReadInputs(record));
 

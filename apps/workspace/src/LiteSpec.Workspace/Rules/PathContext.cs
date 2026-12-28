@@ -18,7 +18,6 @@ namespace LiteSpec.Cli.Rules;
 /// <param name="Artifact">The derived artifact, or empty when the path names none.</param>
 /// <param name="Marked">The record and provision identifiers the file marks, in file order.</param>
 /// <param name="IsExplanation">Whether the target is a Markdown explanation file beside a record file.</param>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal sealed record PathContext(
     string Display,
     bool IsRecord,

@@ -12,7 +12,6 @@ namespace LiteSpec.Analyzers.LayerMap;
 ///     per semantic model so multiple boundary analyzers never rebind the same syntax node, and deferring
 ///     enclosing member-access deduplication until a candidate actually matches.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal static class References
 {
     /// <summary>Per-semantic-model cache of resolved symbols so multiple boundary analyzers do not rebind the same syntax node.</summary>

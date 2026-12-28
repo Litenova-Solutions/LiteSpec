@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior.Contracts;
 
 /// <summary>The contract part resolution: every identifies naming an aggregate part resolves to a declared part with its own identity, and no aggregate declares one part name twice.</summary>
-/// <follows>litespec/core/use-cases#describe-every-use-case-input-with-origin-and-classification</follows>
 internal static class ContractPartResolution
 {
     /// <summary>Splits an identifies value naming an aggregate part into its aggregate and its part.</summary>

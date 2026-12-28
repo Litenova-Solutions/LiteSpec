@@ -8,8 +8,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
 
 /// <summary>The write check: every repository a handler, reaction or job takes belongs to an aggregate its record declares it changes or reads, and every mutating repository call a handler makes belongs to an aggregate its use case declares in writes.</summary>
-/// <follows>litespec/core/backend-application#write-only-aggregates-the-record-names</follows>
-/// <follows>litespec/core/use-cases#name-every-aggregate-a-use-case-writes-or-reads</follows>
 internal static class WriteChecks
 {
     /// <summary>The repository method names that mutate stored state: a call under one of these names writes, whatever the repository type.</summary>

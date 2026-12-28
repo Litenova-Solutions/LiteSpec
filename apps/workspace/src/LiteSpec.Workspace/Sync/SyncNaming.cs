@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Sync;
 ///     PascalCase form of record names, the module placeholders of a target path, and the
 ///     string and documentation escapes of the written languages.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class SyncNaming
 {
     /// <summary>The header text every synced file opens with, inside the comment syntax of its language.</summary>

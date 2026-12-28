@@ -3,7 +3,6 @@ using System;
 namespace LiteSpec.Analyzers.Generation;
 
 /// <summary>One declared refusal on an operation, carrying its wire code, HTTP status, and category.</summary>
-/// <follows>litespec/packs/dotnet/stack#generate-the-registry-permissions-and-roles-from-the-records</follows>
 internal sealed class OperationRefusalFacts : IEquatable<OperationRefusalFacts>
 {
     /// <summary>Initializes a new instance of the <see cref="OperationRefusalFacts" /> class.</summary>

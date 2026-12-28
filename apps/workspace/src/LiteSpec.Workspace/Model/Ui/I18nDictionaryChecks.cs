@@ -14,8 +14,6 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     key parity across locales, duplicate keys within a file, unknown call-site translation keys,
 ///     and bans widened template-literal key types such as <c>`${string}.${string}`</c>.
 /// </summary>
-/// <follows>litespec/packs/svelte/structure#group-the-web-frame-by-capability</follows>
-/// <follows>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</follows>
 sealed class I18nDictionaryChecks
 {
     /// <summary>The state of the run.</summary>
@@ -329,7 +327,7 @@ sealed class I18nDictionaryChecks
             {
                 session.Add(
                     "ui-i18n-locale-missing",
-                    $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: entry point declares language '{language}' with no locale dictionary in '{relativeDir}'",
+                    $"{label}: entry point declares language '{language}' with no locale dictionary in '{relativeDir}'",
                     i18nRoot);
             }
         }
@@ -370,7 +368,7 @@ sealed class I18nDictionaryChecks
                 {
                     session.Add(
                         "ui-i18n-key-missing",
-                        $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: locale '{locale}' is missing translation key '{key}'",
+                        $"{label}: locale '{locale}' is missing translation key '{key}'",
                         targetFile);
                 }
             }
@@ -477,7 +475,7 @@ sealed class I18nDictionaryChecks
                         {
                             session.Add(
                                 "ui-i18n-key-duplicate",
-                                $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: duplicate translation key '{dotted}' in locale '{locale}'",
+                                $"{label}: duplicate translation key '{dotted}' in locale '{locale}'",
                                 file,
                                 line);
                         }
@@ -557,7 +555,7 @@ sealed class I18nDictionaryChecks
                 {
                     session.Add(
                         "ui-i18n-key-duplicate",
-                        $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: duplicate translation key '{duplicateKey}' in locale '{locale}'",
+                        $"{label}: duplicate translation key '{duplicateKey}' in locale '{locale}'",
                         file,
                         line);
                 });
@@ -624,7 +622,7 @@ sealed class I18nDictionaryChecks
                 {
                     session.Add(
                         "ui-i18n-key-unknown",
-                        $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: unknown translation key '{key}'",
+                        $"{label}: unknown translation key '{key}'",
                         file,
                         LineOf(stripped, match.Index));
                 }
@@ -643,7 +641,7 @@ sealed class I18nDictionaryChecks
                 {
                     session.Add(
                         "ui-i18n-key-unknown",
-                        $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: unknown translation key '{key}'",
+                        $"{label}: unknown translation key '{key}'",
                         file,
                         LineOf(stripped, match.Index));
                 }
@@ -674,7 +672,7 @@ sealed class I18nDictionaryChecks
                     {
                         session.Add(
                             "ui-i18n-key-unknown",
-                            $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: unknown translation key '{key}'",
+                            $"{label}: unknown translation key '{key}'",
                             file,
                             LineOf(withoutStrings, match.Index));
                     }
@@ -732,7 +730,7 @@ sealed class I18nDictionaryChecks
             {
                 session.Add(
                     "ui-i18n-key-wide",
-                    $"[litespec/packs/svelte/structure#group-the-web-frame-by-capability] {label}: widened template key type '{match.Value}' is forbidden; type translation keys against the dictionary",
+                    $"{label}: widened template key type '{match.Value}' is forbidden; type translation keys against the dictionary",
                     file,
                     LineOf(stripped, match.Index));
             }

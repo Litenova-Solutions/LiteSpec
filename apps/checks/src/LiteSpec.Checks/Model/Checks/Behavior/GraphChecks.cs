@@ -9,15 +9,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The record-graph checks: every behavior record links up to intent, every flow step and notification has a record serving or sending it, every setting default has a requirement behind it, every scenario exercises a rule its use case applies, every command cites the invariants most writers of its aggregate cite, and every rule table holds disjoint row periods.</summary>
-/// <follows>litespec/core/model#connect-every-behavior-record-to-intent</follows>
-/// <follows>litespec/core/model#serve-every-flow-step</follows>
-/// <follows>litespec/core/edges#describe-every-notification-with-audience-channel-and-consent</follows>
-/// <follows>litespec/core/use-cases#tie-every-setting-default-to-a-requirement</follows>
-/// <follows>litespec/core/use-cases#exercise-rules-from-scenarios</follows>
-/// <follows>litespec/core/use-cases#cite-the-invariants-most-writers-cite</follows>
-/// <follows>litespec/core/domain-model#keep-rule-table-rows-from-overlapping</follows>
-/// <follows>litespec/core/domain-model#bind-a-rule-table-table-to-an-external-pack</follows>
-/// <follows>litespec/core/domain-model#state-what-each-rule-governs</follows>
 internal static class GraphChecks
 {
     /// <summary>Reports a use case, reaction, job, notification or setting naming neither serves nor fulfills.</summary>

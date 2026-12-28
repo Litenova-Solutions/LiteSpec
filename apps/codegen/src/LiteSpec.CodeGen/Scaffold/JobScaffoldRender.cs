@@ -6,7 +6,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     Renders one job scaffold as C#: the job sending its command once per selected item, its
 ///     schedule, and its selection, in the job Application folder.
 /// </summary>
-/// <follows>litespec/core/backend-application#issue-per-record-work-from-a-job</follows>
 static class JobScaffoldRender
 {
     /// <summary>Renders every scaffold file of the plan, in write order: the job, its schedule, and its selection.</summary>

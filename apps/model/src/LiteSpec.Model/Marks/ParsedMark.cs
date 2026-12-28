@@ -10,7 +10,6 @@ namespace LiteSpec.Model;
 ///     a tag in an operations comment is <see cref="MarkStyle.Comment" />, and an
 ///     attribute is <see cref="MarkStyle.Attribute" />.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public sealed class ParsedMark : IEquatable<ParsedMark>
 {
     /// <summary>Initializes a new instance of the <see cref="ParsedMark"/> class.Creates a parsed mark.</summary>

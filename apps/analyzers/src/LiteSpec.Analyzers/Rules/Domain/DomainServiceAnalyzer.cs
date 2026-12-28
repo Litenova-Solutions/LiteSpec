@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1023: every Domain service class in Domain/Services/, and every DomainService class anywhere in Domain, ends in DomainService with no stacked ServiceDomainService suffix, is sealed and not static, holds no mutable instance state, injects no repository, port, or outer-layer dependency, takes at most three constructor dependency parameters, declares at most three public methods and 150 executable lines; no type outside Domain/Services/ ends in DomainService.</summary>
-/// <follows>litespec/workspace/naming#use-architectural-suffixes</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainServiceAnalyzer : LayerAnalyzer
 {

@@ -4,7 +4,6 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders the screen capabilities the records declare as TypeScript: one entry per
 ///     screen route holding the permissions the use cases the screen offers need.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class CapabilitiesRenderer
 {
     /// <summary>One screen route with the permissions its offered use cases need.</summary>

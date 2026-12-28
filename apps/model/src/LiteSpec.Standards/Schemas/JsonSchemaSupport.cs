@@ -8,7 +8,6 @@ namespace LiteSpec.Standards;
 /// <summary>
 ///     The JSON value helpers the schema check shares.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal static class JsonSchemaSupport
 {
     // Compact JSON with relaxed escaping, so structural comparison and diagnostic text stay stable.

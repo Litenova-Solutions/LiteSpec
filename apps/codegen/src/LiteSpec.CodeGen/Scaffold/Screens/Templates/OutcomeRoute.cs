@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of an outcome screen: an OutcomePage that says what a command did, with the facts of the result.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class OutcomeRoute
 {
     /// <summary>Renders the outcome route.</summary>

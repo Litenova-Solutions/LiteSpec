@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of a home screen: a HomePage whose figures and queues the route fills from the offered queries.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class HomeRoute
 {
     /// <summary>Renders the home route.</summary>

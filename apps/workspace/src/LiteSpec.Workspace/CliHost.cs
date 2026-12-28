@@ -6,7 +6,6 @@ namespace LiteSpec.Cli;
 ///     through <see cref="Run(CliRun, string[])"/> reads the values its <see cref="CliRun"/> gives, so the test
 ///     suite runs many commands at once in one process, each with its own output.
 /// </summary>
-/// <follows>litespec/core/release#report-verification-exactly</follows>
 static class CliHost
 {
     /// <summary>The run of the command on this thread of execution, or null for the process itself.</summary>

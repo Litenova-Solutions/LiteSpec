@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model.Checks.Behavior
 ///     shared kernel refusal catalog, and no module catalog declares one, so a kernel value-object refusal
 ///     never collides with a module-prefixed refusal code.
 /// </summary>
-/// <follows>litespec/core/use-cases#declare-each-modules-refusals-once</follows>
 internal static class SharedRefusalNamespaceChecks
 {
     /// <summary>Reports shared-refusal-invalid.</summary>

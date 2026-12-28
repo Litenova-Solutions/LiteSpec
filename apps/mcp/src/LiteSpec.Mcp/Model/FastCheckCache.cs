@@ -14,7 +14,6 @@ namespace LiteSpec.Cli.Model;
 ///     <see cref="ProjectModel" />, returning the exact cached stdout and exit code in tens of
 ///     milliseconds when nothing in scope changed.
 /// </summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class FastCheckCache
 {
     /// <summary>Cache schema version stamped into every fast-check key.</summary>

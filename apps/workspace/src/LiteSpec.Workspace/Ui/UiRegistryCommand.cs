@@ -7,7 +7,6 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Ui;
 
 /// <summary>The <c>litespec ui registry</c> command: list, add, diff and upgrade the UI Registry items of this release, offline.</summary>
-/// <follows>litespec/core/release#report-verification-exactly</follows>
 static class UiRegistryCommand
 {
     /// <summary>The usage text for the registry command, printed on help and on usage errors.</summary>

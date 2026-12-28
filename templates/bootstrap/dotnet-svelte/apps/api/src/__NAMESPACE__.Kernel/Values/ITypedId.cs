@@ -1,12 +1,12 @@
 namespace __NAMESPACE__.Kernel.Values;
 
 /// <summary>
-/// A strongly typed identifier backed by one version 7 <see cref="Guid"/>.
-/// Each aggregate declares its own identifier struct implementing this interface,
-/// so one can never be passed where another is meant.
+///     A business identity backed by a single non-empty UUID.
 /// </summary>
 public interface ITypedId
 {
-    /// <summary>The identifier value.</summary>
+    /// <summary>
+    ///     Underlying UUID value.
+    /// </summary>
     Guid Value { get; }
 }

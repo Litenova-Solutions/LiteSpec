@@ -10,7 +10,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     method and the base list; the symbol shape resolves it through base types, so an
 ///     inherited Handle and an aliased message name read what the compiler knows.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class HandlerInterfaces
 {
     /// <summary>One handler shape: the message handled with the result returned.</summary>

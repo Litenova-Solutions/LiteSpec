@@ -9,8 +9,6 @@ namespace LiteSpec.Cli.Model.Consumer;
 ///     The project record checks of the consumer validator: the record against
 ///     its schema, the documentation root, and the extension selections.
 /// </summary>
-/// <follows>litespec/core/model#hold-every-record-file-and-frontmatter-block-to-the-schema</follows>
-/// <follows>litespec/core/scope#select-a-size-a-shape-and-stacks</follows>
 static class ProjectFileChecks
 {
     /// <summary>
@@ -33,7 +31,7 @@ static class ProjectFileChecks
         {
             run.Err(new Finding(
                 "project-invalid",
-                $"template placeholder '{placeholder}' is not filled [litespec/core/scope#select-a-size-a-shape-and-stacks]",
+                $"template placeholder '{placeholder}' is not filled",
                 projectFile,
                 1,
                 null));

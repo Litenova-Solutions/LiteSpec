@@ -129,7 +129,6 @@ internal static partial class ClosedFolderChecks
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="rulebooks">The absolute Rulebooks folder beside Modules.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    /// <follows>litespec/packs/dotnet/architecture#compile-each-rulebook-as-a-model-project-with-its-set-projects</follows>
     private static void CheckRulebookRoot(ConsumerConfig config, string rulebooks, List<Finding> findings)
     {
         var models = ChildFolders(rulebooks, findings)

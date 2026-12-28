@@ -13,7 +13,6 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli;
 
 /// <summary>The command dispatch: one command line in, one exit code out, for the executable and for in-process runs.</summary>
-/// <follows>litespec/core/release#report-verification-exactly</follows>
 static partial class CliEntry
 {
     /// <summary>Registers the CLI command dispatcher with <see cref="CliHost"/> when the CLI assembly initializes.</summary>

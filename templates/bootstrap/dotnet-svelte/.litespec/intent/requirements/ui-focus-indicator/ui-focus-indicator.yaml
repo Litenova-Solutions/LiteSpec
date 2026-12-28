@@ -11,4 +11,4 @@ measure: Lowest contrast ratio of a focus indicator against the surface beside i
 target: At least 3:1
 check: token-limits
 basedOn:
-- goal/readable-check-ins
+  - goal/timely-reimbursement

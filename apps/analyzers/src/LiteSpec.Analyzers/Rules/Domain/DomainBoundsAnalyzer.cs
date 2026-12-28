@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS2083: no Domain type models an append-only history or audit entry.</summary>
-/// <follows>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 #pragma warning disable SA1600, SA1611, SA1615
 public sealed class DomainBoundsAnalyzer : LayerAnalyzer

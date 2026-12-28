@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>LS2089: Contracts integration events expose no Domain types and no personal-data field names.</summary>
-/// <follows>litespec/packs/dotnet/architecture#reach-another-module-only-through-contracts</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 #pragma warning disable SA1600, SA1611, SA1615
 public sealed class IntegrationEventContractAnalyzer : LayerAnalyzer

@@ -12,7 +12,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Tests;
 
 /// <summary>LS4007: a test contains no tautological assertion and no negated refusal-code assertion.</summary>
-/// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
 {

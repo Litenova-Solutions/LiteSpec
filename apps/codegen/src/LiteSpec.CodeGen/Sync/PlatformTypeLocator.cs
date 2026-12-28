@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Sync;
 ///     consumer's codebase so generated files emit accurate <c>using</c> directives
 ///     regardless of how the Platform or Kernel project organizes its subfolders.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class PlatformTypeLocator
 {
     /// <summary>Per-model lookup caches avoiding repeated syntax tree scans across renderers.</summary>

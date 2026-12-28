@@ -11,7 +11,6 @@ namespace LiteSpec.Analyzers.Rules.Layers.Naming;
 ///     LS2042: a command result is named after its command and a query result after its query. A result
 ///     name carries the full message name, so a reader tells which use case the result answers.
 /// </summary>
-/// <follows>litespec/workspace/naming#name-every-result-after-its-use-case-and-message-kind</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ResultNamingAnalyzer : LayerAnalyzer
 {

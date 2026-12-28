@@ -12,7 +12,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2098: forbids file-scoped types smuggled inside Application or Domain source files.</summary>
-/// <follows>litespec/packs/dotnet/naming#match-c-files-and-primary-types</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FileScopedTypeSmugglingAnalyzer : LayerAnalyzer
 {

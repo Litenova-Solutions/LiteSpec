@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model.Checks.RecordShape;
 ///     The duplicate key checks: no two entries of one record share a key. A list of objects
 ///     cannot use uniqueItems, which compares whole objects, so the model check reads each key.
 /// </summary>
-/// <follows>litespec/core/model#keep-shape-rules-in-the-schema</follows>
 internal static class DuplicateKeyChecks
 {
     /// <summary>Reports record-key-duplicate for each key that two entries of one record share.</summary>

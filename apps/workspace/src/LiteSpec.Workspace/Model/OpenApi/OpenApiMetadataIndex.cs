@@ -4,7 +4,6 @@ namespace LiteSpec.Cli.Model.OpenApi;
 ///     Indexed <c>x-litespec-*</c> metadata extracted from one OpenAPI JSON document, keyed by
 ///     use-case identifier, operation identifier, and component schema name.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal sealed class OpenApiMetadataIndex
 {
     /// <summary>An empty index returned when no OpenAPI contract file exists or parses.</summary>

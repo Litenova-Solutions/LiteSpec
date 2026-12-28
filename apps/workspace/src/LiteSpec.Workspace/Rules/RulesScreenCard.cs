@@ -12,7 +12,6 @@ namespace LiteSpec.Cli.Rules;
 ///     route or a screen names, with its advisory archetype, offered use cases,
 ///     navigation targets, and states, printed before the provisions.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 static class RulesScreenCard
 {
     /// <summary>Prints the screen card when the target names a screen: the screen record itself, a marked route, or a route file.</summary>

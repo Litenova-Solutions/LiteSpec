@@ -9,7 +9,6 @@ namespace LiteSpec.Model;
 ///     the API's problem code and the audit trail's stored value. The CLI, the analyzer and the
 ///     generator read it here, so all three agree.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 public static class RefusalCode
 {
     /// <summary>

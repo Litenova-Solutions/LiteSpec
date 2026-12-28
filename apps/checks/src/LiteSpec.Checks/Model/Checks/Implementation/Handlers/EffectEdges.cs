@@ -6,7 +6,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model.Checks.Implementation.Handlers;
 
 /// <summary>The effect edges a record declares, as verb and target, and whether a dispatch in code matches one of them.</summary>
-/// <follows>litespec/core/system#declare-every-edge-between-records</follows>
 internal static class EffectEdges
 {
     /// <summary>Every edge a use case declares in its effects entries: its sends, calls and queries. A use case declares no commands edge.</summary>

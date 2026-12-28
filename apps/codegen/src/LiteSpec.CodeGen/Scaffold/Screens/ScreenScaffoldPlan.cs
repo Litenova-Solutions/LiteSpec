@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Scaffold.Screens;
 ///     The files <c>litespec scaffold screen/&lt;id&gt;</c> writes for one screen: the plan the
 ///     command renders in memory from the built model before it touches the disk.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenScaffoldPlan
 {
     /// <summary>The resolved screen scaffold: the screen identity with the rendered files in write order.</summary>

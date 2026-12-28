@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior.RuleTable;
 
 /// <summary>The rule-table key checks: every row key stays in kebab-case, every row role stays in kebab-case, and every cross-reference names a row key its table holds.</summary>
-/// <follows>litespec/core/rulebooks#validate-rule-tables-before-serving</follows>
 internal static class RuleTableKeys
 {
     /// <summary>Gets the name of the `refersTo` field.</summary>

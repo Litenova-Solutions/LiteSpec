@@ -12,7 +12,6 @@ namespace LiteSpec.Analyzers.Generation;
 /// raw record YAML files so compile-time host operation maps stay complete without runtime
 /// assembly scanning.
 /// </summary>
-/// <follows>litespec/packs/dotnet/stack#generate-the-registry-permissions-and-roles-from-the-records</follows>
 internal static class HostRecordReader
 {
     /// <summary>Matches every <c>permission/...</c> identifier inside an access grant expression.</summary>

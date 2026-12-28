@@ -9,7 +9,6 @@ namespace LiteSpec.CommandLine;
 ///     escaping of quotes, apostrophes or angle brackets, so messages read the
 ///     same in JSON as in the human output.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 public static class CliJson
 {
     /// <summary>The serializer options every command uses.</summary>

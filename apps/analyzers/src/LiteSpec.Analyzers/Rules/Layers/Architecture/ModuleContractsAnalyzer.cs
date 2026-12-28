@@ -11,8 +11,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>LS2029: a handler, reaction or job names another module's public query or query result, only a reaction or a job names its public command or command result, and a Platform file names no module identifier. LS2030: a Contracts project declares no interface.</summary>
-/// <follows>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</follows>
-/// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ModuleContractsAnalyzer : LayerAnalyzer
 {
@@ -114,7 +112,7 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
             return true;
         }
 
-        return IsHandler(holder) || IsContextLoader(holder) || IsReactionOrJob(holder);
+        return IsHandler(holder) || IsReactionOrJob(holder);
     }
 
     /// <summary>Returns why the holder may not name the referenced contract type.</summary>
@@ -180,38 +178,11 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is a message context loader; otherwise false.</summary>
+    /// <summary>Returns true when the type is a pure mappings helper; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is a message context loader; otherwise false.</returns>
-    private static bool IsContextLoader(INamedTypeSymbol type)
-    {
-        if (type.TypeKind != TypeKind.Class)
-        {
-            return false;
-        }
-
-        if (type.Name.EndsWith("ContextLoader", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        foreach (var contract in type.AllInterfaces)
-        {
-            if (contract.Name is "IMessageContextLoader" or "ICommandContextLoader" or "IQueryContextLoader" or "IEventContextLoader")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Returns true when the type is a pre-loaded message context or pure mappings helper; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type carries or maps pre-loaded public query results; otherwise false.</returns>
+    /// <returns>True when the type maps public query results; otherwise false.</returns>
     private static bool IsContextOrMappings(INamedTypeSymbol type) =>
-        type.Name.EndsWith("Context", StringComparison.Ordinal)
-        || type.Name.EndsWith("Mappings", StringComparison.Ordinal);
+        type.Name.EndsWith("Mappings", StringComparison.Ordinal);
 
     /// <summary>Returns true when the type is a reaction or a job: a type named *Job or *Worker, a type deriving from BackgroundService, or a type implementing IEventHandler; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

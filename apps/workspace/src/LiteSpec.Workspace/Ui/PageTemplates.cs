@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Ui;
 ///     UI Registry item whose meta names it in defaultTemplateFor. The template's component is the base name of its
 ///     block file. The sync, the task packet and the scaffold read the mapping here, and nowhere else.
 /// </summary>
-/// <follows>litespec/core/ui-page-types#select-one-screen-archetype</follows>
 static class PageTemplates
 {
     /// <summary>The archetype a screen without a declared archetype uses.</summary>

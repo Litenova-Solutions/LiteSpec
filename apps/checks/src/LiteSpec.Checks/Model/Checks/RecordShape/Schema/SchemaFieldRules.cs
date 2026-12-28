@@ -10,7 +10,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 
 /// <summary>The schema field rules: every required field holds a value of its shape, and every date parses as an ISO day or a timestamp.</summary>
-/// <follows>litespec/core/model#state-the-common-fields-on-every-record</follows>
 internal static class SchemaFieldRules
 {
     /// <summary>Decides whether text states a date as an ISO day or a timestamp.</summary>

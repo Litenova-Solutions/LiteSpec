@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model.Checks.Behavior;
 ///     The retention enforcement check: a job named by a data class as its enforcer reaches the
 ///     aggregate holding the class through the use case it runs or sends.
 /// </summary>
-/// <follows>litespec/core/privacy#enforce-a-data-class-through-its-aggregate</follows>
 internal static class EnforcementJobChecks
 {
     /// <summary>Reports each enforcement job that writes no use case for the aggregate it enforces.</summary>

@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>LS2105: Domain and Application layers stay vendor-agnostic and never name payment processor brands directly; vendor adapters live in Infrastructure and WebApi/Webhooks.</summary>
-/// <follows>litespec/core/backend-architecture#point-dependencies-inward</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ProviderAgnosticCoreAnalyzer : LayerAnalyzer
 {

@@ -1,85 +1,35 @@
 # Templates
 
-`templates/` holds the seed files that start a consumer repository and the seeds that new LiteSpec pages follow. Consumer authors copy them by hand or through `litespec init`, and the validator parses the page seeds as the pages they produce, so each seed always passes the contract it teaches.
+`templates/` holds the runnable Claimwick starter, consumer seed templates, project presets, agent skills, and page seeds used by `litespec init`, `litespec sync`, and `litespec-maintain validate`.
 
-## What It Is
+## What It Holds
 
-`templates/` holds three folders of seed files: `consumer/` with starting points for consumer files, `presets/` with starting project shapes, and `standard/` with seeds for LiteSpec pages.
+| Folder | Purpose |
+|:---|:---|
+| `bootstrap/dotnet-svelte/` | Single canonical starter workspace modeled on Claimwick `Spending` (.NET 11, PostgreSQL 18, LitePersist, LiteBus 8.3+, LiteVerify, Minimal APIs, Svelte 5, Tailwind CSS v4, Playwright). |
+| `consumer/` | Starting templates for `.litespec/project.yaml`, `AGENTS.md` (`project-agents.md`), record types, and glossary files, indexed by [consumer/README.md](consumer/README.md). |
+| `presets/` | Project shape presets (`dotnet-svelte.yaml` and `records.yaml`) merged by `litespec init`. |
+| `skill/` | Agent skills synced into `.agents/skills/` (`litespec`, `litespec-domain-design`, `litespec-application-design`, `litespec-svelte-design`) plus the repo-internal `rewrite-docs` skill. |
+| `standard/` | Seed templates checked by `litespec-maintain validate`. |
 
 ## Quick Start
 
-From the repository root, write a starting project file into a new consumer folder:
+Initialize a Claimwick workspace in a clean folder from the repository root:
 
 ```bash
-dotnet run --project apps/cli/src/LiteSpec.Cli -- init --preset dotnet-svelte --size small --root ../sample-store
+dotnet run --project apps/cli/src/LiteSpec.Cli -- init --preset dotnet-svelte --size small --bootstrap --name Claimwick --root /tmp/claimwick
 ```
 
-The command merges the preset over `consumer/project.yaml`, stamps the release version and the project name, and writes `.litespec/project.yaml`. An existing project file is never overwritten.
+`litespec init` merges the preset over `consumer/project.yaml`, stamps `reviewedLiteSpecVersion` from `litespec.manifest.yaml`, copies `bootstrap/dotnet-svelte/` when `--bootstrap` is passed, replaces `__PROJECT__` placeholders, and runs `litespec sync`. An existing `.litespec/project.yaml` is never overwritten.
 
-## How It Is Organized
+## How to Change Templates Safely
 
-### Consumer Templates
-
-The `consumer/` folder holds one starting point per record type and page style, plus the project file and the language file. The [consumer template index](consumer/README.md) maps each file to the consumer path it targets, starting from `.litespec/product.yaml`.
-
-Each record template is a YAML record file shaped like [record.schema.yaml](../schemas/record.schema.yaml) with every field carrying a `<placeholder>` value. An article type's template also ships its explanation file, and a document style's template is a Markdown document.
-
-A value in `<...>` marks a placeholder for the author to write; `litespec-maintain validate` skips placeholders when validating shape. Replace every `<placeholder>` and `__PROJECT__` value before committing. `litespec init` fills the project placeholders in `.litespec/project.yaml` and lists the ones it leaves behind, and `litespec model check` rejects a project file that still holds one.
-
-Do not edit [consumer/README.md](consumer/README.md) except to keep its rows in sync with the shipped files: it is the template index the validator checks.
-
-### Presets
-
-The `presets/` folder holds two YAML files: `dotnet-svelte.yaml` and `records.yaml`. Each names the shape, stacks, and frontends a new project starts from. The `dotnet-svelte` preset selects `server`.
-
-Running `litespec init --preset <name> --size <small|large>` reads the preset, merges it over `consumer/project.yaml`, and stamps the release version. A preset adds no rule: switching presets changes only the starting file.
-
-### Standard Seeds
-
-The `standard/` folder holds nine seeds for LiteSpec pages. The validator parses each seed as the page class it produces, so every seed always passes the contract it teaches:
-
-| Seed | Parsed as |
-|:---|:---|
-| `topic.md` | A topic page |
-| `stack.md` | A stack page |
-| `extension.md` | An extension page |
-| `command.md` | A tools page |
-| `reference.md` | A reference page |
-| `how-to.md` | A guide page |
-| `tutorial.md` | A tutorial page |
-| `explanation.md` | An explanation page |
-| `index.md` | A section index |
-
-The glossary lives at exactly one path, `docs/reference/glossary.md`, so it has no seed.
-
-## How It Works
-
-`litespec init` accepts only the two shipped preset names and the two sizes, `small` and `large`. It reads `templates/presets/<name>.yaml` and `templates/consumer/project.yaml` from the release the tool carries, or from `LITESPEC_HOME` when set.
-
-It fills the project name from `--name` or from the target folder name, stamps `reviewedLiteSpecVersion` with the carried release, writes the file, and copies the scaffold with the `## LiteSpec` block of `AGENTS.md` filled in and the `__LITESPEC_COMMAND__` placeholder replaced by the command that runs the CLI.
-
-For `--install tool`, the default, it also writes `.config/dotnet-tools.json` pinning the tool at the release. With `--install standalone` it writes no tool manifest and names `litespec` as the command.
-
-An unreadable template, preset, or scaffold file exits 1, while an existing project file or an invalid option exits 2.
-
-Record authors copy templates by hand into the paths the [consumer template index](consumer/README.md) maps. The standard seeds never get copied into consumers: the validator reads them directly as virtual pages.
-
-## How to Change One Safely
-
-- For a record template, keep the frontmatter shaped like [record.schema.yaml](../schemas/record.schema.yaml), with each author-written value in the `<...>` placeholder form the validator skips, and the body sections matching the page style the [authoring standard](../docs/core/authoring.md) defines. Copy the changed file into a scratch consumer and run `litespec model check --root <folder>` there.
-- For `.litespec/project.yaml` or a preset, keep both valid against the project schema. `litespec-maintain validate` checks the shipped template. Keep the [consumer/README.md](consumer/README.md) rows in sync: every row names a file that exists, and every shipped file appears in a row.
-- For a standard seed, keep it passing its virtual page contract. `litespec-maintain validate` parses each one.
-- When the shape changes, update the CLI reader and its tests, with one passing case and one failing case.
-- Run the checks in the [Authoring and Verification Workflow section of AGENTS.md](../AGENTS.md#authoring-and-verification-workflow).
-
-## How to Test It
-
-- `litespec-maintain validate` covers the shipped project template, the template index in both directions, every record template against the record schema with placeholders skipped, and each standard seed as a virtual page.
-- `litespec model check --root <folder>` proves a changed record template validates in place.
-- `dotnet test --solution LiteSpec.slnx` runs the Init, Model, and Maintain suites with their fixtures.
+- Keep every record template in `consumer/` valid against [record.schema.yaml](../schemas/record.schema.yaml), with author-supplied fields written as `<placeholder>` values, and keep [consumer/README.md](consumer/README.md) in exact one-to-one parity with shipped files.
+- Keep `bootstrap/dotnet-svelte/` building with zero warnings under `LiteSpec.Analyzers`, passing `Claimwick.Spending.Verification` on LiteVerify, and exiting 0 on `litespec sync --check` and `litespec check`.
+- Keep all package pins in `bootstrap/dotnet-svelte/` aligned with `litespec.manifest.yaml`.
+- Run `litespec-maintain validate` and `LiteSpec.Maintain.Verification` after any template or starter edit.
 
 ## Limits
 
-- Templates carry placeholders, not a migration. Adopting a new release means re-reading the templates, not diffing them.
-- `litespec init` never overwrites an existing project file. Delete the existing file before running it again.
-- Placeholders mark author input, not defaults. A committed file still holding one is unfinished.
+- `litespec init` never overwrites an existing `.litespec/project.yaml`.
+- `<placeholder>` values mark required author input; `litespec check` rejects committed records that still hold placeholders.

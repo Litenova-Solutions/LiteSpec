@@ -13,7 +13,6 @@ namespace LiteSpec.Cli.Model;
 ///     The JSON form of the project model: every record with its computed links, completion and
 ///     proof, the read code and the test run, as the book reads it.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 sealed partial class ProjectModel
 {
     /// <summary>Gets the computed proof status per scenario id, from each recorded run commit against HEAD.</summary>

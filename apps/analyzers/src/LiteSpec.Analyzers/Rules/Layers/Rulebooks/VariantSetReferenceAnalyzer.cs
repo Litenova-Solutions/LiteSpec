@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Rulebooks;
 
 /// <summary>LS2038: a module reads rules through the rulebook model, never by naming a variant set type.</summary>
-/// <follows>litespec/core/rulebooks#read-each-rulebook-through-its-model</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class VariantSetReferenceAnalyzer : LayerAnalyzer
 {

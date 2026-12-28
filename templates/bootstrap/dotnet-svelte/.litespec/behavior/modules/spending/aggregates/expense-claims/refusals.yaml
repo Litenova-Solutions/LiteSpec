@@ -1,0 +1,28 @@
+type: refusal-set
+summary: Business refusals raised by Expense Claim rules and use cases.
+refusals:
+- id: refusal/spending.claim-not-found
+  category: not-found
+  title: Expense Claim Not Found
+  meaning: The requested expense claim does not exist.
+  status: 404
+- id: refusal/spending.claim-title-invalid
+  category: precondition
+  title: Expense Claim Title Invalid
+  meaning: The expense claim title is blank or exceeds 160 characters.
+  status: 422
+- id: refusal/spending.claim-amount-invalid
+  category: precondition
+  title: Expense Claim Amount Invalid
+  meaning: The expense claim amount must be strictly greater than zero.
+  status: 422
+- id: refusal/spending.claim-receipt-required
+  category: precondition
+  title: Receipt Required
+  meaning: An expense claim above the configured EUR 25 receipt threshold requires a receipt reference before submission.
+  status: 422
+- id: refusal/spending.claim-state-transition-invalid
+  category: conflict
+  title: Expense Claim State Transition Invalid
+  meaning: Only a drafted claim can be submitted and only a submitted claim can be approved.
+  status: 409

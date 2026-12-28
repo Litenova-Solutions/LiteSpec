@@ -13,7 +13,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2043: a command or query handler injects at most the configured number of business dependencies.</summary>
-/// <follows>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class HandlerDependencyBudgetAnalyzer : LayerAnalyzer
 {

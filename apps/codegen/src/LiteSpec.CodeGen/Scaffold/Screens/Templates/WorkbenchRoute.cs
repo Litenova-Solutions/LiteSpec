@@ -3,7 +3,6 @@ using LiteSpec.Cli.Sync;
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of a workbench screen: a WorkbenchPage that draws one record and one decision for each command.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class WorkbenchRoute
 {
     /// <summary>Renders the workbench route.</summary>

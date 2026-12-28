@@ -5,7 +5,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Model.Checks;
 
 /// <summary>How a finding words what it is about: the subject it names, record types as prose, and code elements in plain words.</summary>
-/// <follows>litespec/core/model#mark-every-check-with-its-level</follows>
 internal static class FindingText
 {
     /// <summary>The subject a finding on the record names: its identifier, or null when it holds none.</summary>

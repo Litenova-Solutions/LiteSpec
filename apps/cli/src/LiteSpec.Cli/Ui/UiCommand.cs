@@ -1,7 +1,6 @@
 namespace LiteSpec.Cli.Ui;
 
 /// <summary>The <c>litespec ui</c> command: manages controlled UI registry items.</summary>
-/// <follows>litespec/core/release#report-verification-exactly</follows>
 static class UiCommand
 {
     /// <summary>The usage text for the ui command, printed on help and on usage errors.</summary>

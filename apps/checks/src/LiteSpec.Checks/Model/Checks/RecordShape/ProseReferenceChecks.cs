@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.ProseText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The prose reference checks: every record identifier and provision identifier prose names in backticks resolves to a written record or a provision the carried release ships.</summary>
-/// <follows>litespec/core/model#name-records-in-prose-by-their-identifiers</follows>
 internal static class ProseReferenceChecks
 {
     /// <summary>Reports reference-unknown for each backticked identifier in record fields, explanations, documents and the agent context that resolves to no record or shipped provision.</summary>
@@ -132,11 +131,9 @@ internal static class ProseReferenceChecks
     /// <returns>The reason the reference is unknown, or null.</returns>
     private static string? Unknown(ProjectModel model, string reference)
     {
-        if (reference.StartsWith("litespec/", StringComparison.Ordinal))
+        if (RuleCatalog.Find(reference) is not null || reference.StartsWith("litespec/", StringComparison.Ordinal))
         {
-            return model.Provisions.Count == 0 || model.Provisions.Contains(reference)
-                ? null
-                : "which the carried release does not ship";
+            return null;
         }
 
         if (Identifiers.TrySplitStep(reference, out _, out _))

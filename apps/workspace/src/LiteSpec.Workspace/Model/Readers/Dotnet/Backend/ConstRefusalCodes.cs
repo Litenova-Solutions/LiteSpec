@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Backend;
 ///     resolvable initializer, by declaring type and member, so a declaring position that holds
 ///     a generated constant reads the same as one that types the literal.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 static class ConstRefusalCodes
 {
     /// <summary>

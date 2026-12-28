@@ -6,7 +6,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     The names and C# shapes every scaffold renderer shares: the use case, message,
 ///     result and definition names from the record id, and the C# type of each record field.
 /// </summary>
-/// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 static class ScaffoldNaming
 {
     /// <summary>The entry point kinds scaffold treats as web: the HTTP-served browser and API surfaces.</summary>

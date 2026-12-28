@@ -10,7 +10,6 @@ namespace LiteSpec.Cli.Scaffold;
 ///     The files <c>litespec scaffold</c> writes for one use case: the plan the command
 ///     renders in memory from the built model before it touches the disk.
 /// </summary>
-/// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 static class ScaffoldPlan
 {
     /// <summary>One record input, as the message and the validator read it.</summary>
@@ -96,8 +95,8 @@ static class ScaffoldPlan
     /// <param name="SuccessMeaning">The success result meaning, or null when no success result states one.</param>
     /// <param name="Files">The rendered files in write order.</param>
     /// <param name="ExpectsLine">The console line naming the aggregate act scaffold expects, or null for a query.</param>
-    /// <param name="PersistenceOrm">The configured .NET ORM: marten or efcore.</param>
-    /// <param name="PersistenceProvider">The configured .NET persistence provider: postgresql or sqlite.</param>
+    /// <param name="PersistenceOrm">The configured .NET ORM: litepersist.</param>
+    /// <param name="PersistenceProvider">The configured .NET persistence provider: postgresql.</param>
     public sealed record ScaffoldedUseCase(
         string UseCaseId,
         string Title,

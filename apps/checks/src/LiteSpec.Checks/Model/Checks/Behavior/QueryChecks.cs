@@ -7,9 +7,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The query checks: each query use case declares its output in include groups and its paging, and widens a group only through a requirement.</summary>
-/// <follows>litespec/core/use-cases#declare-every-query-output</follows>
-/// <follows>litespec/core/use-cases#declare-paging-on-every-collection-query</follows>
-/// <follows>litespec/core/use-cases#justify-every-wider-visibility</follows>
 internal static class QueryChecks
 {
     /// <summary>Reports a query use case declaring no output in include groups.</summary>

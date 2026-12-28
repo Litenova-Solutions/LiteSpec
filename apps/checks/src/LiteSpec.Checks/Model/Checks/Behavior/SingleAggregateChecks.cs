@@ -7,7 +7,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The single-aggregate checks: a command changes one aggregate instance, a command writing one aggregate sits under that aggregate, an atomic co-writing command may sit under its primary aggregate when its writes include it, and a non-atomic or unowned multi-aggregate command sits at module level.</summary>
-/// <follows>litespec/core/use-cases#change-one-aggregate-in-each-command</follows>
 internal static class SingleAggregateChecks
 {
     /// <summary>Reports a command writing more than one aggregate without a boundBy rule governing it and naming a decision, a command writing one aggregate at module level, and a command under an aggregate whose writes exclude that aggregate or co-write without atomic consistency.</summary>

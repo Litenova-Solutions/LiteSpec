@@ -22,7 +22,6 @@ namespace LiteSpec.Cli.Agent;
 ///     record writing and frontend routes, the skill copies land in
 ///     <c>.agents/skills/</c>, and the Claude settings gain the hook entries that run them.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 static partial class AgentSyncCommand
 {
     /// <summary>The usage text for the agent-context sync, printed on help and on usage errors.</summary>
@@ -233,7 +232,7 @@ static partial class AgentSyncCommand
     /// <param name="Kind">The stack kind: backend or frontend.</param>
     internal sealed record Area(string Id, string Folder, string Kind);
 
-    /// <summary>Builds the sync plan: the agent context, one rule file per area under .agents/rules/ with three layer files for the dotnet stack, the litespec skill copy and the design skill copies for the dotnet and svelte stacks, the two shared rule files and the merged settings.</summary>
+    /// <summary>Builds the sync plan: the agent context, compiled rule files under .agents/rules/ with three layer files for the dotnet stack, the litespec skill copy and design skill copies, the two shared rule files, and the merged settings.</summary>
     /// <param name="config">The consumer configuration.</param>
     /// <param name="home">The carried LiteSpec release root.</param>
     /// <param name="manifest">The release manifest object.</param>
@@ -241,17 +240,11 @@ static partial class AgentSyncCommand
     internal static SyncPlan BuildPlan(ConsumerConfig config, string home, JsonObject manifest)
     {
         var areas = Areas(config, manifest);
-        var catalog = ProvisionCatalog.Load(home, manifest, config.Shape, config.Stacks, config.Extensions);
-        var judgment = catalog.Entries
-            .Where(entry => !entry.IsChecked && entry.Source == ProvisionEntry.LiteSpecSource)
-            .OrderBy(entry => entry.Id, StringComparer.Ordinal)
-            .ToList();
-        var shipped = ShippedFolders(manifest);
         var files = new List<PlannedFile>
         {
             new PlannedFile(Path.Combine(config.Root, "AGENTS.md"), AgentsFile(config, home, manifest, areas)),
-            new PlannedFile(AgentsRulesFile(config, "spec-writing.md"), SpecWritingFile(SpecWritingEntries(judgment), BrandLines(config))),
-            new PlannedFile(AgentsRulesFile(config, "ui-routes.md"), UiRoutesFile(config, UiRouteEntries(judgment))),
+            new PlannedFile(AgentsRulesFile(config, "spec-writing.md"), SpecWritingFile(BrandLines(config))),
+            new PlannedFile(AgentsRulesFile(config, "ui-routes.md"), UiRoutesFile(config)),
             new PlannedFile(Path.Combine(config.Root, ".claude", "settings.json"), SettingsFile(config)),
         };
 
@@ -261,14 +254,13 @@ static partial class AgentSyncCommand
         {
             if (string.Equals(area.Id, DotnetStackId, StringComparison.OrdinalIgnoreCase))
             {
-                files.AddRange(DotnetLayerFiles(config, judgment));
+                files.AddRange(DotnetLayerFiles(config));
                 files.AddRange(DesignSkillCopies(config, home, DesignSkills));
             }
             else
             {
-                var entries = AreaEntries(judgment, area, shipped);
                 var globs = GlobsFor(area, config);
-                files.Add(new PlannedFile(AgentsRulesFile(config, area.Id + ".md"), AreaFile(area, globs, entries, RuleFrontmatter(globs))));
+                files.Add(new PlannedFile(AgentsRulesFile(config, area.Id + ".md"), AreaFile(area, globs, RuleFrontmatter(globs))));
             }
         }
 
@@ -292,35 +284,28 @@ static partial class AgentSyncCommand
     internal static bool SelectsSvelte(ConsumerConfig config) =>
         config.Stacks.Any(stack => string.Equals(stack, SvelteStackId, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The three dotnet layer rule files, replacing the single dotnet area file.</summary>
+    /// <summary>The three dotnet layer rule files, built directly from the compiled <see cref="RuleCatalog"/>.</summary>
     /// <param name="config">The consumer configuration holding the root.</param>
-    /// <param name="judgment">Every unchecked judgment provision the selection applies.</param>
     /// <returns>The layer files, each under 40 lines with its layer paths.</returns>
-    internal static IReadOnlyList<PlannedFile> DotnetLayerFiles(ConsumerConfig config, IReadOnlyList<ProvisionEntry> judgment)
+    internal static IReadOnlyList<PlannedFile> DotnetLayerFiles(ConsumerConfig config)
     {
-        var dotnet = judgment
-            .Where(entry => entry.Page.StartsWith("docs/packs/dotnet/", StringComparison.Ordinal))
-            .OrderBy(entry => entry.Id, StringComparer.Ordinal)
-            .ToList();
-        var files = new List<PlannedFile>();
-
-        foreach (var layer in new[] { "dotnet-domain", "dotnet-application", "dotnet-infrastructure" })
+        var specs = new (string Layer, string Guide, string Skill, Func<ExecutableRule, bool> Filter)[]
         {
-            var entries = dotnet.Where(entry => string.Equals(DotnetLayerFor(entry.Page), layer, StringComparison.Ordinal)).ToList();
+            ("dotnet-domain", "docs/architecture/domain.md", "litespec-domain-design", rule => rule.Category == "LiteSpec.Domain"),
+            ("dotnet-application", "docs/architecture/application.md", "litespec-application-design", rule => rule.DocPage == "architecture/application"),
+            ("dotnet-infrastructure", "docs/architecture/persistence.md", "litespec-application-design", rule => rule.DocPage is "architecture/persistence" or "architecture/webapi"),
+        };
+
+        var files = new List<PlannedFile>();
+        foreach (var (layer, guide, skill, filter) in specs)
+        {
             var globs = DotnetLayerGlobs(layer);
-            files.Add(new PlannedFile(AgentsRulesFile(config, layer + ".md"), LayerFile(layer, globs, entries, RuleFrontmatter(globs))));
+            var rules = RuleCatalog.Roslyn.Where(filter).ToList();
+            files.Add(new PlannedFile(AgentsRulesFile(config, layer + ".md"), LayerFile(layer, globs, guide, skill, rules, RuleFrontmatter(globs))));
         }
 
         return files;
     }
-
-    /// <summary>The layer rule file a dotnet page belongs to: the domain page feeds the domain file, the application page the application file, and every other dotnet page the infrastructure file.</summary>
-    /// <param name="page">The docs-relative page path.</param>
-    /// <returns>The layer rule file name without its extension.</returns>
-    internal static string DotnetLayerFor(string page) =>
-        page.EndsWith("/domain.md", StringComparison.Ordinal) ? "dotnet-domain"
-        : page.EndsWith("/application.md", StringComparison.Ordinal) ? "dotnet-application"
-        : "dotnet-infrastructure";
 
     /// <summary>The path globs one dotnet layer rule file scopes to: the fixed layer folders the contracts name.</summary>
     /// <param name="layer">The layer rule file name without its extension.</param>
@@ -333,32 +318,48 @@ static partial class AgentSyncCommand
         _ => throw new ArgumentOutOfRangeException(nameof(layer), layer, "Unknown dotnet layer rule file."),
     };
 
-    /// <summary>One dotnet layer rule file: its frontmatter, its marker, and one line per provision, capped so the file stays under 40 lines.</summary>
+    /// <summary>One dotnet layer rule file: its frontmatter, its marker, guide, design skill, and key compiled Roslyn rules, capped under 40 lines.</summary>
     /// <param name="layer">The layer rule file name without its extension.</param>
     /// <param name="globs">The path globs the file scopes to.</param>
-    /// <param name="entries">The layer provisions in identifier order.</param>
+    /// <param name="guide">The owning architecture guide.</param>
+    /// <param name="skill">The owning design skill.</param>
+    /// <param name="rules">The compiled Roslyn rules for the layer.</param>
     /// <param name="frontmatter">The host frontmatter holding the globs.</param>
     /// <returns>The full file text.</returns>
-    internal static string LayerFile(string layer, IReadOnlyList<string> globs, IReadOnlyList<ProvisionEntry> entries, string frontmatter)
+    internal static string LayerFile(
+        string layer,
+        IReadOnlyList<string> globs,
+        string guide,
+        string skill,
+        IReadOnlyList<ExecutableRule> rules,
+        string frontmatter)
     {
-        var header = new List<string> { frontmatter, $"# {layer} Rules", "", MarkerLine(), "" };
-        header.Add($"Follow these provisions for files under {string.Join(", ", globs.Select(glob => "`" + glob + "`"))}; each line names its provision, and `litespec record rules <path>` prints the rationale and the example.");
-        header.Add("");
+        var header = new List<string>
+        {
+            frontmatter,
+            $"# {layer} Rules",
+            "",
+            MarkerLine(),
+            "",
+            $"Guide: `{guide}`. Design skill: `{skill}`.",
+            $"Applies to {string.Join(", ", globs.Select(glob => "`" + glob + "`"))}. Run `litespec explain <id>` for full rule details.",
+            "",
+        };
 
         var headerLines = string.Join("\n", header).Split('\n').Length;
-        var capacity = MaxRuleFileLines - headerLines;
-        var shown = entries.Count <= capacity ? entries : entries.Take(capacity - 1).ToList();
+        var capacity = Math.Max(1, MaxRuleFileLines - headerLines);
+        var shown = rules.Count <= capacity ? rules : rules.Take(capacity - 1).ToList();
 
         var lines = new List<string>(header);
 
-        foreach (var entry in shown)
+        foreach (var rule in shown)
         {
-            lines.Add($"- {entry.Id}: {OneLine(entry.Statement)}");
+            lines.Add($"- `{rule.Id}`: {OneLine(rule.Title)}");
         }
 
-        if (shown.Count < entries.Count)
+        if (shown.Count < rules.Count)
         {
-            lines.Add($"- ... and {entries.Count - shown.Count} more; run `litespec record rules <path>` for the full list.");
+            lines.Add($"- ... and {rules.Count - shown.Count} more; run `litespec explain --list --engine roslyn` for the full catalog.");
         }
 
         return string.Join("\n", lines) + "\n";
@@ -439,117 +440,6 @@ static partial class AgentSyncCommand
         return areas;
     }
 
-    /// <summary>Every stack folder the release ships.</summary>
-    /// <param name="manifest">The release manifest object.</param>
-    /// <returns>The stack folders, such as <c>docs/packs/dotnet</c>.</returns>
-    static HashSet<string> ShippedFolders(JsonObject manifest) =>
-        StackSelection.Stacks(manifest)
-            .Select(stack => stack.Folder)
-            .Where(folder => folder.Length > 0)
-            .ToHashSet(StringComparer.Ordinal);
-
-    /// <summary>The judgment provisions of one area: the stack's own pages plus the shared pages that govern the area. A frontend area takes only frontend and user interface pages from the shared pages, so backend, domain, persistence, and authoring provisions stay out of the frontend rule file. The stack's own provisions come first, then the shared provisions, each group in identifier order.</summary>
-    /// <param name="judgment">Every unchecked judgment provision the selection applies.</param>
-    /// <param name="area">The area.</param>
-    /// <param name="shipped">Every stack folder the release ships.</param>
-    /// <returns>The area provisions, own-stack provisions first and identifier order within each group.</returns>
-    internal static IReadOnlyList<ProvisionEntry> AreaEntries(
-        IReadOnlyList<ProvisionEntry> judgment, Area area, HashSet<string> shipped)
-    {
-        return judgment
-            .Where(entry => OwnsEntry(entry, area, shipped))
-            .OrderBy(entry => IsStackPage(entry.Page, area.Folder) ? 0 : 1)
-            .ToList();
-    }
-
-    /// <summary>Whether the area holds the entry: a stack page only for its own stack, and a shared page for a frontend area only when the entry governs the frontend or a user interface page.</summary>
-    /// <param name="entry">The provision entry.</param>
-    /// <param name="area">The area.</param>
-    /// <param name="shipped">Every stack folder the release ships.</param>
-    /// <returns>True when the area holds the entry.</returns>
-    internal static bool OwnsEntry(ProvisionEntry entry, Area area, HashSet<string> shipped)
-    {
-        foreach (var other in shipped)
-        {
-            if (entry.Page == other + "/stack.md" || entry.Page.StartsWith(other + "/", StringComparison.Ordinal))
-            {
-                return string.Equals(other, area.Folder, StringComparison.Ordinal);
-            }
-        }
-
-        if (!IsFrontendArea(area))
-        {
-            return true;
-        }
-
-        return IsStackPage(entry.Page, area.Folder) || IsFrontendUiEntry(entry);
-    }
-
-    /// <summary>Whether the page lives in the stack folder.</summary>
-    /// <param name="page">The docs-relative page path.</param>
-    /// <param name="folder">The stack folder.</param>
-    /// <returns>True when the page lives in the stack folder.</returns>
-    internal static bool IsStackPage(string page, string folder) =>
-        page == folder + "/stack.md" || page.StartsWith(folder + "/", StringComparison.Ordinal);
-
-    /// <summary>Whether the area is a frontend area by its kind, its stack id, or its stack folder.</summary>
-    /// <param name="area">The area.</param>
-    /// <returns>True when the area is a frontend area.</returns>
-    internal static bool IsFrontendArea(Area area) =>
-        string.Equals(area.Kind, "frontend", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(area.Id, SvelteStackId, StringComparison.OrdinalIgnoreCase)
-        || area.Folder.EndsWith("/svelte", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Whether the entry governs the frontend or a user interface page: a frontend-ui or frontend-data concern, a user interface page, or the locale page.</summary>
-    /// <param name="entry">The provision entry.</param>
-    /// <returns>True when the entry governs the frontend or a user interface page.</returns>
-    internal static bool IsFrontendUiEntry(ProvisionEntry entry) =>
-        entry.Concern.Contains("frontend-ui", StringComparison.OrdinalIgnoreCase)
-        || entry.Concern.Contains("frontend-data", StringComparison.OrdinalIgnoreCase)
-        || entry.Page.StartsWith("docs/core/ui-", StringComparison.Ordinal)
-        || string.Equals(entry.Page, "docs/core/locale.md", StringComparison.Ordinal);
-
-    /// <summary>Whether the area holds the page: its own stack folder, or a shared page outside every stack folder. A frontend stack folder holds a shared page only when the page is a user interface page or the locale page.</summary>
-    /// <param name="page">The docs-relative page path.</param>
-    /// <param name="folder">The area's stack folder.</param>
-    /// <param name="shipped">Every stack folder the release ships.</param>
-    /// <returns>True when the area holds the page.</returns>
-    internal static bool OwnsPage(string page, string folder, HashSet<string> shipped)
-    {
-        foreach (var other in shipped)
-        {
-            if (page == other + "/stack.md" || page.StartsWith(other + "/", StringComparison.Ordinal))
-            {
-                return string.Equals(other, folder, StringComparison.Ordinal);
-            }
-        }
-
-        if (folder.EndsWith("/svelte", StringComparison.OrdinalIgnoreCase))
-        {
-            return page.StartsWith("docs/core/ui-", StringComparison.Ordinal)
-                || string.Equals(page, "docs/core/locale.md", StringComparison.Ordinal);
-        }
-
-        return true;
-    }
-
-    /// <summary>The provisions the record-writing rules file carries: every provision on the writing page.</summary>
-    /// <param name="judgment">Every unchecked judgment provision the selection applies.</param>
-    /// <returns>The writing page provisions in identifier order.</returns>
-    internal static IReadOnlyList<ProvisionEntry> SpecWritingEntries(IReadOnlyList<ProvisionEntry> judgment) =>
-        judgment.Where(entry => entry.Page == "docs/core/writing.md").ToList();
-
-    /// <summary>The provisions the route rules file carries: the judgment provisions about routes and the pages that shape them.</summary>
-    /// <param name="judgment">Every unchecked judgment provision the selection applies.</param>
-    /// <returns>The route provisions in identifier order.</returns>
-    internal static IReadOnlyList<ProvisionEntry> UiRouteEntries(IReadOnlyList<ProvisionEntry> judgment) =>
-        judgment.Where(entry =>
-            entry.AppliesTo.Contains("route", StringComparison.OrdinalIgnoreCase)
-            || entry.Page.Contains("ui-ia", StringComparison.Ordinal)
-            || entry.Page.Contains("ui-package", StringComparison.Ordinal)
-            || entry.Page.Contains("screens", StringComparison.Ordinal)
-            || entry.Page.Contains("golden-slice", StringComparison.Ordinal)).ToList();
-
     /// <summary>The path globs one area file scopes to: the source folders the project declares for the stack, or the stack's conventional folders.</summary>
     /// <param name="area">The area.</param>
     /// <param name="config">The consumer configuration.</param>
@@ -619,48 +509,36 @@ static partial class AgentSyncCommand
     static string AgentsRulesFile(ConsumerConfig config, string name) =>
         Path.Combine(config.Root, ".agents", "rules", name);
 
-    /// <summary>One area rule file: its frontmatter, its marker, and one line per provision with its identifier, capped so the file stays under 40 lines.</summary>
+    /// <summary>One area rule file: its frontmatter, its marker, guide pointer, and key frontend design rules.</summary>
     /// <param name="area">The area.</param>
     /// <param name="globs">The path globs the file scopes to.</param>
-    /// <param name="entries">The area provisions.</param>
     /// <param name="frontmatter">The host frontmatter holding the globs.</param>
     /// <returns>The full file text.</returns>
-    internal static string AreaFile(Area area, IReadOnlyList<string> globs, IReadOnlyList<ProvisionEntry> entries, string frontmatter)
+    internal static string AreaFile(Area area, IReadOnlyList<string> globs, string frontmatter)
     {
-        var header = new List<string> { frontmatter, $"# {area.Id} Rules", "", MarkerLine(), "" };
-        header.Add($"Follow these provisions for files under {string.Join(", ", globs.Select(glob => "`" + glob + "`"))}.");
-        header.Add("Each line names its provision; run `litespec record rules <path>` for the rationale and the example.");
-        header.Add("");
-
-        if (entries.Count == 0)
+        var lines = new List<string>
         {
-            var empty = new List<string>(header) { "No unchecked judgment provisions apply to this area." };
-            return string.Join("\n", empty) + "\n";
-        }
-
-        var headerLines = string.Join("\n", header).Split('\n').Length;
-        var capacity = MaxRuleFileLines - headerLines;
-        var shown = entries.Count <= capacity ? entries : entries.Take(Math.Max(capacity - 1, 0)).ToList();
-        var lines = new List<string>(header);
-
-        foreach (var entry in shown)
-        {
-            lines.Add($"- {entry.Id}: {OneLine(entry.Statement)}");
-        }
-
-        if (shown.Count < entries.Count)
-        {
-            lines.Add($"- ... and {entries.Count - shown.Count} more; run `litespec record rules <path>` for the full list.");
-        }
+            frontmatter,
+            $"# {area.Id} Rules",
+            "",
+            MarkerLine(),
+            "",
+            $"Guide: `docs/architecture/{area.Id}.md`. Design skill: `litespec-{area.Id}-design`.",
+            $"Applies to {string.Join(", ", globs.Select(glob => "`" + glob + "`"))}.",
+            "",
+            "- Bind every route to its screen contract and generated OpenAPI client.",
+            "- Compose screens from upstream shadcn-svelte primitives and UI Registry blocks.",
+            "- Keep all user-visible text in localized dictionaries and map refusal codes cleanly.",
+            "- Run `litespec record rules <path>` for route guidance and `litespec check` for static verification.",
+        };
 
         return string.Join("\n", lines) + "\n";
     }
 
-    /// <summary>The record-writing rule file: the YAML clarity rules of the writing page and the project's brand voice.</summary>
-    /// <param name="entries">The writing page provisions in identifier order.</param>
+    /// <summary>The record-writing rule file: YAML clarity rules and the project's brand voice.</summary>
     /// <param name="brand">The brand voice lines from the product record.</param>
     /// <returns>The full file text.</returns>
-    internal static string SpecWritingFile(IReadOnlyList<ProvisionEntry> entries, IReadOnlyList<string> brand)
+    internal static string SpecWritingFile(IReadOnlyList<string> brand)
     {
         var lines = new List<string>
         {
@@ -672,18 +550,16 @@ static partial class AgentSyncCommand
             "",
             MarkerLine(),
             "",
-            "Write every record field in this project by these rules.",
+            "Guide: `docs/architecture/layers-and-records.md`.",
+            "",
+            "- Format every YAML record at 88 columns using folded block scalars (`>-`) via `litespec sync --kind format`.",
+            "- Write plain keyboard ASCII prose in the present tense with Title Case record titles.",
+            "- Keep every record in its canonical home file and cite only existing record or rule identifiers.",
+            "- Run `litespec check` after editing records.",
+            "",
+            "## Brand Voice",
             "",
         };
-
-        foreach (var entry in entries)
-        {
-            lines.Add($"- {entry.Id}: {OneLine(entry.Statement)}");
-        }
-
-        lines.Add("");
-        lines.Add("## Brand Voice");
-        lines.Add("");
 
         foreach (var line in brand)
         {
@@ -693,11 +569,10 @@ static partial class AgentSyncCommand
         return string.Join("\n", lines) + "\n";
     }
 
-    /// <summary>The route rule file: the fixed route guidance and one line per route provision with its identifier.</summary>
+    /// <summary>The route rule file: route composition guidance for declared frontends.</summary>
     /// <param name="config">The consumer configuration.</param>
-    /// <param name="entries">The route provisions in identifier order.</param>
     /// <returns>The full file text.</returns>
-    internal static string UiRoutesFile(ConsumerConfig config, IReadOnlyList<ProvisionEntry> entries)
+    internal static string UiRoutesFile(ConsumerConfig config)
     {
         var globs = RouteGlobs(config);
         var lines = new List<string> { "---", "paths:" };
@@ -707,14 +582,12 @@ static partial class AgentSyncCommand
         lines.Add("");
         lines.Add(MarkerLine());
         lines.Add("");
-        lines.Add("Bind every route to its screen contract, and keep one job per route.");
-        lines.Add("Compose pages through the frame from upstream primitives, registry blocks, and domain pieces.");
+        lines.Add("Guide: `docs/architecture/svelte.md`. Design skill: `litespec-svelte-design`.");
         lines.Add("");
-
-        foreach (var entry in entries)
-        {
-            lines.Add($"- {entry.Id}: {OneLine(entry.Statement)}");
-        }
+        lines.Add("- Bind every route to its screen contract, and keep one job per route.");
+        lines.Add("- Compose pages through the frame from upstream primitives, registry blocks, and domain pieces.");
+        lines.Add("- Keep routes thin; place queries, mutations, and formatting in typed client and domain helpers.");
+        lines.Add("- Verify routes across desktop, tablet, and phone viewports in light and dark themes.");
 
         return string.Join("\n", lines) + "\n";
     }
@@ -793,8 +666,8 @@ static partial class AgentSyncCommand
         {
             $"This project follows LiteSpec {release}: size {config.Size}, shape {config.Shape}, stacks {stacks}.",
             persistence,
-            $"Run these commands from the consumer root: `{command} sync`, `{command} check`, and `{command} verify`.",
-            $"Start `{command} serve` once per session and call its MCP tools: `litespec_task_packet`, `litespec_check`, and `litespec_impact`.",
+            $"Run these commands from the consumer root: `{command} sync`, `{command} check`, `{command} explain <rule-id>`, and `{command} verify`.",
+            $"Start `{command} serve` once per session and call its MCP tools: `litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`, and `litespec_explain_rule`.",
             AgentProtocol.HandoverReadyGeneratedCode,
         };
 

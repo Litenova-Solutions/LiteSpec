@@ -9,7 +9,6 @@ namespace LiteSpec.Standards;
 ///     a file written since it was read, by size or time, is read again. Many readers asking
 ///     at once wait for the one parse instead of each parsing the file.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 public static class ReleaseText
 {
     /// <summary>The parsed files by full path, each with the size and time it was read at.</summary>

@@ -8,7 +8,6 @@ namespace LiteSpec.Model;
 ///     reader, the mark checks, and the test analyzers share this one reading so they agree
 ///     on which types are exempt.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class TestSupportNames
 {
     /// <summary>The type-name suffixes of test support plumbing.</summary>

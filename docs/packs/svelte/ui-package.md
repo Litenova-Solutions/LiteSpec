@@ -3,7 +3,7 @@
 **Stack:** svelte
 **Concern:** frontend-ui
 
-A Svelte frontend builds every route from upstream primitives and small copied UI Registry items with its theme in one stylesheet. This page is for developers who install the primitives, define the theme, copy UI Registry items, and keep routes inside the import boundary. A wrapper package around upstream code drifts on the next release, and a second theme source splits the product into two looks. The [UI Patterns](../../core/ui-patterns.md) page states the screen and component patterns these UI Registry items implement.
+A Svelte frontend builds every route from upstream primitives and small copied UI Registry items with its theme in one stylesheet. This page is for developers who install the primitives, define the theme, copy UI Registry items, and keep routes inside the import boundary. A wrapper package around upstream code drifts on the next release, and a second theme source splits the product into two looks. The [Svelte UI Package](../../architecture/svelte-ui-package.md) guide summarizes how screens, tokens, and UI Registry items fit together.
 
 ## Concepts
 

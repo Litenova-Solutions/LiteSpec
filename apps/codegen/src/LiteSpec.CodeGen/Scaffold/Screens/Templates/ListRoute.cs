@@ -3,7 +3,6 @@ using LiteSpec.Cli.Sync;
 namespace LiteSpec.Cli.Scaffold.Screens.Templates;
 
 /// <summary>Builds the route of a list screen: a ListPage filled from the list facts and the columns the contract names.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ListRoute
 {
     /// <summary>Renders the list route.</summary>

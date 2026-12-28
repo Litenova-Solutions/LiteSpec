@@ -10,7 +10,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS2080: Domain types never depend on clock ports or read system time directly.</summary>
-/// <follows>litespec/core/backend-domain#pass-nondeterministic-values-into-domain</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 #pragma warning disable SA1600, SA1611, SA1615
 public sealed class DomainClockAnalyzer : LayerAnalyzer

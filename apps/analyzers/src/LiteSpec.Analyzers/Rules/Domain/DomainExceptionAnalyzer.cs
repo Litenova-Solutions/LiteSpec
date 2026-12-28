@@ -12,8 +12,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1005 and LS1006: Domain rejects business violations with sealed top-level non-partial DomainException subclasses carrying a Code property in a flat Domain/{Aggregate}/Exceptions/ or Domain/Exceptions/ folder. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
-/// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
-/// <follows>litespec/core/rulebooks#check-shape-at-compile-time-and-dates-at-startup</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainExceptionAnalyzer : LayerAnalyzer
 {

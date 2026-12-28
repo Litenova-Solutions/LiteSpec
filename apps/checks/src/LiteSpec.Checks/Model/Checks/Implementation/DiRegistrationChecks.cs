@@ -11,8 +11,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>The dependency injection checks: every repository implementation, adapter, read-model reader, domain service and marked options class is registered in its module or Platform composition, and every marked options registration validates on start.</summary>
-/// <follows>litespec/packs/dotnet/architecture#register-each-module-through-its-entry-point</follows>
-/// <follows>litespec/packs/dotnet/architecture#keep-composition-in-hosts</follows>
 internal static class DiRegistrationChecks
 {
     /// <summary>Reports di-registration-missing and options-validation-missing.</summary>

@@ -1,19 +1,22 @@
 type: waiver
 id: waiver/starter-route-suite-pending
 title: Starter Route Suite Pending
-summary: A freshly initialized starter holds no route suite result yet.
+summary: A freshly initialized starter has not yet executed Playwright browser route checks.
 kind: gap
 created: __GAP_CREATED__
 waives:
 - ui-route-suite-missing
 appliesTo:
-- screen/__SCOPE__-app.home
-- screen/__SCOPE__-app.check-in-list
-- screen/__SCOPE__-app.check-in-record
-reason: A freshly initialized starter has executed no route suite, so its screens have no route-suite.json.
-exitWhen: The gap closes when the project runs its route suite and records the route-suite.json the checks read.
+- screen/__SCOPE__-web.expense-claims
+- screen/__SCOPE__-web.new-expense-claim
+paths:
+- apps/web/src/routes/+page.svelte
+- apps/web/src/routes/new/+page.svelte
+- .litespec/behavior/entry-points/__SCOPE__-web/screens/__SCOPE__-web.expense-claims/__SCOPE__-web.expense-claims.yaml
+- .litespec/behavior/entry-points/__SCOPE__-web/screens/__SCOPE__-web.new-expense-claim/__SCOPE__-web.new-expense-claim.yaml
+reason: A freshly initialized starter does not bundle browser binaries or pre-recorded Playwright route results.
+exitWhen: The project runs Playwright route health checks across both routes.
 expiresOn: __GAP_EXPIRES_ON__
 closedBy:
-- screen/__SCOPE__-app.home
-- screen/__SCOPE__-app.check-in-list
-- screen/__SCOPE__-app.check-in-record
+- screen/__SCOPE__-web.expense-claims
+- screen/__SCOPE__-web.new-expense-claim

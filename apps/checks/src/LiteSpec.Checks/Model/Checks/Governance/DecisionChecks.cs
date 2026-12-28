@@ -11,7 +11,6 @@ namespace LiteSpec.Cli.Model.Checks.Governance;
 ///     The technical decision checks: a decision states its kind, and a decision whose followers
 ///     all sit in one module and already implement a record is reported as local.
 /// </summary>
-/// <follows>litespec/core/model#record-each-technical-choice-as-a-decision</follows>
 internal static class DecisionChecks
 {
     /// <summary>The finding code for a technical decision with no <c>kind</c>.</summary>

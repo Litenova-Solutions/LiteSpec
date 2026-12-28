@@ -6,7 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The parent check: every record with a required written parent names it.</summary>
-/// <follows>litespec/core/model#give-every-record-one-parent</follows>
 internal static class ParentChecks
 {
     /// <summary>Types whose parent is the identifier home, so a missing home is reported here.</summary>

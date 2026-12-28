@@ -11,7 +11,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1028: an aggregate root stays within 500 executable lines and 25 public or internal methods summed across all partial declarations.</summary>
-/// <follows>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateCohesionBudgetAnalyzer : LayerAnalyzer
 {

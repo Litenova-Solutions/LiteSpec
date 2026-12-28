@@ -13,7 +13,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>LS2055: a Platform file names no module type and hard-codes no declared module name in a table, constraint or map.</summary>
-/// <follows>litespec/packs/dotnet/architecture#name-no-business-identifier-in-the-platform</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PlatformModuleReferenceAnalyzer : LayerAnalyzer
 {

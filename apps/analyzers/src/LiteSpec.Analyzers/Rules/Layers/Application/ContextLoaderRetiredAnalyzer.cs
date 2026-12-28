@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2102: forbids retired ContextLoader and IMessageContext patterns in Application types.</summary>
-/// <follows>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ContextLoaderRetiredAnalyzer : LayerAnalyzer
 {

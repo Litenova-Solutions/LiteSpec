@@ -9,7 +9,6 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Verify.Production;
 
 /// <summary>The <c>litespec verify production-smoke</c> command: boots the production containers and probes them.</summary>
-/// <follows>litespec/core/release#boot-the-production-configuration-before-release</follows>
 static class ProductionSmokeCommand
 {
     /// <summary>The usage text for the production smoke command, printed on help and on usage errors.</summary>

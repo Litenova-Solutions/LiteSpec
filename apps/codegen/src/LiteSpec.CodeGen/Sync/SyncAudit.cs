@@ -25,7 +25,6 @@ namespace LiteSpec.Cli.Sync;
 ///     suppressor for deletion: adoption preserves it and skips its pair, so a
 ///     companion that adds behavior beside the generated type survives adoption.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class SyncAudit
 {
     /// <summary>The file extensions a suppressor candidate may carry.</summary>
@@ -1444,29 +1443,15 @@ static class SyncAudit
     }
 
     /// <summary>
-    ///     Classifies whether a hand-written suppressor stands in a sanctioned slot:
-    ///     a preserved partial companion (aggregate root, module entry, scenario test) or a
-    ///     declared <c>customHandler: true</c> use-case handler with a closed
-    ///     <c>customHandlerReason</c>. Unauthorized suppressors fail Lock 2 (<c>sync --check</c>).
+    ///     Classifies whether a hand-written suppressor stands in a sanctioned partial companion
+    ///     slot (aggregate root, module entry, or scenario test).
     /// </summary>
     /// <param name="pair">The verified suppressed pair.</param>
     /// <param name="model">The built project model.</param>
     /// <returns>True when the suppressor occupies a sanctioned slot; otherwise false.</returns>
     public static bool IsSanctionedSuppressor(SuppressedPair pair, ProjectModel model)
     {
-        if (pair.PreservesSuppressor)
-        {
-            return true;
-        }
-
-        if (pair.Kind is "command-handlers" or "query-handlers"
-            && pair.RecordId.Length > 0
-            && model.ById.TryGetValue(pair.RecordId, out var useCase)
-            && useCase.Flag(RecordFields.CustomHandler) == true)
-        {
-            return true;
-        }
-
-        return false;
+        _ = model;
+        return pair.PreservesSuppressor;
     }
 }

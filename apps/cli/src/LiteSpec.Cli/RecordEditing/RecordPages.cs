@@ -10,8 +10,6 @@ namespace LiteSpec.Cli.RecordEditing;
 ///     type, the entry types that live inside another file, and the shared
 ///     identifier checks of <c>litespec new</c> and <c>litespec rename</c>.
 /// </summary>
-/// <follows>litespec/core/model#scaffold-pages-and-reserve-identifiers</follows>
-/// <follows>litespec/core/model#rewrite-every-link-on-a-rename</follows>
 static class RecordPages
 {
     /// <summary>Record types that own a file <c>litespec new</c> can scaffold.</summary>

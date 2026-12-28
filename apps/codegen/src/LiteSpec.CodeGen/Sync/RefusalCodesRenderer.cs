@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Sync;
 ///     The C# file lands at <c>{Module}/Application/Refusals/{Module}RefusalCodes.generated.cs</c>
 ///     in namespace <c>{Module}</c>.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class RefusalCodesRenderer
 {
     /// <summary>One refusal result declared by a use case, with its default-language message and optional translations.</summary>

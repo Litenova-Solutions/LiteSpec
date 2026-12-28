@@ -11,7 +11,6 @@ namespace LiteSpec.Analyzers.LayerMap;
 ///     beside it named <c>&lt;Product&gt;.&lt;Area&gt;.&lt;Variant&gt;</c> and references its model.
 ///     Nothing outside <c>Rulebooks/</c> is ever a model or a set.
 /// </summary>
-/// <follows>litespec/core/rulebooks#read-each-rulebook-through-its-model</follows>
 internal static class Rulebooks
 {
     /// <summary>Returns the project folder below Rulebooks holding the file, or null when no Rulebooks folder does.</summary>

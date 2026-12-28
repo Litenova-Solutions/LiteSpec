@@ -8,7 +8,6 @@ namespace LiteSpec.Cli.Model;
 ///     The module edges report: per module, the written record links to other modules, and every
 ///     pair of modules that link each other both ways. Read-only, from the built model.
 /// </summary>
-/// <follows>litespec/core/model#connect-across-modules-only-through-declared-dependencies</follows>
 static class ModelEdges
 {
     /// <summary>One link from a record in one module to a record in another module.</summary>

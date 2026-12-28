@@ -7,7 +7,6 @@ namespace LiteSpec.Cli.Rules;
 ///     and the working tree, plus untracked files. The same git reading
 ///     <c>model check --since</c> uses.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal static class RulesSince
 {
     /// <summary>

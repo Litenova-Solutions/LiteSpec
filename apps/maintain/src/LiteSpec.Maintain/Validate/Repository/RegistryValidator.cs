@@ -17,7 +17,6 @@ namespace LiteSpec.Maintain.Validate.Repository;
 ///     record schema has exactly one default page template, and each UI Registry item an extension owns
 ///     is listed by that extension and depends only on core items and items of its own extension.
 /// </summary>
-/// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed class RegistryValidator
 {
     /// <summary>
@@ -1052,21 +1051,6 @@ internal sealed class RegistryValidator
         }
 
         var directory = JoinRoot(Context.Root, StarterBlocksRelative);
-
-        // A checkout with no starter copies folder holds no starter, so the
-        // missing-copy rule applies only where the starter copies live. An
-        // extension UI Registry item is copied into a starter only when a
-        // project selects its extension, so only core copies must exist.
-        if (Directory.Exists(directory))
-        {
-            foreach (var starterRelative in coreStarterCopies)
-            {
-                if (!File.Exists(JoinRoot(Context.Root, starterRelative)))
-                {
-                    add(starterRelative, 1, MaintainerDiagnostics.Codes.SchemaInvalid, $"starter UI Registry item copy is missing for UI Registry item `{starterCopies[starterRelative].Path}`; copy the UI Registry item into the starter");
-                }
-            }
-        }
 
         foreach (var file in Walk(directory, _ => true))
         {

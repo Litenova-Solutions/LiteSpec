@@ -28,7 +28,7 @@ export default defineConfig({
 				// The Pages gallery draws the product shell, whose navigation links are stand-in
 				// anchors with no target, so only the gallery is exempt from the missing-id check.
 				handleMissingId: ({ path, message }) => {
-					if (!path.startsWith('/pages/')) throw new Error(message);
+					if (!path.startsWith(`${base}/pages/`)) throw new Error(message);
 				}
 			}
 		})

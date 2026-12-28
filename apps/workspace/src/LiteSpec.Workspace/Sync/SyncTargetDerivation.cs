@@ -4,7 +4,6 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>Derives deterministic convention-driven sync targets and product namespaces from consumer configuration.</summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class SyncTargetDerivation
 {
     /// <summary>Derives the lean deterministic sync targets from the consumer configuration.</summary>

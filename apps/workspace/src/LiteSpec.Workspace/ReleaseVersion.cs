@@ -8,7 +8,6 @@ namespace LiteSpec.Cli;
 ///     stamps the suffix into the assembly's informational version, and the tool reads it back
 ///     so the packages it writes into a consumer name the candidate it came from.
 /// </summary>
-/// <follows>litespec/core/maintaining#publish-a-litespec-release-from-a-tag</follows>
 static class ReleaseVersion
 {
     /// <summary>The package version of this build: the carried release with the suffix it was packed with.</summary>

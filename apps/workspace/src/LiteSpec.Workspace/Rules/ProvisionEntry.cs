@@ -24,7 +24,6 @@ namespace LiteSpec.Cli.Rules;
 /// <param name="Source">Where the entry comes from: litespec or convention.</param>
 /// <param name="Mark">The verification mark: checkable when a tool checks the provision, guidance when a person judges it, or empty.</param>
 /// <param name="When">The applicability condition the marked record must meet, or empty for none.</param>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 internal sealed record ProvisionEntry(
     string Id,
     string Title,

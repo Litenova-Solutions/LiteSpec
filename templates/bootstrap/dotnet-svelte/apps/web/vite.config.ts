@@ -41,7 +41,7 @@ export default defineConfig(({ mode }) => {
   // __NAMESPACE___BACKEND_URL to the API endpoint; a run without it reaches
   // the API launch profile. loadEnv with an empty prefix reads the process
   // environment as well.
-  const backend = loadEnv(mode, ".", "").__NAMESPACE___BACKEND_URL ?? "http://localhost:5005";
+  const backend = loadEnv(mode, ".", "").BACKEND_URL ?? "http://localhost:5005";
   return {
     plugins: [
       tailwindcss(),

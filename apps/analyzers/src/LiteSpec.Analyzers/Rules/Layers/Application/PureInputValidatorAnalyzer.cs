@@ -13,7 +13,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
 /// <summary>LS2064: an input validator stays structural, holding no repository, write session, mediator, rulebook, or port, and declares at least one rule.</summary>
-/// <follows>litespec/core/backend-application#separate-input-validation-from-invariants</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PureInputValidatorAnalyzer : LayerAnalyzer
 {

@@ -5,12 +5,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The identifier checks: every identifier is unique, follows the type and home grammar, sits in the folder its home names, carries a name used once in the product, takes a decision number used once, and takes its name from its title with its file named for it.</summary>
-/// <follows>litespec/core/language#use-the-declared-record-identifier-grammar</follows>
-/// <follows>litespec/core/language#use-every-identifier-once</follows>
-/// <follows>litespec/core/model#move-each-identifier-with-its-module</follows>
-/// <follows>litespec/core/model#keep-each-name-unique-in-its-record-type</follows>
-/// <follows>litespec/core/model#take-decision-numbers-from-one-sequence</follows>
-/// <follows>litespec/core/model#name-each-identifier-from-its-title</follows>
 internal static class IdentifierChecks
 {
     /// <summary>Types whose identifier home names the owning module, so the record sits in that module folder.</summary>

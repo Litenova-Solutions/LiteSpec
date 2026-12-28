@@ -8,7 +8,6 @@ using static LiteSpec.Cli.Model.Checks.RecordEntries;
 namespace LiteSpec.Cli.Model.Checks.RecordShape.Schema;
 
 /// <summary>The schema flow shapes: every flow states one reason and holds its branches on the steps they leave, every step is reached, every branch states one condition and continues at a step of its own flow, and every process states one reason.</summary>
-/// <follows>litespec/core/model#state-the-common-fields-on-every-record</follows>
 internal static class SchemaFlowShapes
 {
     /// <summary>The word joining two branch conditions, which two branches state instead.</summary>

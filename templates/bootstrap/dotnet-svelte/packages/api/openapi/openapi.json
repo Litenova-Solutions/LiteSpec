@@ -1,22 +1,25 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Health API",
+    "title": "Spending API",
     "version": "1.0.0"
   },
   "paths": {
-    "/api/health/check-ins": {
+    "/api/spending/claims": {
       "get": {
-        "summary": "List the check-ins the caller may read.",
-        "operationId": "ListCheckIns",
-        "x-litespec-use-case": "use-case/health.list-check-ins",
+        "tags": ["Spending"],
+        "summary": "Streams all expense claims ordered newest first.",
+        "operationId": "ListExpenseClaims",
         "responses": {
           "200": {
-            "description": "The check-ins the caller may read, newest first.",
+            "description": "Expense claims list.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListCheckInsResponse"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListExpenseClaimsResponseItem"
+                  }
                 }
               }
             }
@@ -24,65 +27,83 @@
         }
       },
       "post": {
-        "summary": "Record a check-in.",
-        "operationId": "RecordCheckIn",
-        "x-litespec-use-case": "use-case/health.record-check-in",
+        "tags": ["Spending"],
+        "summary": "Drafts a new employee expense claim.",
+        "operationId": "DraftExpenseClaim",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RecordCheckInRequest"
+                "$ref": "#/components/schemas/DraftExpenseClaimRequest"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "The recorded check-in with its state.",
+            "description": "Drafted expense claim.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordCheckInResponse"
+                  "$ref": "#/components/schemas/DraftExpenseClaimResponse"
                 }
               }
             }
-          },
-          "400": {
-            "description": "The posted check-in is invalid."
           }
         }
       }
     },
-    "/api/health/check-ins/{checkInId}": {
-      "parameters": [
-        {
-          "name": "checkInId",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
+    "/api/spending/claims/{claimId}/submit": {
+      "post": {
+        "tags": ["Spending"],
+        "summary": "Submits a drafted expense claim after checking the receipt threshold.",
+        "operationId": "SubmitExpenseClaim",
+        "parameters": [
+          {
+            "name": "claimId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
           }
-        }
-      ],
-      "get": {
-        "summary": "Read one check-in by its identifier.",
-        "operationId": "ReadCheckIn",
-        "x-litespec-use-case": "use-case/health.read-check-in",
+        ],
         "responses": {
           "200": {
-            "description": "The stored check-in.",
+            "description": "Submitted expense claim.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReadCheckInResponse"
+                  "$ref": "#/components/schemas/SubmitExpenseClaimResponse"
                 }
               }
             }
-          },
-          "404": {
-            "description": "The check-in the caller named is unknown."
+          }
+        }
+      }
+    },
+    "/api/spending/claims/{claimId}/approve": {
+      "post": {
+        "tags": ["Spending"],
+        "summary": "Approves a submitted expense claim.",
+        "operationId": "ApproveExpenseClaim",
+        "parameters": [
+          {
+            "name": "claimId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved expense claim.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveExpenseClaimResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -90,99 +111,54 @@
   },
   "components": {
     "schemas": {
-      "RecordCheckInRequest": {
+      "DraftExpenseClaimRequest": {
         "type": "object",
+        "required": ["title", "amount"],
         "properties": {
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
+          "title": { "type": "string" },
+          "amount": { "type": "number" },
+          "currencyCode": { "type": "string", "default": "EUR" },
+          "receiptReference": { "type": ["string", "null"] }
         }
       },
-      "RecordCheckInResponse": {
+      "DraftExpenseClaimResponse": {
         "type": "object",
-        "required": [
-          "checkInId",
-          "state"
-        ],
+        "required": ["claimId", "title", "state"],
         "properties": {
-          "checkInId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "state": {
-            "type": "string"
-          }
+          "claimId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "state": { "type": "string" }
         }
       },
-      "ListCheckInsResponseCheckInRow": {
+      "SubmitExpenseClaimResponse": {
         "type": "object",
-        "required": [
-          "checkInId",
-          "recordedAt",
-          "state"
-        ],
+        "required": ["claimId", "state", "submittedAt"],
         "properties": {
-          "checkInId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "recordedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "state": {
-            "type": "string"
-          }
+          "claimId": { "type": "string", "format": "uuid" },
+          "state": { "type": "string" },
+          "submittedAt": { "type": "string", "format": "date-time" }
         }
       },
-      "ListCheckInsResponse": {
+      "ApproveExpenseClaimResponse": {
         "type": "object",
-        "required": [
-          "checkIns"
-        ],
+        "required": ["claimId", "state", "approvedAt"],
         "properties": {
-          "checkIns": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ListCheckInsResponseCheckInRow"
-            }
-          }
+          "claimId": { "type": "string", "format": "uuid" },
+          "state": { "type": "string" },
+          "approvedAt": { "type": "string", "format": "date-time" }
         }
       },
-      "ReadCheckInResponse": {
+      "ListExpenseClaimsResponseItem": {
         "type": "object",
-        "required": [
-          "checkInId",
-          "recordedAt",
-          "state"
-        ],
+        "required": ["claimId", "title", "amount", "currency", "receiptReference", "state", "draftedAt"],
         "properties": {
-          "checkInId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "recordedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "note": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "state": {
-            "type": "string"
-          }
+          "claimId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "amount": { "type": "number" },
+          "currency": { "type": "string" },
+          "receiptReference": { "type": "string" },
+          "state": { "type": "string" },
+          "draftedAt": { "type": "string", "format": "date-time" }
         }
       }
     }

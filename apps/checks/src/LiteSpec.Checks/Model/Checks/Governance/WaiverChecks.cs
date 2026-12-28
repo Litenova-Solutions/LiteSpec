@@ -17,8 +17,6 @@ namespace LiteSpec.Cli.Model.Checks.Governance;
 ///     rules in <see cref="Suppression" />, read here through
 ///     <see cref="Suppression.IsLastingBanned(string?)" /> so every check host agrees.
 /// </summary>
-/// <follows>litespec/core/waivers#record-accepted-gaps-as-waivers</follows>
-/// <follows>litespec/core/waivers#cover-each-finding-with-one-waiver</follows>
 internal static class WaiverChecks
 {
 

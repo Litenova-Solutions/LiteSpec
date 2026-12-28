@@ -22,7 +22,6 @@ namespace LiteSpec.Cli.Serve;
 ///     file+line fix packets for a screen record using <c>fe-reader</c> facts,
 ///     OpenAPI metadata, and model screen checks.
 /// </summary>
-/// <follows>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</follows>
 static class ServeScreenGapTools
 {
     /// <summary>The generated use-case hook contract export pattern.</summary>

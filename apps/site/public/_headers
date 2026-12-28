@@ -37,7 +37,9 @@
   X-Robots-Tag: noindex
 /:version/llms.txt
   X-Robots-Tag: noindex
-/:version/provisions.json
+/:version/rules.json
+  X-Robots-Tag: noindex
+/:version/rules/:id.md
   X-Robots-Tag: noindex
 /llms.txt
   X-Robots-Tag: noindex

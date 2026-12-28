@@ -11,4 +11,4 @@ measure: Lowest contrast ratio of a control boundary against its surface, per de
 target: At least 3:1
 check: token-limits
 basedOn:
-- goal/readable-check-ins
+  - goal/timely-reimbursement

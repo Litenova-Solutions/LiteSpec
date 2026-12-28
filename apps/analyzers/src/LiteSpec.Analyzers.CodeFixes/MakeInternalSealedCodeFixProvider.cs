@@ -19,7 +19,6 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     adds sealed unless the class is abstract or static. Fix All declares
 ///     every reported type in scope.
 /// </summary>
-/// <follows>litespec/packs/dotnet/architecture#keep-implementation-types-internal</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(MakeInternalSealedCodeFixProvider))]
 [Shared]
 public sealed class MakeInternalSealedCodeFixProvider : CodeFixProvider

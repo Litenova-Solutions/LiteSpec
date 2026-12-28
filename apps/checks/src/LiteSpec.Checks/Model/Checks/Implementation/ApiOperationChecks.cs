@@ -15,7 +15,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
 /// <summary>The API operation checks: every published operation has a unique operation id, names the use case it runs, matches the use case's declared HTTP contract, publishes the permissions and refusals its use case declares, and every declared MCP tool is mounted.</summary>
-/// <follows>litespec/core/backend-api#name-the-use-case-on-every-published-operation</follows>
 internal static class ApiOperationChecks
 {
     /// <summary>Runs the API operation checks.</summary>

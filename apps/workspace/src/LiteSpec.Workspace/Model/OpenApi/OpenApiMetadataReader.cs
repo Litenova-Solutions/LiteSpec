@@ -9,7 +9,6 @@ namespace LiteSpec.Cli.Model.OpenApi;
 ///     extracting every <c>x-litespec-*</c> operation and component schema extension once per
 ///     <see cref="ProjectModel" /> and contract file path.
 /// </summary>
-/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class OpenApiMetadataReader
 {
     /// <summary>HTTP operation property names recognized under OpenAPI path items.</summary>

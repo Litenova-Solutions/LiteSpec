@@ -6,8 +6,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Intent;
 
 /// <summary>The sourced-statement checks: a constraint obligation or a research finding names source names the record's sources hold.</summary>
-/// <follows>litespec/core/intent#cite-a-source-for-each-constraint-rule</follows>
-/// <follows>litespec/core/intent#state-each-research-finding-with-its-source</follows>
 internal static class SourcedStatementChecks
 {
     /// <summary>Runs the sourced-statement checks on every constraint and research record.</summary>

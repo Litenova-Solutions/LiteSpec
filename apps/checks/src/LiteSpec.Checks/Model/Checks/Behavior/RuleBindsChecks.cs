@@ -4,7 +4,6 @@ using static LiteSpec.Cli.Model.Checks.FindingText;
 namespace LiteSpec.Cli.Model.Checks.Behavior;
 
 /// <summary>The rule binds check: binds merged into governs, so a rule spanning more than one aggregate or store already names every governed aggregate or store in governs.</summary>
-/// <follows>litespec/core/domain-model#name-every-spanned-aggregate-in-binds</follows>
 internal static class RuleBindsChecks
 {
     /// <summary>Reports a rule spanning aggregates or stores that names none or not all of them in binds.</summary>

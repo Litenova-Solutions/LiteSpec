@@ -1,0 +1,23 @@
+type: problem
+id: problem/slow-expense-reimbursement
+title: Slow Expense Reimbursement
+summary: Employees wait weeks for reimbursement when receipt checks happen manually over email.
+statement: >-
+  Email-based expense claims arrive without receipts above EUR 25, forcing back-and-forth
+  follow-ups and delaying manager approval.
+affects:
+- actor/employee
+- actor/approver
+evidence:
+- claim: Employees wait over ten days when receipts above EUR 25 are missing from email claims.
+  source: Finance Q1 reimbursement review
+  readOn: "2026-06-01"
+  kind: reported
+failureCases:
+- An employee emails a EUR 42.50 train claim without a receipt and finance rejects it days later.
+- An approver loses track of which drafted claims are ready for approval.
+workaround: Employees attach PDFs to manual emails and managers track approvals in a spreadsheet.
+cost: Two hours per week of finance follow-up and late employee reimbursements.
+resolutionCriteria:
+- Claims above EUR 25 are refused at submission time when no receipt reference is attached.
+- Approvers see all submitted claims in one queue and approve them in one step.

@@ -12,8 +12,6 @@ namespace LiteSpec.Model;
 ///     the scaffolder reads it to write one, and the qualifier reads the fixed folders of a behavior
 ///     module.
 /// </summary>
-/// <follows>litespec/core/model#write-every-record-in-its-home</follows>
-/// <follows>litespec/core/model#give-every-record-one-parent</follows>
 public static class RecordFolders
 {
     /// <summary>The typed folders a behavior module holds: aggregates, its module-level use cases, rules and automation, and its edges. Any other subfolder of a module is a placement finding.</summary>
