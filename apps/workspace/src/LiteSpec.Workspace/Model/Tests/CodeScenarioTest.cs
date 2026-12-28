@@ -69,4 +69,25 @@ sealed record CodeScenarioTest(
     /// <summary>Gets the proof plane declared on each proves mark keyed by bare record identifier.</summary>
     public IReadOnlyDictionary<string, string> ClaimPlanes { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Gets the LiteVerify verification primitive kind (<c>Test</c>, <c>Property</c>, <c>Simulation</c>, or <c>Theorem</c>).</summary>
+    public string VerificationKind { get; init; } = "Test";
+
+    /// <summary>Gets the fixture isolation mode declared on <c>[UseFixture&lt;T&gt;(Isolation = ...)]</c>, or empty when none is declared.</summary>
+    public string IsolationMode { get; init; } = "";
+
+    /// <summary>Gets the configured run or case count declared on <c>[Property]</c> or <c>[Simulation]</c>.</summary>
+    public int DeclaredRuns { get; init; } = 1;
+
+    /// <summary>Gets a value indicating whether the test runs a LiteVerify <c>StateMachine&lt;TState&gt;</c>.</summary>
+    public bool UsesStateMachine { get; init; }
+
+    /// <summary>Gets a value indicating whether the test invokes synchronized concurrency racing via <c>Verify.RaceAsync</c>.</summary>
+    public bool UsesVerifyRace { get; init; }
+
+    /// <summary>Gets a value indicating whether the test drives scheduled jobs via <c>RecurringJobDriver</c>.</summary>
+    public bool UsesRecurringJobDriver { get; init; }
+
+    /// <summary>Gets a value indicating whether the test leases a pre-baked <c>PostgresTemplate&lt;TState&gt;</c> fixture.</summary>
+    public bool UsesPostgresTemplate { get; init; }
 }

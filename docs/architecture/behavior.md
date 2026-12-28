@@ -29,7 +29,8 @@ Each bounded context owns one folder under `.litespec/behavior/modules/<module>/
 - **Module (`module.yaml`):** Declares module name, boundary summary, and owned aggregates.
 - **Permissions (`permissions.yaml`):** Declares the closed list of `permission/<module>.<action>` entries and which roles hold each permission. The source generator checks collisions (`LS5009`) and undeclared roles (`LS5012`), and `litespec sync` generates strongly typed permission constants.
 - **Aggregate (`<plural>/aggregate.yaml`):** Declares the transaction boundary, lifecycle states, invariants, and domain events.
-- **Use Case (`<plural>/<use-case>.yaml`):** Declares `kind` (`command` or `query`), `access` (`grant`, `permission`, `tenant`), structured `results` (success and named `refusal` outcomes), and concrete `scenarios`.
+- **Rule (`<plural>/rules/<rule>/<rule>.yaml`):** Declares a verifiable business law (`calculation`, `invariant`, `atomicity`, `reservation`) governing an aggregate or use case. Calculation rules are proved directly by Z3 `[Theorem]` and PCG64 `[Property]` suites rather than hand-maintained YAML `examples:` tables; stateful aggregate invariants are proved by `[Property]` or `StateMachine<TState>` `[Simulation]` suites; atomicity and reservation rules are proved by `IsolationMode.ClonedDatabase` + `Verify.RaceAsync` races.
+- **Use Case (`<plural>/<use-case>.yaml`):** Declares `kind` (`command` or `query`), `access` (`grant`, `permission`, `tenant`), structured `results` (success and named `refusal` outcomes), and concrete `scenarios` focused on observable boundary journeys, refusal wire contracts, `competesWith` concurrency races, and outbox failure modes.
 - **Entry Points and Screens (`.litespec/behavior/entry-points/<app>/`):** Declare web, API, CLI, or MCP surfaces and screen contracts mapping each route to an archetype, queries, commands, and required permissions.
 
 ## Deterministic Code Generation Boundary

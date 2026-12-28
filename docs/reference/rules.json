@@ -1,7 +1,7 @@
 {
-  "count": 485,
-  "roslynCount": 95,
-  "cliCount": 390,
+  "count": 492,
+  "roslynCount": 99,
+  "cliCount": 393,
   "codeFixCount": 13,
   "rules": [
     {
@@ -1152,8 +1152,72 @@
       "analyzerClass": "TestAssertionAnalyzer",
       "docPage": "architecture/verification",
       "examples": {
-        "invalid": "[Test]\npublic void SubmitClaimRuns()\n{\n    var claim = Claim.Draft(ClaimId.New(), \u0022Train ticket\u0022);\n}",
-        "valid": "[Test]\npublic void DraftClaimStartsInDraftState()\n{\n    var claim = Claim.Draft(ClaimId.New(), \u0022Train ticket\u0022);\n    Expect.That(claim.State.Code).IsEqualTo(\u0022draft\u0022);\n}"
+        "invalid": "[Test]\npublic void SubmitClaimRuns()\n{\n    var claim = ExpenseClaim.Draft(ExpenseClaimId.New(), \u0022Train ticket\u0022, Money.Create(15m, Currency.Euro));\n}",
+        "valid": "[Test]\npublic void DraftClaimStartsInDraftState()\n{\n    var claim = ExpenseClaim.Draft(ExpenseClaimId.New(), \u0022Train ticket\u0022, Money.Create(15m, Currency.Euro));\n    Expect.That(claim.State.Code).IsEqualTo(\u0022draft\u0022);\n}"
+      }
+    },
+    {
+      "id": "LS4002",
+      "engine": "roslyn",
+      "category": "LiteSpec.Tests",
+      "severity": "Error",
+      "title": "Verification assembly uses a mocking framework or fake repository",
+      "summary": "Verification assemblies never reference mocking frameworks (Moq, NSubstitute, FakeItEasy) or declare hand-rolled InMemory/Fake/Stub repositories; verify real domain types, deterministic simulations, and pre-baked PostgreSQL 18 templates.",
+      "guidance": "\u0027{0}\u0027 introduces a {1}; prove real domain, LiteBus, and PostgreSQL 18 boundaries instead of mocks or fake repositories",
+      "hasCodeFix": false,
+      "analyzerClass": "MockOrFakeInVerificationAnalyzer",
+      "docPage": "architecture/verification",
+      "examples": {
+        "invalid": "using Moq;\n\ninternal sealed class InMemoryExpenseClaimRepository : IExpenseClaimRepository { }",
+        "valid": "[Test]\n[UseFixture\u003CSpendingDatabaseFixture\u003E(Isolation = IsolationMode.Savepoint)]\npublic async ValueTask SubmitsAgainstRealPostgresAsync(FixtureLease\u003CSpendingDbState\u003E db, CancellationToken ct)\n{\n    await using var host = SpendingHostFactory.CreateHost(db.State.ConnectionString);\n    // Exercise real LiteBus \u002B LitePersist \u002B PostgreSQL 18\n}"
+      }
+    },
+    {
+      "id": "LS4003",
+      "engine": "roslyn",
+      "category": "LiteSpec.Tests",
+      "severity": "Error",
+      "title": "Proof exercises a shadow model or lacks a paired real-code property",
+      "summary": "Every [Simulation] and [Property] exercises real production types from the module under verification rather than private test-local fake classes, and every assembly declaring Z3 [Theorem] proofs pairs them with real-code [Property] proofs.",
+      "guidance": "Verification \u0027{0}\u0027 fails production-code binding: {1}",
+      "hasCodeFix": false,
+      "analyzerClass": "ShadowModelProofAnalyzer",
+      "docPage": "architecture/verification",
+      "examples": {
+        "invalid": "[Simulation(Runs = 100, MaxSteps = 100)]\npublic ValueTask SimulatesPrivateFake(SimulationContext sim, CancellationToken ct)\n{\n    var fake = new PrivateFakeClaim();\n    Expect.That(fake.Total).IsAtLeast(0);\n    return ValueTask.CompletedTask;\n}",
+        "valid": "[Simulation(Runs = 100, MaxSteps = 100)]\npublic ValueTask SimulatesRealExpenseClaimAggregate(SimulationContext sim, CancellationToken ct)\n{\n    var machine = new StateMachine\u003CExpenseClaimSimState\u003E(\n        createInitialState: static () =\u003E new ExpenseClaimSimState(),\n        actions: RealExpenseClaimActions(),\n        invariants: RealExpenseClaimInvariants());\n    return machine.RunAsync(sim, ct);\n}"
+      }
+    },
+    {
+      "id": "LS4004",
+      "engine": "roslyn",
+      "category": "LiteSpec.Tests",
+      "severity": "Error",
+      "title": "Verification method uses non-deterministic time, sleep, or randomness",
+      "summary": "Verification methods stay deterministic across every run by reading virtual clocks, seeded PRNGs, and synchronous outbox drivers instead of DateTime.UtcNow, Task.Delay, Thread.Sleep, or Random.Shared.",
+      "guidance": "Verification method \u0027{0}\u0027 calls non-deterministic API \u0027{1}\u0027; use DeterministicClock, SimulatedClock, PropertyContext.Random, or OutboxDriver instead",
+      "hasCodeFix": false,
+      "analyzerClass": "VerificationDeterminismAnalyzer",
+      "docPage": "architecture/verification",
+      "examples": {
+        "invalid": "[Test]\npublic async ValueTask WaitsOnRealClockAsync()\n{\n    var now = DateTimeOffset.UtcNow;\n    await Task.Delay(250);\n    Expect.That(now.Year).IsGreaterThan(2020);\n}",
+        "valid": "[Test]\npublic async ValueTask AdvancesDeterministicClockAsync(CancellationToken ct)\n{\n    var clock = new DeterministicClock(new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));\n    clock.Advance(TimeSpan.FromMinutes(5));\n    await outbox.DrainToSettledAsync(cancellationToken: ct);\n    Expect.That(clock.GetUtcNow().Minute).IsEqualTo(5);\n}"
+      }
+    },
+    {
+      "id": "LS4005",
+      "engine": "roslyn",
+      "category": "LiteSpec.Tests",
+      "severity": "Error",
+      "title": "Verification constructs an ad-hoc container outside PostgresTemplate",
+      "summary": "Database containers are provisioned once through LiteVerify PostgresTemplate\u003CTState\u003E fixtures so verification suites isolate in milliseconds via Savepoint and FILE_COPY ClonedDatabase leases.",
+      "guidance": "\u0027{0}\u0027 constructs \u0027{1}\u0027 outside a shared PostgresTemplate\u003CTState\u003E fixture; lease Savepoint or ClonedDatabase templates instead",
+      "hasCodeFix": false,
+      "analyzerClass": "AdHocContainerInVerificationAnalyzer",
+      "docPage": "architecture/verification",
+      "examples": {
+        "invalid": "[Test]\npublic async ValueTask SpinsUpPerTestContainerAsync()\n{\n    await using var container = new PostgreSqlBuilder().Build();\n    await container.StartAsync();\n}",
+        "valid": "public sealed class SpendingDatabaseFixture(PostgresServer server)\n    : PostgresTemplate\u003CSpendingDbState\u003E(server) { }"
       }
     },
     {
@@ -1162,11 +1226,15 @@
       "category": "LiteSpec.Tests",
       "severity": "Error",
       "title": "Test contains a tautological or negated refusal assertion",
-      "summary": "Assert real observable outputs and assert refusal codes positively rather than with constant tautologies or negated refusal comparisons.",
+      "summary": "Assert real observable outputs with Expect.That(...) and assert refusal codes positively rather than with constant tautologies or negated refusal comparisons.",
       "guidance": "Test \u0027{0}\u0027 uses a tautological or negated refusal assertion \u0027{1}\u0027",
       "hasCodeFix": false,
       "analyzerClass": "TautologicalAssertionAnalyzer",
-      "docPage": "architecture/verification"
+      "docPage": "architecture/verification",
+      "examples": {
+        "invalid": "[Test]\npublic void NegatedRefusalCheck(string code)\n{\n    Expect.That(code).IsNotEqualTo(SpendingRefusalCodes.ReceiptRequired);\n}",
+        "valid": "[Test]\npublic void PositiveRefusalCheck(string code)\n{\n    Expect.That(code).IsEqualTo(SpendingRefusalCodes.ReceiptRequired);\n}"
+      }
     },
     {
       "id": "LS5009",
@@ -1497,10 +1565,43 @@
       "category": "LiteSpec.Cli.Any",
       "severity": "G",
       "title": "Calculation Table Missing",
-      "summary": "A calculation rule declares no scenario examples.",
-      "guidance": "Add scenario examples to the rule.",
+      "summary": "A calculation rule declares no scenario examples and has no [Theorem] or PCG64 [Property] proof.",
+      "guidance": "Prove the calculation rule with a Z3 [Theorem] paired with a PCG64 [Property] (Cases \u003E= 100), or add scenario examples.",
       "hasCodeFix": false,
       "docPage": "architecture/layers-and-records"
+    },
+    {
+      "id": "calculation-proof-weak",
+      "engine": "cli",
+      "category": "LiteSpec.Cli.Proof",
+      "severity": "S",
+      "title": "Calculation Proof Weak",
+      "summary": "A calculation rule is claimed only by example [Test] methods without a Z3 [Theorem] or PCG64 [Property] (Cases \u003E= 100).",
+      "guidance": "Prove the calculation rule with a Z3 [Theorem] and a paired PCG64 [Property] exercising real production domain code.",
+      "hasCodeFix": false,
+      "docPage": "architecture/verification"
+    },
+    {
+      "id": "concurrency-proof-sequential",
+      "engine": "cli",
+      "category": "LiteSpec.Cli.Proof",
+      "severity": "S",
+      "title": "Concurrency Proof Sequential",
+      "summary": "An atomicity or reservation rule, or a scenario declaring competesWith, is claimed without IsolationMode.ClonedDatabase and Verify.RaceAsync.",
+      "guidance": "Prove concurrent contention using [UseFixture\u003C...\u003E(Isolation = IsolationMode.ClonedDatabase)] and Verify.RaceAsync against real PostgreSQL.",
+      "hasCodeFix": false,
+      "docPage": "architecture/verification"
+    },
+    {
+      "id": "invariant-proof-example-only",
+      "engine": "cli",
+      "category": "LiteSpec.Cli.Proof",
+      "severity": "S",
+      "title": "Invariant Proof Example Only",
+      "summary": "A stateful aggregate invariant rule is claimed only by example [Test] methods without a [Property] or [Simulation].",
+      "guidance": "Prove stateful aggregate invariants with a PCG64 [Property] or a StateMachine\u003CTState\u003E [Simulation] over the real aggregate.",
+      "hasCodeFix": false,
+      "docPage": "architecture/verification"
     },
     {
       "id": "rule-name-invalid",

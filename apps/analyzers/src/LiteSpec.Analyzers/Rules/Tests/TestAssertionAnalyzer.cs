@@ -12,7 +12,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Tests;
 
-/// <summary>LS4001: a test method contains at least one assertion, directly or in a step it calls.</summary>
+/// <summary>LS4001: a LiteVerify verification method contains at least one assertion, directly or in a helper it calls.</summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class TestAssertionAnalyzer : LayerAnalyzer
 {
@@ -25,20 +25,17 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) => layer == ArchitectureLayer.Test;
 
-    /// <summary>
-    ///     Registers the analysis actions for the test assertion analyzer rule with the compilation
-    ///     context.
-    /// </summary>
-    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <summary>Registers the operation-block analysis action for LS4001.</summary>
+    /// <param name="context">The compilation start analysis context.</param>
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterOperationBlockAction(c => Analyze(c, scope));
     }
 
-    /// <summary>Analyzes the void.</summary>
-    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
-    /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <summary>Inspects one verification method body for at least one non-tautological assertion.</summary>
+    /// <param name="context">The operation block analysis context.</param>
+    /// <param name="scope">The resolved test layer scope.</param>
     private static void Analyze(OperationBlockAnalysisContext context, FileScope scope)
     {
         if (!scope.AppliesTo(context.OwningSymbol))
@@ -47,7 +44,7 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         }
 
         if (context.OwningSymbol is not IMethodSymbol method
-            || !IsTestMethod(method)
+            || !IsLiteVerifyMethod(method)
             || ContainsAssertion(context))
         {
             return;
@@ -56,14 +53,27 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS4001, method.Locations[0], method.Name));
     }
 
-    /// <summary>Returns true when the method is test method; otherwise false.</summary>
+    /// <summary>Returns true when the method carries a LiteVerify verification attribute.</summary>
     /// <param name="method">The method under inspection.</param>
-    /// <returns>True when the method is test method; otherwise false.</returns>
-    private static bool IsTestMethod(IMethodSymbol method)
+    /// <returns>True when the method is a LiteVerify entry point; otherwise false.</returns>
+    private static bool IsLiteVerifyMethod(IMethodSymbol method)
     {
         foreach (var attribute in method.GetAttributes())
         {
-            if (IsTestAttribute(attribute.AttributeClass))
+            var attributeClass = attribute.AttributeClass;
+            if (attributeClass is null)
+            {
+                continue;
+            }
+
+            var name = attributeClass.Name;
+            const string suffix = "Attribute";
+            if (name.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                name = name.Substring(0, name.Length - suffix.Length);
+            }
+
+            if (name is "Test" or "Case" or "Property" or "Simulation" or "Theorem")
             {
                 return true;
             }
@@ -72,35 +82,9 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the attribute is test attribute; otherwise false.</summary>
-    /// <param name="attribute">The attribute supplied for the check, or null when the compilation does not provide it.</param>
-    /// <returns>True when the attribute is test attribute; otherwise false.</returns>
-    private static bool IsTestAttribute(INamedTypeSymbol? attribute)
-    {
-        if (attribute is null)
-        {
-            return false;
-        }
-
-        var name = attribute.Name;
-        const string suffix = "Attribute";
-        if (name.EndsWith(suffix, StringComparison.Ordinal))
-        {
-            name = name.Substring(0, name.Length - suffix.Length);
-        }
-
-        return name is "Fact" or "Theory" or "Scenario" or "Test" or "Case" or "Property" or "Simulation" or "Theorem" or "TestCase" or "TestCaseSource" or "TestMethod" or "DataTestMethod";
-    }
-
-    /// <summary>
-    ///     Whether the test asserts in its own body, or in the body of a method it calls that is
-    ///     declared in this compilation: a scenario asserts in the step methods it runs. An
-    ///     invocation counts only when it is a real assertion: an empty Assert or Should helper
-    ///     declared in source asserts nothing, and a literal tautology such as Assert.True(true)
-    ///     proves nothing.
-    /// </summary>
-    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
-    /// <returns>True when the test contains a real assertion; otherwise false.</returns>
+    /// <summary>Returns true when the operation blocks contain at least one non-tautological LiteVerify assertion or helper delegation.</summary>
+    /// <param name="context">The operation block analysis context.</param>
+    /// <returns>True when a real assertion is reached; otherwise false.</returns>
     private static bool ContainsAssertion(OperationBlockAnalysisContext context)
     {
         var active = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -119,36 +103,36 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the invocation is a real assertion; otherwise false.</summary>
+    /// <summary>Returns true when the invocation is a non-tautological LiteVerify proof or delegates to a helper that asserts.</summary>
     /// <param name="invocation">The invocation under inspection.</param>
-    /// <param name="semanticModel">The semantic model of the test method tree, used to read helper bodies declared in that tree.</param>
-    /// <param name="active">The helper methods currently being inspected, used to stop a helper that calls itself.</param>
-    /// <param name="cancellationToken">The token that cancels the operation when the host aborts it.</param>
-    /// <returns>True when the invocation is a real assertion; otherwise false.</returns>
+    /// <param name="semanticModel">The semantic model of the test syntax tree.</param>
+    /// <param name="active">The helper methods currently being walked, preventing recursion loops.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when the invocation proves an assertion; otherwise false.</returns>
     private static bool CountsAsAssertion(
         IInvocationOperation invocation,
         SemanticModel? semanticModel,
         HashSet<ISymbol> active,
         CancellationToken cancellationToken)
     {
-        if (IsTautologicalAssertion(invocation))
-        {
-            return false;
-        }
-
         var target = invocation.TargetMethod;
-        if (target.Name == "Should")
+        if (target.Name == "That")
         {
             return false;
         }
 
-        if (IsScenarioRunWithThenStep(invocation))
+        if (IsTautologicalExpectation(invocation))
+        {
+            return false;
+        }
+
+        var hasSourceBody = GetSourceBodies(target, cancellationToken, out var bodies);
+        if (IsLiteVerifyProofCall(target) && !hasSourceBody)
         {
             return true;
         }
 
-        var hasSourceBody = GetSourceBodies(target, cancellationToken, out var bodies);
-        if (IsAssertionLibraryType(target.ContainingType) && (!hasSourceBody || !IsAssertionName(target.Name)))
+        if (IsLiteVerifyProofCall(target) && hasSourceBody && !IsCustomAssertionHelperName(target.Name))
         {
             return true;
         }
@@ -158,40 +142,16 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
             return BodyAsserts(target, bodies, semanticModel, active, cancellationToken);
         }
 
-        return IsAssertionName(target.Name) || IsAssertionChain(invocation);
+        return IsLiteVerifyProofCall(target);
     }
 
-    /// <summary>Returns true when a BDD scenario runner invocation carries at least one non-empty then phase lambda; otherwise false.</summary>
-    /// <param name="invocation">The invocation under inspection.</param>
-    /// <returns>True when the invocation calls RunScenario or RunScenarioAsync with a then step lambda that invokes a step method; otherwise false.</returns>
-    private static bool IsScenarioRunWithThenStep(IInvocationOperation invocation)
-    {
-        if (invocation.TargetMethod.Name is not ("RunScenario" or "RunScenarioAsync"))
-        {
-            return false;
-        }
-
-        foreach (var operation in invocation.Descendants())
-        {
-            if (operation is IAnonymousFunctionOperation lambda
-                && lambda.Symbol.Parameters.Length == 1
-                && lambda.Symbol.Parameters[0].Name.Equals("then", StringComparison.OrdinalIgnoreCase)
-                && lambda.Body.Descendants().OfType<IInvocationOperation>().Any())
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Whether a called method declared in source calls a real assertion in its body.</summary>
-    /// <param name="target">The method under inspection.</param>
-    /// <param name="bodies">The declaration syntaxes of the target that carry a body.</param>
-    /// <param name="semanticModel">The semantic model of the test method tree, used to read helper bodies declared in that tree.</param>
-    /// <param name="active">The helper methods currently being inspected, used to stop a helper that calls itself.</param>
-    /// <param name="cancellationToken">The token that cancels the operation when the host aborts it.</param>
-    /// <returns>True when a body of the target calls a real assertion; otherwise false.</returns>
+    /// <summary>Returns true when a helper declared in source invokes at least one non-tautological assertion.</summary>
+    /// <param name="target">The helper method symbol.</param>
+    /// <param name="bodies">The declaration syntax nodes carrying bodies.</param>
+    /// <param name="semanticModel">The semantic model of the caller tree.</param>
+    /// <param name="active">The visited helper set.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when any helper body asserts; otherwise false.</returns>
     private static bool BodyAsserts(
         IMethodSymbol target,
         List<SyntaxNode> bodies,
@@ -220,7 +180,7 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
                             return true;
                         }
                     }
-                    else if (IsAssertionCall(call.Expression) && !IsBareShouldCall(call) && !IsLiteralTautology(call))
+                    else if (IsLiteVerifySyntaxProofCall(call) && !IsLiteralExpectTautology(call))
                     {
                         return true;
                     }
@@ -235,18 +195,20 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Collects the declarations of the target that carry a body in this compilation.</summary>
-    /// <param name="target">The method under inspection.</param>
-    /// <param name="cancellationToken">The token that cancels the operation when the host aborts it.</param>
-    /// <param name="bodies">The declaration syntaxes of the target that carry a body.</param>
-    /// <returns>True when at least one declaration carries a body; otherwise false.</returns>
+    /// <summary>Collects declaring syntax nodes that carry a body in this compilation.</summary>
+    /// <param name="target">The method symbol.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="bodies">The collected syntax nodes.</param>
+    /// <returns>True when at least one declaring syntax node has a body.</returns>
     private static bool GetSourceBodies(IMethodSymbol target, CancellationToken cancellationToken, out List<SyntaxNode> bodies)
     {
         bodies = new List<SyntaxNode>();
         foreach (var reference in target.DeclaringSyntaxReferences)
         {
             var syntax = reference.GetSyntax(cancellationToken);
-            if (HasBody(syntax))
+            if (syntax is MethodDeclarationSyntax { Body: not null } or MethodDeclarationSyntax { ExpressionBody: not null }
+                or ConstructorDeclarationSyntax { Body: not null } or ConstructorDeclarationSyntax { ExpressionBody: not null }
+                or LocalFunctionStatementSyntax { Body: not null } or LocalFunctionStatementSyntax { ExpressionBody: not null })
             {
                 bodies.Add(syntax);
             }
@@ -255,39 +217,34 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         return bodies.Count > 0;
     }
 
-    /// <summary>Returns true when the declaration carries a body or an expression body; otherwise false.</summary>
-    /// <param name="syntax">The declaration under inspection.</param>
-    /// <returns>True when the declaration carries a body; otherwise false.</returns>
-    private static bool HasBody(SyntaxNode syntax) => syntax switch
+    /// <summary>Returns true when the method belongs to a LiteVerify expectation, solver, state machine, or driver assertion API.</summary>
+    /// <param name="target">The invoked method symbol.</param>
+    /// <returns>True when the call executes a LiteVerify proof check.</returns>
+    private static bool IsLiteVerifyProofCall(IMethodSymbol target)
     {
-        MethodDeclarationSyntax method => method.Body is not null || method.ExpressionBody is not null,
-        ConstructorDeclarationSyntax constructor => constructor.Body is not null || constructor.ExpressionBody is not null,
-        LocalFunctionStatementSyntax localFunction => localFunction.Body is not null || localFunction.ExpressionBody is not null,
-        _ => false,
-    };
+        var containingType = target.ContainingType;
+        if (containingType is null)
+        {
+            return false;
+        }
 
-    /// <summary>Returns true when the type name is an assertion library type; otherwise false.</summary>
-    /// <param name="typeName">The name of the containing type, or null when the target has none.</param>
-    /// <returns>True when the type name is an assertion library type; otherwise false.</returns>
-    private static bool IsAssertionLibraryType(string? typeName) =>
-        typeName is "Assert" or "Expect" or "SmtSolver" or "StateMachine" or "OutboxDriver"
-        || (typeName?.EndsWith("Assertions", StringComparison.Ordinal) ?? false);
+        if (IsLiteVerifyNamespace(containingType.ContainingNamespace))
+        {
+            return target.Name is not ("That" or "For" or "When" or "Transition" or "Invariant" or "WithSeed" or "WithFaults");
+        }
 
-    /// <summary>Returns true when the type is an assertion library type by name or by LiteVerify namespace; otherwise false.</summary>
-    /// <param name="type">The containing type under inspection, or null when the target has none.</param>
-    /// <returns>True when the type belongs to an assertion library; otherwise false.</returns>
-    private static bool IsAssertionLibraryType(INamedTypeSymbol? type) =>
-        type is not null
-        && (IsAssertionLibraryType(type.Name) || IsAssertionLibraryNamespace(type.ContainingNamespace));
+        return containingType.Name is "Expect" or "Expectation" or "AssertionGroup" or "SmtSolver" or "StateMachine" or "OutboxDriver"
+            && target.Name != "That";
+    }
 
-    /// <summary>Returns true when the namespace is or sits under LiteVerify; otherwise false.</summary>
-    /// <param name="namespaceSymbol">The namespace under inspection, or null.</param>
-    /// <returns>True when the namespace belongs to an assertion library; otherwise false.</returns>
-    private static bool IsAssertionLibraryNamespace(INamespaceSymbol? namespaceSymbol)
+    /// <summary>Returns true when the namespace is or sits under <c>LiteVerify</c>.</summary>
+    /// <param name="namespaceSymbol">The namespace symbol.</param>
+    /// <returns>True when the namespace belongs to LiteVerify.</returns>
+    private static bool IsLiteVerifyNamespace(INamespaceSymbol? namespaceSymbol)
     {
         for (var current = namespaceSymbol; current is { IsGlobalNamespace: false }; current = current.ContainingNamespace)
         {
-            if (current.Name is "LiteVerify")
+            if (current.Name == "LiteVerify")
             {
                 return true;
             }
@@ -296,168 +253,83 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the invocation asserts a compile-time constant against itself; otherwise false.</summary>
-    /// <param name="invocation">The invocation under inspection.</param>
-    /// <returns>True when the invocation is a literal tautology; otherwise false.</returns>
-    private static bool IsTautologicalAssertion(IInvocationOperation invocation)
-    {
-        var target = invocation.TargetMethod;
-        if (IsAssertionLibraryType(target.ContainingType))
-        {
-            if (target.Name == "True" && ConstantBool(ArgumentValue(invocation, "condition")) is true)
-            {
-                return true;
-            }
+    /// <summary>Returns true when a method name reads like a user-defined assertion helper whose body must still be checked.</summary>
+    /// <param name="name">The method name.</param>
+    /// <returns>True when the method is a custom assertion helper name.</returns>
+    private static bool IsCustomAssertionHelperName(string name) =>
+        name.StartsWith("Assert", StringComparison.Ordinal) || name.StartsWith("Expect", StringComparison.Ordinal);
 
-            if (target.Name == "False" && ConstantBool(ArgumentValue(invocation, "condition")) is false)
-            {
-                return true;
-            }
+    /// <summary>Returns true when the invocation is a literal tautology on <c>Expect.That(...)</c>.</summary>
+    /// <param name="invocation">The invocation operation.</param>
+    /// <returns>True when the expectation is tautological.</returns>
+    private static bool IsTautologicalExpectation(IInvocationOperation invocation) =>
+        invocation.Syntax is InvocationExpressionSyntax call && IsLiteralExpectTautology(call);
 
-            if (target.Name == "Equal"
-                && TryConstant(ArgumentValue(invocation, "expected"), out var expected)
-                && TryConstant(ArgumentValue(invocation, "actual"), out var actual)
-                && Equals(expected, actual))
-            {
-                return true;
-            }
-        }
-
-        if (IsAssertionLibraryType(target.ContainingType) || FluentSubject(invocation) is not null)
-        {
-            var subject = FluentSubject(invocation);
-            if (target.Name == "BeTrue" && ConstantBool(subject) is true)
-            {
-                return true;
-            }
-
-            if (target.Name == "BeFalse" && ConstantBool(subject) is false)
-            {
-                return true;
-            }
-
-            if (target.Name == "Be"
-                && TryConstant(subject, out var fluentSubject)
-                && TryConstant(FirstArgumentValue(invocation), out var fluentExpected)
-                && Equals(fluentSubject, fluentExpected))
-            {
-                return true;
-            }
-        }
-
-        if (target.Name == "ShouldBe"
-            && TryConstant(invocation.Instance, out var receiver)
-            && TryConstant(FirstArgumentValue(invocation), out var wanted)
-            && Equals(receiver, wanted))
-        {
-            return true;
-        }
-
-        return invocation.Syntax is InvocationExpressionSyntax call && IsLiteralTautology(call);
-    }
-
-    /// <summary>Returns true when the call asserts a literal against itself; otherwise false.</summary>
-    /// <param name="call">The invocation syntax under inspection.</param>
-    /// <returns>True when the call is a literal tautology; otherwise false.</returns>
-    private static bool IsLiteralTautology(InvocationExpressionSyntax call)
+    /// <summary>Returns true when an invocation syntax represents a LiteVerify proof call across another syntax tree.</summary>
+    /// <param name="call">The invocation expression syntax.</param>
+    /// <returns>True when the call targets Expect, SmtSolver, StateMachine, or OutboxDriver proof APIs.</returns>
+    private static bool IsLiteVerifySyntaxProofCall(InvocationExpressionSyntax call)
     {
         if (call.Expression is not MemberAccessExpressionSyntax member)
         {
             return false;
         }
 
-        var name = member.Name.Identifier.ValueText;
-        if (name == "BeTrue")
-        {
-            return TryLiteral(ChainRoot(member.Expression), out var trueSubject) && trueSubject is true;
-        }
-
-        if (name == "BeFalse")
-        {
-            return TryLiteral(ChainRoot(member.Expression), out var falseSubject) && falseSubject is false;
-        }
-
-        if (call.ArgumentList.Arguments.Count == 0)
+        var methodName = member.Name.Identifier.ValueText;
+        if (methodName == "That")
         {
             return false;
         }
 
-        var first = call.ArgumentList.Arguments[0].Expression;
-        if (IsAssertReceiver(member.Expression))
-        {
-            if (name == "True" && LiteralBool(first) is true)
-            {
-                return true;
-            }
-
-            if (name == "False" && LiteralBool(first) is false)
-            {
-                return true;
-            }
-
-            return name == "Equal"
-                && call.ArgumentList.Arguments.Count >= 2
-                && TryLiteral(first, out var expected)
-                && TryLiteral(call.ArgumentList.Arguments[1].Expression, out var actual)
-                && Equals(expected, actual);
-        }
-
-        if (name == "ShouldBe"
-            && TryLiteral(member.Expression, out var receiver)
-            && TryLiteral(first, out var wanted)
-            && Equals(receiver, wanted))
+        if (member.Expression is InvocationExpressionSyntax inner
+            && inner.Expression is MemberAccessExpressionSyntax innerMember
+            && innerMember.Name.Identifier.ValueText == "That")
         {
             return true;
         }
 
-        return name == "Be"
-            && TryLiteral(ChainRoot(member.Expression), out var subject)
-            && TryLiteral(first, out var expectedBe)
-            && Equals(subject, expectedBe);
+        return methodName is "Prove" or "RunAsync" or "AssertNoDeadLettersAsync"
+            or "RequeueDeadLetterAsync" or "DeliverOneHopAsync" or "DrainToSettledAsync"
+            || methodName.StartsWith("Assert", StringComparison.Ordinal);
     }
 
-    /// <summary>Returns true when the expression names Assert; otherwise false.</summary>
-    /// <param name="expression">The expression under inspection.</param>
-    /// <returns>True when the expression names Assert; otherwise false.</returns>
-    private static bool IsAssertReceiver(ExpressionSyntax expression) => expression switch
+    /// <summary>Returns true when the syntax call is a literal tautology on <c>Expect.That(...)</c>.</summary>
+    /// <param name="call">The invocation expression syntax.</param>
+    /// <returns>True when the call checks a literal constant against itself.</returns>
+    private static bool IsLiteralExpectTautology(InvocationExpressionSyntax call)
     {
-        IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Assert",
-        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Assert",
-        _ => false,
-    };
+        if (call.Expression is not MemberAccessExpressionSyntax member
+            || member.Expression is not InvocationExpressionSyntax inner
+            || inner.Expression is not MemberAccessExpressionSyntax innerMember
+            || innerMember.Name.Identifier.ValueText != "That"
+            || inner.ArgumentList.Arguments.Count == 0)
+        {
+            return false;
+        }
 
-    /// <summary>Returns true when the expression names Assert or an Assertions type; otherwise false.</summary>
-    /// <param name="expression">The expression under inspection.</param>
-    /// <returns>True when the expression names an assertion receiver; otherwise false.</returns>
-    private static bool IsAssertionsReceiver(ExpressionSyntax expression) => expression switch
-    {
-        IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Assert"
-            || identifier.Identifier.ValueText.EndsWith("Assertions", StringComparison.Ordinal),
-        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Assert"
-            || member.Name.Identifier.ValueText.EndsWith("Assertions", StringComparison.Ordinal),
-        _ => false,
-    };
+        var subject = inner.ArgumentList.Arguments[0].Expression;
+        var name = member.Name.Identifier.ValueText;
+        if (name == "IsTrue")
+        {
+            return TryLiteral(subject, out var value) && value is true;
+        }
 
-    /// <summary>Returns the leftmost expression of a member or invocation chain.</summary>
-    /// <param name="expression">The expression under inspection.</param>
-    /// <returns>The leftmost expression of the chain.</returns>
-    private static ExpressionSyntax ChainRoot(ExpressionSyntax expression) => expression switch
-    {
-        MemberAccessExpressionSyntax member => ChainRoot(member.Expression),
-        InvocationExpressionSyntax invocation => ChainRoot(invocation.Expression),
-        _ => expression,
-    };
+        if (name == "IsFalse")
+        {
+            return TryLiteral(subject, out var value) && value is false;
+        }
 
-    /// <summary>Returns the boolean value of a literal branch, or null when the expression is not a boolean literal.</summary>
-    /// <param name="expression">The expression under inspection.</param>
-    /// <returns>The boolean value of the literal, or null when the expression holds no boolean literal.</returns>
-    private static bool? LiteralBool(ExpressionSyntax expression) =>
-        TryLiteral(expression, out var value) && value is bool boolean ? boolean : null;
+        return name is "IsEqualTo" or "IsAtLeast" or "IsAtMost"
+            && call.ArgumentList.Arguments.Count > 0
+            && TryLiteral(subject, out var left)
+            && TryLiteral(call.ArgumentList.Arguments[0].Expression, out var right)
+            && Equals(left, right);
+    }
 
-    /// <summary>Reads the constant value of a literal expression, following parentheses and negation.</summary>
-    /// <param name="expression">The expression under inspection.</param>
-    /// <param name="value">The constant value, or null when the expression is not a literal.</param>
-    /// <returns>True when the expression is a literal with a constant value; otherwise false.</returns>
+    /// <summary>Attempts to extract a literal value from syntax, unwrapping parentheses and negation.</summary>
+    /// <param name="expression">The expression syntax.</param>
+    /// <param name="value">The literal value when present.</param>
+    /// <returns>True when the expression is a literal.</returns>
     private static bool TryLiteral(ExpressionSyntax expression, out object? value)
     {
         switch (expression)
@@ -481,132 +353,4 @@ public sealed class TestAssertionAnalyzer : LayerAnalyzer
                 return false;
         }
     }
-
-    /// <summary>Returns the value operation of the argument bound to the named parameter, or null when there is none.</summary>
-    /// <param name="invocation">The invocation under inspection.</param>
-    /// <param name="parameterName">The name of the parameter to read.</param>
-    /// <returns>The value operation of the argument, or null when the invocation binds no argument to the parameter.</returns>
-    private static IOperation? ArgumentValue(IInvocationOperation invocation, string parameterName)
-    {
-        foreach (var argument in invocation.Arguments)
-        {
-            if (argument.Parameter?.Name == parameterName)
-            {
-                return argument.Value;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>Returns the value operation of the first explicit argument, or null when there is none.</summary>
-    /// <param name="invocation">The invocation under inspection.</param>
-    /// <returns>The value operation of the first explicit argument, or null when the invocation has none.</returns>
-    private static IOperation? FirstArgumentValue(IInvocationOperation invocation)
-    {
-        foreach (var argument in invocation.Arguments)
-        {
-            if (!argument.IsImplicit)
-            {
-                return argument.Value;
-            }
-        }
-
-        return invocation.Arguments.Length > 0 ? invocation.Arguments[0].Value : null;
-    }
-
-    /// <summary>Returns the constant value of an operation, following conversions.</summary>
-    /// <param name="operation">The operation under inspection, or null when the invocation binds no value.</param>
-    /// <param name="value">The constant value, or null when the operation holds no constant.</param>
-    /// <returns>True when the operation holds a compile-time constant; otherwise false.</returns>
-    private static bool TryConstant(IOperation? operation, out object? value)
-    {
-        var current = operation;
-        while (current is IConversionOperation conversion)
-        {
-            current = conversion.Operand;
-        }
-
-        if (current?.ConstantValue is { HasValue: true } constant)
-        {
-            value = constant.Value;
-            return true;
-        }
-
-        value = null;
-        return false;
-    }
-
-    /// <summary>Returns the constant boolean value of an operation, or null when it holds no boolean constant.</summary>
-    /// <param name="operation">The operation under inspection, or null when the invocation binds no value.</param>
-    /// <returns>The constant boolean value, or null when the operation holds no boolean constant.</returns>
-    private static bool? ConstantBool(IOperation? operation) =>
-        TryConstant(operation, out var value) && value is bool boolean ? boolean : null;
-
-    /// <summary>Returns the subject operation of a fluent Should chain, or null when the invocation chains onto none.</summary>
-    /// <param name="invocation">The invocation under inspection.</param>
-    /// <returns>The subject operation, or null.</returns>
-    private static IOperation? FluentSubject(IInvocationOperation invocation)
-    {
-        if (UnwrapConversion(invocation.Instance) is not IInvocationOperation inner
-            || !inner.TargetMethod.Name.StartsWith("Should", StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        return UnwrapConversion(inner.Instance);
-    }
-
-    /// <summary>Returns the operation inside any conversions, or the operation itself.</summary>
-    /// <param name="operation">The operation under inspection, or null.</param>
-    /// <returns>The unwrapped operation, or null.</returns>
-    private static IOperation? UnwrapConversion(IOperation? operation)
-    {
-        var current = operation;
-        while (current is IConversionOperation conversion)
-        {
-            current = conversion.Operand;
-        }
-
-        return current;
-    }
-
-    /// <summary>Returns true when the name is assertion name; otherwise false.</summary>
-    /// <param name="name">The name to convert or match.</param>
-    /// <returns>True when the name is assertion name; otherwise false.</returns>
-    private static bool IsAssertionName(string name) =>
-        name.StartsWith("Assert", StringComparison.Ordinal)
-        || name.StartsWith("Should", StringComparison.Ordinal);
-
-    /// <summary>Returns true when the invocation chains onto an assertion call such as Should().Be(...); otherwise false.</summary>
-    /// <param name="invocation">The invocation under inspection.</param>
-    /// <returns>True when the invocation chains onto an assertion call; otherwise false.</returns>
-    private static bool IsAssertionChain(IInvocationOperation invocation) =>
-        invocation.Syntax is InvocationExpressionSyntax call && IsAssertionCall(call.Expression);
-
-    /// <summary>Returns true when the call is a bare Should call; otherwise false.</summary>
-    /// <param name="call">The invocation syntax under inspection.</param>
-    /// <returns>True when the called method name is exactly Should; otherwise false.</returns>
-    private static bool IsBareShouldCall(InvocationExpressionSyntax call) => call.Expression switch
-    {
-        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Should",
-        IdentifierNameSyntax identifier => identifier.Identifier.ValueText == "Should",
-        GenericNameSyntax generic => generic.Identifier.ValueText == "Should",
-        _ => false,
-    };
-
-    /// <summary>Returns true when the expression is assertion call; otherwise false.</summary>
-    /// <param name="expression">The expression under inspection.</param>
-    /// <returns>True when the expression is assertion call; otherwise false.</returns>
-    private static bool IsAssertionCall(ExpressionSyntax expression) => expression switch
-    {
-        MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "Assert" } } => true,
-        MemberAccessExpressionSyntax member => IsAssertionName(member.Name.Identifier.ValueText)
-            || IsAssertionsReceiver(member.Expression)
-            || IsAssertionCall(member.Expression),
-        InvocationExpressionSyntax inner => IsAssertionCall(inner.Expression),
-        IdentifierNameSyntax identifier => IsAssertionName(identifier.Identifier.ValueText),
-        GenericNameSyntax generic => IsAssertionName(generic.Identifier.ValueText),
-        _ => false,
-    };
 }

@@ -34,9 +34,10 @@ static partial class AgentSyncCommand
         each selected stack's area, the shared .agents/rules/spec-writing.md and
         .agents/rules/ui-routes.md files, the litespec skill and design skill copies in
         .agents/skills/, and the hook block in .claude/settings.json. For the dotnet stack
-        the command writes the three layer rule files dotnet-domain, dotnet-application
-        and dotnet-infrastructure with their layer paths instead of one dotnet file, and
-        copies the litespec-domain-design and litespec-application-design skills. For the
+        the command writes the four layer rule files dotnet-domain, dotnet-application,
+        dotnet-infrastructure, and dotnet-verification with their layer paths instead of
+        one dotnet file, and copies the litespec-domain-design, litespec-application-design,
+        and litespec-verification-design skills. For the
         svelte stack it copies the litespec-svelte-design skill. Stale generated files of
         the retired .claude/rules/, .cursor/rules/ and .github/instructions/ trees and the
         retired main skill copies under .claude/skills/litespec and .opencode/skills/litespec
@@ -69,7 +70,12 @@ static partial class AgentSyncCommand
     internal const string SvelteStackId = "svelte";
 
     /// <summary>The design skills the sync copies into the consumer for the dotnet stack, in sync order.</summary>
-    internal static readonly string[] DesignSkills = ["litespec-domain-design", "litespec-application-design"];
+    internal static readonly string[] DesignSkills =
+    [
+        "litespec-domain-design",
+        "litespec-application-design",
+        "litespec-verification-design",
+    ];
 
     /// <summary>The design skill the sync copies into the consumer for the svelte stack.</summary>
     internal const string SvelteDesignSkill = "litespec-svelte-design";
@@ -284,7 +290,7 @@ static partial class AgentSyncCommand
     internal static bool SelectsSvelte(ConsumerConfig config) =>
         config.Stacks.Any(stack => string.Equals(stack, SvelteStackId, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The three dotnet layer rule files, built directly from the compiled <see cref="RuleCatalog"/>.</summary>
+    /// <summary>The four dotnet layer rule files, built directly from the compiled <see cref="RuleCatalog"/>.</summary>
     /// <param name="config">The consumer configuration holding the root.</param>
     /// <returns>The layer files, each under 40 lines with its layer paths.</returns>
     internal static IReadOnlyList<PlannedFile> DotnetLayerFiles(ConsumerConfig config)
@@ -294,6 +300,7 @@ static partial class AgentSyncCommand
             ("dotnet-domain", "docs/architecture/domain.md", "litespec-domain-design", rule => rule.Category == "LiteSpec.Domain"),
             ("dotnet-application", "docs/architecture/application.md", "litespec-application-design", rule => rule.DocPage == "architecture/application"),
             ("dotnet-infrastructure", "docs/architecture/persistence.md", "litespec-application-design", rule => rule.DocPage is "architecture/persistence" or "architecture/webapi"),
+            ("dotnet-verification", "docs/architecture/verification.md", "litespec-verification-design", rule => rule.Category == "LiteSpec.Tests"),
         };
 
         var files = new List<PlannedFile>();
@@ -315,6 +322,7 @@ static partial class AgentSyncCommand
         "dotnet-domain" => ["**/Domain/**", "**/Rulebooks/**"],
         "dotnet-application" => ["**/Application/**"],
         "dotnet-infrastructure" => ["**/Infrastructure/**", "**/Options/**", "**/Ports/**", "**/WebApi/**", "**/Mcp/**", "**/Contracts/**"],
+        "dotnet-verification" => ["**/*.Verification/**"],
         _ => throw new ArgumentOutOfRangeException(nameof(layer), layer, "Unknown dotnet layer rule file."),
     };
 

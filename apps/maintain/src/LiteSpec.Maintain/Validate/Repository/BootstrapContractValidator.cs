@@ -341,6 +341,18 @@ internal sealed class BootstrapContractValidator
         {
             add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "verification project does not reference LiteVerify.Z3");
         }
+
+        var verificationRoot = Path.GetDirectoryName(verificationProject)!;
+        var sourceText = string.Join("\n", Walk(verificationRoot, entry => entry.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            .Select(FileText.ReadText));
+
+        foreach (var requiredToken in new[] { "[Theorem]", "[Property", "[Simulation", "StateMachine<", "Verify.RaceAsync" })
+        {
+            if (!sourceText.Contains(requiredToken, StringComparison.Ordinal))
+            {
+                add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"starter verification suite is missing required 4-primitive token '{requiredToken}'");
+            }
+        }
     }
 
     /// <summary>Checks that no starter file references banned legacy test or persistence packages.</summary>

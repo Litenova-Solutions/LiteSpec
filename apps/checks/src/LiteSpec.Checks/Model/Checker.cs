@@ -159,6 +159,7 @@ static partial class Checker
         Any(PrivacyChecks.RunRetention),
         Any(ErasureParticipantChecks.Run),
         Any(CalculationChecks.Run),
+        Proof(PrimitiveFitChecks.Run),
         Any(AutomationChecks.RunOnFailurePlacement),
         Any(AutomationChecks.RunReactionTrigger),
         Any(CompensationChecks.Run),

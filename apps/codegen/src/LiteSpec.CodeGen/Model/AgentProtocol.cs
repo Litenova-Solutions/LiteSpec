@@ -23,7 +23,7 @@ static partial class AgentProtocol
     ///     and mechanical build/check verification rather than legacy partial-hook templates.
     /// </summary>
     internal const string HandoverReadyGeneratedCode =
-        "Follow the synced design skills under `.agents/skills/` (`litespec-domain-design`, `litespec-application-design`, `litespec-svelte-design`) and the project's canonical reference module; build-time Roslyn analyzers, `litespec check`, and `LiteVerify` enforce architectural and specification parity.";
+        "Follow the synced design skills under `.agents/skills/` (`litespec-domain-design`, `litespec-application-design`, `litespec-verification-design`, `litespec-svelte-design`) and the project's canonical reference module; build-time Roslyn analyzers, `litespec check`, and `LiteVerify` enforce architectural and specification parity.";
 
     /// <summary>The expected project-scope skill files from the carried release, or null when the release carries none.</summary>
     /// <returns>Every file of the copy with its forward-slash path and text, or null.</returns>

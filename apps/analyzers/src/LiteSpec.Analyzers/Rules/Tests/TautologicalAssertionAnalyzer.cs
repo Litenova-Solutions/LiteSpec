@@ -144,7 +144,7 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
             name = name.Substring(0, name.Length - suffix.Length);
         }
 
-        return name is "Fact" or "Theory" or "Scenario" or "Test" or "TestCase" or "TestCaseSource" or "TestMethod" or "DataTestMethod";
+        return name is "Fact" or "Theory" or "Scenario" or "Test" or "Case" or "Property" or "Simulation" or "Theorem" or "TestCase" or "TestCaseSource" or "TestMethod" or "DataTestMethod";
     }
 
     /// <summary>Returns true when the invocation is a tautological or negated refusal assertion; otherwise false.</summary>
@@ -159,6 +159,32 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
         }
 
         var arguments = invocation.ArgumentList.Arguments;
+        if (ExpectThatSubject(invocation) is { } expectSubject)
+        {
+            if (name == "IsTrue")
+            {
+                return IsLiteralBool(expectSubject, "true");
+            }
+
+            if (name == "IsFalse")
+            {
+                return IsLiteralBool(expectSubject, "false");
+            }
+
+            if (name is "IsEqualTo" or "IsAtLeast" or "IsAtMost")
+            {
+                return arguments.Count > 0
+                    && IsSelfComparableOperand(expectSubject)
+                    && IsSelfComparableOperand(arguments[0].Expression)
+                    && Normalized(expectSubject) == Normalized(arguments[0].Expression);
+            }
+
+            if (name is "IsNotEqualTo" or "DoesNotContain")
+            {
+                return arguments.Any(argument => IsNegatedRefusalArgument(invocation, argument.Expression));
+            }
+        }
+
         if (name is "True" or "IsTrue")
         {
             return IsAssertCall(invocation) && arguments.Count > 0 && IsLiteralBool(arguments[0].Expression, "true");
@@ -212,6 +238,22 @@ public sealed class TautologicalAssertionAnalyzer : LayerAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>Returns the subject expression of a LiteVerify <c>Expect.That(...)</c> or <c>all.That(...)</c> chain, or null.</summary>
+    /// <param name="invocation">The invocation under inspection.</param>
+    /// <returns>The subject expression inside <c>That(...)</c>, or null.</returns>
+    private static ExpressionSyntax? ExpectThatSubject(InvocationExpressionSyntax invocation)
+    {
+        if (invocation.Expression is not MemberAccessExpressionSyntax member
+            || member.Expression is not InvocationExpressionSyntax inner
+            || InvocationName(inner) != "That"
+            || inner.ArgumentList.Arguments.Count == 0)
+        {
+            return null;
+        }
+
+        return inner.ArgumentList.Arguments[0].Expression;
     }
 
     /// <summary>Returns the subject expression of a fluent Should chain, or null when the invocation chains onto none.</summary>

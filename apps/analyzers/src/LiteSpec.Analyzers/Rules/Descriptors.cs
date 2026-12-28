@@ -571,11 +571,35 @@ internal static class Descriptors
         "Test '{0}' contains no assertion",
         "A test calls the behavior it proves and asserts the result, so a passing test proves something.");
 
+    /// <summary>The LS4002 descriptor: Verification assembly uses a mocking framework or fake repository.</summary>
+    public static readonly DiagnosticDescriptor LS4002 = Create("LS4002", TestsCategory, VerificationGuide,
+        "Verification assembly uses a mocking framework or fake repository",
+        "'{0}' introduces a {1}; prove real domain, LiteBus, and PostgreSQL 18 boundaries instead of mocks or fake repositories",
+        "Verification assemblies never reference mocking frameworks (Moq, NSubstitute, FakeItEasy) or declare hand-rolled InMemory/Fake/Stub repositories; verify real domain types, deterministic simulations, and pre-baked PostgreSQL 18 templates.");
+
+    /// <summary>The LS4003 descriptor: Proof exercises a shadow model or lacks a paired real-code property.</summary>
+    public static readonly DiagnosticDescriptor LS4003 = Create("LS4003", TestsCategory, VerificationGuide,
+        "Proof exercises a shadow model or lacks a paired real-code property",
+        "Verification '{0}' fails production-code binding: {1}",
+        "Every [Simulation] and [Property] exercises real production types from the module under verification rather than private test-local fake classes, and every assembly declaring Z3 [Theorem] proofs pairs them with real-code [Property] proofs.");
+
+    /// <summary>The LS4004 descriptor: Verification method uses non-deterministic clock, sleep, or random APIs.</summary>
+    public static readonly DiagnosticDescriptor LS4004 = Create("LS4004", TestsCategory, VerificationGuide,
+        "Verification method uses non-deterministic time, sleep, or randomness",
+        "Verification method '{0}' calls non-deterministic API '{1}'; use DeterministicClock, SimulatedClock, PropertyContext.Random, or OutboxDriver instead",
+        "Verification methods stay deterministic across every run by reading virtual clocks, seeded PRNGs, and synchronous outbox drivers instead of DateTime.UtcNow, Task.Delay, Thread.Sleep, or Random.Shared.");
+
+    /// <summary>The LS4005 descriptor: Verification class builds an ad-hoc container outside PostgresTemplate.</summary>
+    public static readonly DiagnosticDescriptor LS4005 = Create("LS4005", TestsCategory, VerificationGuide,
+        "Verification constructs an ad-hoc container outside PostgresTemplate",
+        "'{0}' constructs '{1}' outside a shared PostgresTemplate<TState> fixture; lease Savepoint or ClonedDatabase templates instead",
+        "Database containers are provisioned once through LiteVerify PostgresTemplate<TState> fixtures so verification suites isolate in milliseconds via Savepoint and FILE_COPY ClonedDatabase leases.");
+
     /// <summary>The LS4007 descriptor: Test contains a tautological or negated refusal assertion.</summary>
     public static readonly DiagnosticDescriptor LS4007 = Create("LS4007", TestsCategory, VerificationGuide,
         "Test contains a tautological or negated refusal assertion",
         "Test '{0}' uses a tautological or negated refusal assertion '{1}'",
-        "Assert real observable outputs and assert refusal codes positively rather than with constant tautologies or negated refusal comparisons.");
+        "Assert real observable outputs with Expect.That(...) and assert refusal codes positively rather than with constant tautologies or negated refusal comparisons.");
 
     /// <summary>The LS5011 descriptor: Message maps to two use cases.</summary>
     public static readonly DiagnosticDescriptor LS5011 = Create("LS5011", TraceabilityCategory, AnalyzersGuide,

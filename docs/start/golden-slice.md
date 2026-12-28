@@ -104,6 +104,6 @@ Co-locate `ExpenseClaimDocumentMap` (`IDocumentMap<ExpenseClaim>`) and `ExpenseC
 
 Place `SubmitExpenseClaimEndpoint`, `SubmitExpenseClaimRequest`, and `SubmitExpenseClaimResponse` in `WebApi/ExpenseClaims/SubmitExpenseClaim/`. Dispatch through `LiteBus.Extensions.AspNetCore` (`TrySendAsync` and `ToHttpResult`), returning dedicated transport records rather than internal `CommandResult` types.
 
-## 6. Prove with LiteVerify and Bind the Svelte Screen
+## 6. Prove With LiteVerify and Bind the Svelte Screen
 
-Add deterministic domain tests, property tests, and PostgreSQL 18 + HTTP lifecycle proofs inside `Claimwick.Spending.Verification/`. Regenerate the OpenAPI TypeScript client for `apps/web/`, compose the screen route using UI Registry blocks and TanStack Query mutations, and run `litespec check` plus `litespec verify` to confirm the complete slice passes green.
+Add the four proof planes inside `Claimwick.Spending.Verification/`: a Z3 `[Theorem]` in `Theorems/`, a paired 200-case PCG64 `[Property]` over real `ExpenseClaim` and `Money` in `Properties/`, a real-aggregate `StateMachine<TState>` `[Simulation]` in `Simulations/`, and observable refusal and `Verify.RaceAsync` boundary proofs in `Contracts/` (plus `PostgresTemplate<TState>` savepoint/clone and HTTP wire slices for PostgreSQL-backed modules). Run the suite with `--report-json TestResults/spending.liteverify.json`, regenerate the OpenAPI TypeScript client for `apps/web/`, compose the screen route using UI Registry blocks and TanStack Query mutations, and run `litespec check` plus `litespec verify` to confirm the complete slice passes green.

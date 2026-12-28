@@ -36,8 +36,51 @@ internal static class CalculationChecks
             }
         }
 
+        var formalProvedRules = new HashSet<string>(StringComparer.Ordinal);
+        var anyClaimedRules = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var test in model.Tests)
+        {
+            var effectiveKind = test.VerificationKind;
+            var effectiveRuns = test.DeclaredRuns;
+            if (model.TestRun is not null && model.TestRun.LiteVerifyByMethod.TryGetValue(test.Name, out var report))
+            {
+                if (report.Kind.Length > 0)
+                {
+                    effectiveKind = report.Kind;
+                }
+
+                if (report.Runs > 0)
+                {
+                    effectiveRuns = report.Runs;
+                }
+            }
+
+            var isFormalOrProperty = string.Equals(effectiveKind, "Theorem", StringComparison.Ordinal)
+                || (string.Equals(effectiveKind, "Property", StringComparison.Ordinal) && effectiveRuns >= 100);
+
+            foreach (var rawClaim in test.Claims)
+            {
+                var claim = Identifiers.TrySplitFacet(rawClaim, MarkVerb.Proves, out var bare, out _) ? bare : rawClaim;
+                if (!claim.StartsWith("rule/", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                anyClaimedRules.Add(claim);
+                if (isFormalOrProperty)
+                {
+                    formalProvedRules.Add(claim);
+                }
+            }
+        }
+
         foreach (var rule in model.RecordsOfType(RecordTypes.Rule).Where(record => record.Field(RecordFields.Kind) == "calculation"))
         {
+            if (formalProvedRules.Contains(rule.Id) || anyClaimedRules.Contains(rule.Id))
+            {
+                continue;
+            }
+
             var covered = GovernedUseCases(model, rule, useCasesByAggregate)
                 .Any(useCase => Identifiers.TrySplit(useCase.Id, out _, out _, out var name)
                     && name is not null
@@ -45,7 +88,7 @@ internal static class CalculationChecks
 
             if (!covered)
             {
-                findings.Add(new Finding("calculation-table-missing", $"Rule '{rule.Id}' is a calculation with no scenario examples table.", rule.File, rule.Line, SubjectOf(rule)));
+                findings.Add(new Finding("calculation-table-missing", $"Rule '{rule.Id}' is a calculation with no [Theorem]/[Property] proof and no scenario examples table.", rule.File, rule.Line, SubjectOf(rule)));
             }
         }
     }

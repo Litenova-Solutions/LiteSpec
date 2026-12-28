@@ -154,11 +154,13 @@
       "style": "standard",
       "area": "architecture",
       "title": "Verification",
-      "intent": "LiteSpec uses LiteVerify (\u0060LiteVerify\u0060, \u0060LiteVerify.Abstractions\u0060, \u0060LiteVerify.LiteBus\u0060, \u0060LiteVerify.Z3\u0060, \u0060LiteVerify.SourceGen\u0060, \u0060LiteVerify.TestingPlatform\u0060) for every backend verification suite, co-located directly beside each module.",
+      "intent": "LiteSpec uses \u0060LiteVerify\u0060 (\u0060LiteVerify\u0060, \u0060LiteVerify.Abstractions\u0060, \u0060LiteVerify.LiteBus\u0060, \u0060LiteVerify.PostgreSql\u0060, \u0060LiteVerify.Z3\u0060, \u0060LiteVerify.SourceGen\u0060, \u0060LiteVerify.TestingPlatform\u0060) for every backend verification suite, co-located directly beside each module. Verification follows a Contract-to-Primitive Proof Model where every \u0060.litespec/\u0060 record requires the proof primitive capable of falsifying violations of that contract rather than mocked unit tests or manual example tables.",
       "sections": [
         "Co-Located Verification Projects",
-        "Proof Planes in One Suite",
-        "Test Quality Analyzers and CLI Proof Checks"
+        "Contract-to-Primitive Proof Model",
+        "Four Proof Planes in One Suite",
+        "Disjoint Compile-Time Analyzers (\u0060LV1xxx\u0060 vs \u0060LS4xxx\u0060)",
+        "Structured JSON Reports and \u0060litespec check\u0060"
       ]
     },
     {
@@ -315,6 +317,7 @@
       "sections": [
         "Usage",
         "Lanes",
+        "Structured Report Output",
         "Exit Codes"
       ]
     },
@@ -551,7 +554,7 @@
       "style": "reference",
       "area": "reference",
       "title": "Executable Rules",
-      "intent": "LiteSpec compiles every enforceable rule into one catalog via \u0060litespec-maintain rules\u0060: 95 compile-time Roslyn analyzer rules (13 with CodeFixes) and 390 cross-repository CLI checks. Inspect any rule offline with \u0060litespec explain \u003Crule-id\u003E\u0060.",
+      "intent": "LiteSpec compiles every enforceable rule into one catalog via \u0060litespec-maintain rules\u0060: 99 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with \u0060litespec explain \u003Crule-id\u003E\u0060.",
       "sections": [
         "Roslyn Analyzer Rules",
         "Cross-Repository CLI Checks"
@@ -570,7 +573,7 @@
         "3. Write the Thin Application Slice",
         "4. Persist with LitePersist",
         "5. Expose the Minimal API Endpoint",
-        "6. Prove with LiteVerify and Bind the Svelte Screen"
+        "6. Prove With LiteVerify and Bind the Svelte Screen"
       ]
     },
     {

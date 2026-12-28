@@ -12,7 +12,7 @@ export const AGENT_PROTOCOL_CLOSE = "<!-- /generated:litespec -->";
 
 /** Exact authoring guidance line mirrored from AgentProtocol.cs. */
 export const HANDOVER_READY_GENERATED_CODE =
-  "Follow the synced design skills under `.agents/skills/` (`litespec-domain-design`, `litespec-application-design`, `litespec-svelte-design`) and the project's canonical reference module; build-time Roslyn analyzers, `litespec check`, and `LiteVerify` enforce architectural and specification parity.";
+  "Follow the synced design skills under `.agents/skills/` (`litespec-domain-design`, `litespec-application-design`, `litespec-verification-design`, `litespec-svelte-design`) and the project's canonical reference module; build-time Roslyn analyzers, `litespec check`, and `LiteVerify` enforce architectural and specification parity.";
 
 export interface AgentProtocolValues {
   packageVersion: string;

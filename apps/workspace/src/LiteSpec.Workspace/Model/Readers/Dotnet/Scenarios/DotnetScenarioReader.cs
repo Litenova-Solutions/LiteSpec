@@ -747,6 +747,7 @@ sealed class DotnetScenarioReader : IScenarioReader
             }
 
             var invocationNames = InvocationNamesIn(reached);
+            var (verificationKind, isolationMode, declaredRuns, usesFixture) = LiteVerifyMetadataOf(method, containing);
 
             scenarios.Add(new CodeScenarioTest(
                 FullNameOf(method),
@@ -782,6 +783,13 @@ sealed class DotnetScenarioReader : IScenarioReader
                     && invocationNames.Contains("When")
                     && invocationNames.Contains("Then"),
                 ClaimPlanes = claimPlanes,
+                VerificationKind = verificationKind,
+                IsolationMode = isolationMode,
+                DeclaredRuns = declaredRuns,
+                UsesStateMachine = identifiers.Contains("StateMachine") || created.Any(t => t.StartsWith("StateMachine", StringComparison.Ordinal)),
+                UsesVerifyRace = invocationNames.Contains("RaceAsync"),
+                UsesRecurringJobDriver = identifiers.Contains("RecurringJobDriver") || created.Contains("RecurringJobDriver"),
+                UsesPostgresTemplate = usesFixture || identifiers.Contains("PostgresTemplate"),
             });
         }
     }
@@ -1031,31 +1039,153 @@ sealed class DotnetScenarioReader : IScenarioReader
         "PatchAsync", "PatchAsJsonAsync", "DeleteAsync", "SendAsync", "RequestAsync",
     };
 
-    /// <summary>The invocation names that drain staged outbox envelopes deterministically.</summary>
+    /// <summary>The invocation names that drain or step a deterministic outbox.</summary>
     private static readonly HashSet<string> OutboxDrainInvocationNames = new(StringComparer.Ordinal)
     {
         "DrainOutboxAsync", "DrainToSettledAsync", "DeliverOneHopAsync", "DeliverUntilDeadLetteredAsync",
-        "RunOutboxPassAsync", "ProcessPendingAsync", "DeliverAsync",
+        "RunOutboxPassAsync", "ProcessPendingAsync", "DeliverAsync", "AdvanceAndExhaustRetriesAsync",
     };
 
     /// <summary>The invocation names that redeliver or requeue a captured outbox envelope.</summary>
     private static readonly HashSet<string> EnvelopeRedeliveryInvocationNames = new(StringComparer.Ordinal)
     {
-        "RedeliverAsync", "Redeliver", "RequeueAsync",
+        "RedeliverAsync", "RedeliverEnvelopeAsync", "Redeliver", "RequeueAsync", "RequeueDeadLetterAsync",
     };
 
     /// <summary>The invocation names that advance or set a manual clock.</summary>
     private static readonly HashSet<string> ClockAdvanceInvocationNames = new(StringComparer.Ordinal)
     {
-        "Advance", "AdvanceAsync", "SetUtcNow",
+        "Advance", "AdvanceTo", "AdvanceAsync", "SetUtcNow",
     };
 
     /// <summary>The invocation names that inspect or assert a dead-lettered outbox envelope.</summary>
     private static readonly HashSet<string> DeadLetterInvocationNames = new(StringComparer.Ordinal)
     {
         "DeadLetter", "DeadLetterAsync", "AssertDeadLettered", "AssertDeadLetteredAsync",
+        "AssertNoDeadLettersAsync", "AdvanceAndExhaustRetriesAsync",
         "ReadDeadLetters", "ReadDeadLettersAsync",
     };
+
+    /// <summary>Extracts LiteVerify attribute metadata (kind, isolation mode, runs/cases, fixture usage) from a method and its enclosing type.</summary>
+    /// <param name="method">The verification method syntax.</param>
+    /// <param name="containing">The enclosing type declaration, or null.</param>
+    /// <returns>The parsed kind, isolation mode, run/case count, and whether <c>[UseFixture&lt;T&gt;]</c> is present.</returns>
+    private static (string Kind, string IsolationMode, int DeclaredRuns, bool UsesFixture) LiteVerifyMetadataOf(
+        MethodDeclarationSyntax method,
+        TypeDeclarationSyntax? containing)
+    {
+        var kind = "Test";
+        var isolationMode = "";
+        var runs = 1;
+        var usesFixture = false;
+
+        void ReadAttributes(SyntaxList<AttributeListSyntax> lists, bool readKind)
+        {
+            foreach (var list in lists)
+            {
+                foreach (var attr in list.Attributes)
+                {
+                    var rawName = attr.Name.ToString();
+                    var genericIndex = rawName.IndexOf('<');
+                    var bare = genericIndex >= 0 ? rawName[..genericIndex] : rawName;
+                    var dotIndex = bare.LastIndexOf('.');
+                    if (dotIndex >= 0)
+                    {
+                        bare = bare[(dotIndex + 1)..];
+                    }
+
+                    if (bare.EndsWith("Attribute", StringComparison.Ordinal))
+                    {
+                        bare = bare[..^"Attribute".Length];
+                    }
+
+                    if (readKind)
+                    {
+                        if (bare == "Property")
+                        {
+                            kind = "Property";
+                            runs = ExtractPositiveIntAttributeArg(attr, ["Cases", "Runs"], 100);
+                        }
+                        else if (bare == "Simulation")
+                        {
+                            kind = "Simulation";
+                            runs = ExtractPositiveIntAttributeArg(attr, ["Runs"], 100);
+                        }
+                        else if (bare == "Theorem")
+                        {
+                            kind = "Theorem";
+                            runs = 1;
+                        }
+                    }
+
+                    if (bare == "UseFixture")
+                    {
+                        usesFixture = true;
+                        isolationMode = ExtractIsolationMode(attr);
+                    }
+                }
+            }
+        }
+
+        if (containing is not null)
+        {
+            ReadAttributes(containing.AttributeLists, readKind: false);
+        }
+
+        ReadAttributes(method.AttributeLists, readKind: true);
+
+        return (kind, isolationMode, runs, usesFixture);
+    }
+
+    /// <summary>Extracts a positive integer named argument from an attribute, or returns <paramref name="defaultValue" />.</summary>
+    /// <param name="attribute">The attribute syntax.</param>
+    /// <param name="names">Candidate named argument names.</param>
+    /// <param name="defaultValue">Default when not explicitly supplied.</param>
+    /// <returns>The positive integer count.</returns>
+    private static int ExtractPositiveIntAttributeArg(AttributeSyntax attribute, string[] names, int defaultValue)
+    {
+        if (attribute.ArgumentList is null)
+        {
+            return defaultValue;
+        }
+
+        foreach (var arg in attribute.ArgumentList.Arguments)
+        {
+            var argName = arg.NameEquals?.Name.Identifier.ValueText ?? arg.NameColon?.Name.Identifier.ValueText;
+            if (argName is not null
+                && names.Contains(argName, StringComparer.Ordinal)
+                && arg.Expression is LiteralExpressionSyntax literal
+                && literal.Token.Value is int value
+                && value > 0)
+            {
+                return value;
+            }
+        }
+
+        return defaultValue;
+    }
+
+    /// <summary>Extracts the <c>Isolation</c> enum member name from a <c>[UseFixture&lt;T&gt;]</c> attribute.</summary>
+    /// <param name="attribute">The attribute syntax.</param>
+    /// <returns>The isolation mode name (defaults to <c>Savepoint</c> when omitted).</returns>
+    private static string ExtractIsolationMode(AttributeSyntax attribute)
+    {
+        if (attribute.ArgumentList is not null)
+        {
+            foreach (var arg in attribute.ArgumentList.Arguments)
+            {
+                var argName = arg.NameEquals?.Name.Identifier.ValueText ?? arg.NameColon?.Name.Identifier.ValueText;
+                if (string.Equals(argName, "Isolation", StringComparison.Ordinal))
+                {
+                    var text = arg.Expression.ToString().Trim();
+                    var dot = text.LastIndexOf('.');
+                    return dot >= 0 ? text[(dot + 1)..] : text;
+                }
+            }
+        }
+
+        return "Savepoint";
+    }
 
     /// <summary>A client refusal code: upper snake case, such as the generated client's vocabulary.</summary>
     private static readonly System.Text.RegularExpressions.Regex ClientCode = new(
@@ -1312,14 +1442,15 @@ sealed class DotnetScenarioReader : IScenarioReader
         if (name is not null
             && (name.StartsWith("Assert", StringComparison.Ordinal)
                 || name.StartsWith("Should", StringComparison.Ordinal)
-                || name is "Expect" or "Verify" or "Prove" or "CheckSatisfiability" or "RunAsync" or "DrainAsync"))
+                || name is "Expect" or "Verify" or "Prove" or "CheckSatisfiability" or "RunAsync" or "DrainAsync"
+                    or "DrainToSettledAsync" or "DeliverOneHopAsync" or "RequeueDeadLetterAsync" or "RaceAsync" or "TickAsync" or "That"))
         {
             return true;
         }
 
         return invocation.Expression is MemberAccessExpressionSyntax access
             && access.Expression is IdentifierNameSyntax receiver
-            && (receiver.Identifier.ValueText is "Assert" or "Expect" or "SmtSolver" or "StateMachine" or "OutboxDriver"
+            && (receiver.Identifier.ValueText is "Assert" or "Expect" or "SmtSolver" or "StateMachine" or "OutboxDriver" or "Verify"
                 || receiver.Identifier.ValueText.EndsWith("Assert", StringComparison.Ordinal)
                 || receiver.Identifier.ValueText.EndsWith("Assertions", StringComparison.Ordinal));
     }
@@ -1973,11 +2104,12 @@ sealed class DotnetScenarioReader : IScenarioReader
         return negated.ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>Whether the invocation is a negated assertion: <c>NotEqual</c>, <c>DoesNotContain</c>, <c>NotBe</c>, or <c>NotBeEquivalentTo</c>.</summary>
+    /// <summary>Whether the invocation is a negated assertion such as <c>IsNotEqualTo</c> or <c>DoesNotContain</c>.</summary>
     /// <param name="invocation">The invocation to test for a negated assertion.</param>
     /// <returns>True when the invocation negates an expected value; otherwise false.</returns>
     private static bool IsNegatedAssertion(InvocationExpressionSyntax invocation) =>
-        InvocationNameOf(invocation) is "NotEqual" or "DoesNotContain" or "NotBe" or "NotBeEquivalentTo" or "ShouldNotBe" or "NotContain"
+        InvocationNameOf(invocation) is "IsNotEqualTo" or "IsNotSameAs" or "DoesNotContain"
+            or "NotEqual" or "NotBe" or "NotBeEquivalentTo" or "ShouldNotBe" or "NotContain"
         && AssertsThrough(invocation);
 
     /// <summary>The argument spans of every negated assertion under a node, so their codes stay out of asserted codes.</summary>
@@ -2061,6 +2193,7 @@ sealed class DotnetScenarioReader : IScenarioReader
                 }
 
                 if (!AssertsThrough(invocation)
+                    || IsBareExpectThat(invocation)
                     || IsAssertionChainInner(invocation)
                     || IsDeclaredHelperInvocation(invocation, declared, localFunctions)
                     || IsTautologicalAssertion(invocation))
@@ -2117,9 +2250,17 @@ sealed class DotnetScenarioReader : IScenarioReader
         && access.Parent is InvocationExpressionSyntax outer
         && AssertsThrough(outer);
 
+    /// <summary>Whether the invocation is a bare <c>Expect.That(...)</c> or <c>all.That(...)</c> without a chained matcher.</summary>
+    /// <param name="invocation">The invocation to check.</param>
+    /// <returns>True when the call is <c>That</c> with no outer assertion chained onto it.</returns>
+    private static bool IsBareExpectThat(InvocationExpressionSyntax invocation) =>
+        string.Equals(InvocationNameOf(invocation), "That", StringComparison.Ordinal)
+        && !IsAssertionChainInner(invocation);
+
     /// <summary>
-    ///     Whether the assertion is a literal tautology: <c>Assert.True(true)</c>, <c>Assert.False(false)</c>,
-    ///     or <c>Assert.Equal</c> with identical literal arguments.
+    ///     Whether the assertion is a literal tautology: <c>Expect.That(true).IsTrue()</c>,
+    ///     <c>Expect.That(false).IsFalse()</c>, <c>Expect.That(1).IsEqualTo(1)</c>, or identical
+    ///     legacy constant checks.
     /// </summary>
     /// <param name="invocation">The assertion invocation to test for a literal tautology.</param>
     /// <returns>True when the assertion compares a literal with itself; otherwise false.</returns>
@@ -2127,6 +2268,24 @@ sealed class DotnetScenarioReader : IScenarioReader
     {
         var name = InvocationNameOf(invocation);
         var arguments = invocation.ArgumentList.Arguments;
+
+        if (name == "IsTrue" && ChainedSubject(invocation) is { } expectTrue && IsBoolLiteral(expectTrue, true))
+        {
+            return true;
+        }
+
+        if (name == "IsFalse" && ChainedSubject(invocation) is { } expectFalse && IsBoolLiteral(expectFalse, false))
+        {
+            return true;
+        }
+
+        if (name is "IsEqualTo" or "IsAtLeast" or "IsAtMost"
+            && ChainedSubject(invocation) is { } expectSubject
+            && arguments.Count > 0
+            && IsIdenticalLiteral(expectSubject, arguments[0].Expression))
+        {
+            return true;
+        }
 
         if (name == "True" && arguments.Count > 0 && IsBoolLiteral(arguments[0].Expression, true))
         {
@@ -2174,16 +2333,28 @@ sealed class DotnetScenarioReader : IScenarioReader
         && leftLiteral.Token.IsKind(rightLiteral.Token.Kind())
         && string.Equals(leftLiteral.Token.ValueText, rightLiteral.Token.ValueText, StringComparison.Ordinal);
 
-    /// <summary>The subject expression of a chained assertion such as <c>value.Should()</c>, or null.</summary>
+    /// <summary>The subject expression of a chained assertion such as <c>Expect.That(value)</c> or <c>value.Should()</c>, or null.</summary>
     /// <param name="invocation">The outer assertion invocation of the chain.</param>
     /// <returns>The chained subject expression, or null when the invocation chains onto no assertion.</returns>
-    private static ExpressionSyntax? ChainedSubject(InvocationExpressionSyntax invocation) =>
-        invocation.Expression is MemberAccessExpressionSyntax member
-        && member.Expression is InvocationExpressionSyntax inner
-        && IsAssertion(inner)
-        && inner.Expression is MemberAccessExpressionSyntax innerMember
+    private static ExpressionSyntax? ChainedSubject(InvocationExpressionSyntax invocation)
+    {
+        if (invocation.Expression is not MemberAccessExpressionSyntax member
+            || member.Expression is not InvocationExpressionSyntax inner
+            || !IsAssertion(inner))
+        {
+            return null;
+        }
+
+        if (string.Equals(InvocationNameOf(inner), "That", StringComparison.Ordinal)
+            && inner.ArgumentList.Arguments.Count >= 1)
+        {
+            return inner.ArgumentList.Arguments[0].Expression;
+        }
+
+        return inner.Expression is MemberAccessExpressionSyntax innerMember
             ? innerMember.Expression
             : null;
+    }
 
     /// <summary>
     ///     Whether the assertion inspects only an HTTP status: every value it reads names

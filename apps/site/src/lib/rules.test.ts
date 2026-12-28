@@ -63,5 +63,19 @@ describe("rules catalog", () => {
     assert.ok(md.startsWith("# LS2104:"), md.slice(0, 40));
     assert.ok(md.includes("dotnet litespec explain LS2104"), md);
     assert.ok(/^[\x00-\x7F]*$/.test(md), "rule Markdown must remain plain ASCII");
+
+    for (const id of ["LS4002", "LS4003", "LS4004", "LS4005", "LS4007"]) {
+      const rule = ruleById(id);
+      assert.ok(rule, `${id} must exist in rules.json`);
+      assert.strictEqual(rule.engine, "roslyn");
+      assert.strictEqual(rule.docPage, "architecture/verification");
+      assert.ok(rule.examples?.invalid && rule.examples?.valid, `${id} should include invalid and valid examples`);
+    }
+
+    for (const code of ["calculation-proof-weak", "concurrency-proof-sequential", "invariant-proof-example-only"]) {
+      const rule = ruleById(code);
+      assert.ok(rule, `${code} must exist in rules.json`);
+      assert.strictEqual(rule.engine, "cli");
+    }
   });
 });

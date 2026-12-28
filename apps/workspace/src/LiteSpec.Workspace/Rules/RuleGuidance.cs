@@ -81,7 +81,7 @@ internal static class RuleGuidance
             "application" => ("docs/architecture/application.md", "litespec-application-design"),
             "infrastructure" or "ports" => ("docs/architecture/persistence.md", "litespec-application-design"),
             "web-api" => ("docs/architecture/webapi.md", "litespec-application-design"),
-            "tests" => ("docs/architecture/verification.md", "litespec-application-design"),
+            "tests" => ("docs/architecture/verification.md", "litespec-verification-design"),
             "frontend-ui" or "frontend-data" => ("docs/architecture/svelte.md", "litespec-svelte-design"),
             "records" when IntentArtifacts.Contains(context.Artifact) => ("docs/architecture/intent.md", "litespec"),
             "records" when BehaviorArtifacts.Contains(context.Artifact) => ("docs/architecture/behavior.md", "litespec"),

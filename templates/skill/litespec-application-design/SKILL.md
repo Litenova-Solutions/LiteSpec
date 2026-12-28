@@ -1,14 +1,14 @@
 ---
 name: litespec-application-design
-description: Design an Application use case, handler, validator, Options class, LitePersist document/table map, vertical-slice WebApi endpoint, or LiteVerify verification suite in a LiteSpec .NET backend. Load before adding or restructuring Application, Options, Persistence, WebApi, or Verification code.
+description: Design an Application use case, handler, validator, Options class, LitePersist document/table map, or vertical-slice WebApi endpoint in a LiteSpec .NET backend. Load before adding or restructuring Application, Options, Persistence, or WebApi code.
 metadata:
   generated-by: litespec
 __LITESPEC_RELEASE_METADATA__
 ---
 
-# Application, Options, Persistence, WebApi, and Verification Skill
+# Application, Options, Persistence, and WebApi Skill
 
-This skill governs every layer outside `Domain/` in a LiteSpec .NET backend built on LiteBus, LitePersist, and LiteVerify.
+This skill governs every non-Domain production layer in a LiteSpec .NET backend built on LiteBus and LitePersist. For `*.Verification` suites, load `litespec-verification-design`.
 
 ## Module Directory Layout
 
@@ -78,12 +78,7 @@ apps/api/Modules/<Module>/
 
 ## Verification Layer: `LiteVerify` Beside the Module
 
-- Every module has one `<Product>.<Module>.Verification` project beside it using `LiteVerify` (no separate `*.UnitTests`, `*.IntegrationTests`, or `*.AcceptanceTests` split).
-- Combine four proof layers in one fast run:
-  1. `Theorems/`: Z3 formal mathematical proofs on pricing, VAT, allowances, and credit caps.
-  2. `Properties/`: PCG64 deterministic property tests.
-  3. `<Aggregate>/`: real PostgreSQL 18 + LitePersist + LiteBus lifecycle suites (isolated cloned databases) plus startup options validation.
-  4. `WebApi/`: real ASP.NET Core Kestrel HTTP suites verifying auth (`401`/`403`), `Idempotency-Key` (`400`), RFC 9457 ProblemDetails refusal codes (`404`/`409`/`422`), streaming, seek pagination, and HMAC webhook verification.
+Every module holds one `<Product>.<Module>.Verification` executable beside it using `LiteVerify` rather than separate `*.UnitTests`, `*.IntegrationTests`, or `*.AcceptanceTests` projects. Load `litespec-verification-design` before writing or refactoring verification suites so every `.litespec/` contract maps to Z3 `[Theorem]` + real-code `[Property]`, real-aggregate `StateMachine<TState>` `[Simulation]`, pre-baked `PostgresTemplate<TState>` savepoints, `ClonedDatabase` + `Verify.RaceAsync` races, `OutboxDriver`, or thin HTTP wire checks.
 
 ## Refuse Five Shortcuts
 

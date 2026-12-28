@@ -107,6 +107,7 @@ packages:
     LiteVerify: 0.x
     LiteVerify.Abstractions: 0.x
     LiteVerify.LiteBus: 0.x
+    LiteVerify.PostgreSql: 0.x
     LiteVerify.SourceGen: 0.x
     LiteVerify.TestingPlatform: 0.x
     LiteVerify.Z3: 0.x

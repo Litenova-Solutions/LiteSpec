@@ -254,15 +254,99 @@ internal static class RuleExamples
             [Test]
             public void SubmitClaimRuns()
             {
-                var claim = Claim.Draft(ClaimId.New(), "Train ticket");
+                var claim = ExpenseClaim.Draft(ExpenseClaimId.New(), "Train ticket", Money.Create(15m, Currency.Euro));
             }
             """,
             """
             [Test]
             public void DraftClaimStartsInDraftState()
             {
-                var claim = Claim.Draft(ClaimId.New(), "Train ticket");
+                var claim = ExpenseClaim.Draft(ExpenseClaimId.New(), "Train ticket", Money.Create(15m, Currency.Euro));
                 Expect.That(claim.State.Code).IsEqualTo("draft");
+            }
+            """),
+        ["LS4002"] = new(
+            """
+            using Moq;
+
+            internal sealed class InMemoryExpenseClaimRepository : IExpenseClaimRepository { }
+            """,
+            """
+            [Test]
+            [UseFixture<SpendingDatabaseFixture>(Isolation = IsolationMode.Savepoint)]
+            public async ValueTask SubmitsAgainstRealPostgresAsync(FixtureLease<SpendingDbState> db, CancellationToken ct)
+            {
+                await using var host = SpendingHostFactory.CreateHost(db.State.ConnectionString);
+                // Exercise real LiteBus + LitePersist + PostgreSQL 18
+            }
+            """),
+        ["LS4003"] = new(
+            """
+            [Simulation(Runs = 100, MaxSteps = 100)]
+            public ValueTask SimulatesPrivateFake(SimulationContext sim, CancellationToken ct)
+            {
+                var fake = new PrivateFakeClaim();
+                Expect.That(fake.Total).IsAtLeast(0);
+                return ValueTask.CompletedTask;
+            }
+            """,
+            """
+            [Simulation(Runs = 100, MaxSteps = 100)]
+            public ValueTask SimulatesRealExpenseClaimAggregate(SimulationContext sim, CancellationToken ct)
+            {
+                var machine = new StateMachine<ExpenseClaimSimState>(
+                    createInitialState: static () => new ExpenseClaimSimState(),
+                    actions: RealExpenseClaimActions(),
+                    invariants: RealExpenseClaimInvariants());
+                return machine.RunAsync(sim, ct);
+            }
+            """),
+        ["LS4004"] = new(
+            """
+            [Test]
+            public async ValueTask WaitsOnRealClockAsync()
+            {
+                var now = DateTimeOffset.UtcNow;
+                await Task.Delay(250);
+                Expect.That(now.Year).IsGreaterThan(2020);
+            }
+            """,
+            """
+            [Test]
+            public async ValueTask AdvancesDeterministicClockAsync(CancellationToken ct)
+            {
+                var clock = new DeterministicClock(new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));
+                clock.Advance(TimeSpan.FromMinutes(5));
+                await outbox.DrainToSettledAsync(cancellationToken: ct);
+                Expect.That(clock.GetUtcNow().Minute).IsEqualTo(5);
+            }
+            """),
+        ["LS4005"] = new(
+            """
+            [Test]
+            public async ValueTask SpinsUpPerTestContainerAsync()
+            {
+                await using var container = new PostgreSqlBuilder().Build();
+                await container.StartAsync();
+            }
+            """,
+            """
+            public sealed class SpendingDatabaseFixture(PostgresServer server)
+                : PostgresTemplate<SpendingDbState>(server) { }
+            """),
+        ["LS4007"] = new(
+            """
+            [Test]
+            public void NegatedRefusalCheck(string code)
+            {
+                Expect.That(code).IsNotEqualTo(SpendingRefusalCodes.ReceiptRequired);
+            }
+            """,
+            """
+            [Test]
+            public void PositiveRefusalCheck(string code)
+            {
+                Expect.That(code).IsEqualTo(SpendingRefusalCodes.ReceiptRequired);
             }
             """),
     };

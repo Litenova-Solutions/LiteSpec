@@ -8,7 +8,7 @@ __LITESPEC_RELEASE_METADATA__
 
 # LiteSpec Skill
 
-This skill guides an agent through work in a repository that follows LiteSpec, the Rule-as-Code contract for one bounded-context business application. It states the order of a task, not the rules themselves; the project's CLI, Roslyn analyzers, and design skills own the rules. That order is: read the project protocol, work through the warm model service, load the matching design skill (`litespec-domain-design`, `litespec-application-design`, or `litespec-svelte-design`), verify with `dotnet build`, `litespec check`, and `litespec verify`, and report exact commands and outcomes.
+This skill guides an agent through work in a repository that follows LiteSpec, the Rule-as-Code contract for one bounded-context business application. It states the order of a task, not the rules themselves; the project's CLI, Roslyn analyzers, and design skills own the rules. That order is: read the project protocol, work through the warm model service, load the matching design skill (`litespec-domain-design`, `litespec-application-design`, `litespec-verification-design`, or `litespec-svelte-design`), verify with `dotnet build`, `litespec check`, and `litespec verify`, and report exact commands and outcomes.
 
 Tool output and records outrank this skill: when this skill disagrees with `litespec serve`, `litespec explain`, `litespec record rules`, `litespec record query`, or a YAML record, those win.
 
@@ -44,7 +44,7 @@ Stop when two requirements or records conflict and nothing settles the question.
 
 Build only what the specification states. Never delete, skip, or weaken a `LiteVerify` proof that verifies a scenario, and never change its expected values unless the scenario changed in the same change. If a proof looks wrong, report it instead of weakening it.
 
-Author Domain, Application, Options, LitePersist maps and repositories, vertical-slice WebApi endpoints, and `LiteVerify` suites cleanly following `litespec-domain-design` and `litespec-application-design`. Run `litespec sync` after YAML changes to format records at 88 columns, regenerate deterministic constants, and refresh `AGENTS.md`, `.agents/rules/`, and `.agents/skills/`.
+Author Domain, Application, Options, LitePersist maps and repositories, vertical-slice WebApi endpoints, and `LiteVerify` suites cleanly following `litespec-domain-design`, `litespec-application-design`, and `litespec-verification-design`. Run `litespec sync` after YAML changes to format records at 88 columns, regenerate deterministic constants, and refresh `AGENTS.md`, `.agents/rules/`, and `.agents/skills/`.
 
 An authorized structural or UX redesign updates `.litespec/` records, contracts, code, and proving tests together in one change.
 

@@ -35,6 +35,12 @@ sealed class TestRun
     /// </summary>
     public HashSet<string> Flaky { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    ///     Gets structured LiteVerify execution records keyed by fully qualified method name,
+    ///     populated from <c>*.liteverify.json</c> reports.
+    /// </summary>
+    public Dictionary<string, LiteVerifyExecutionRecord> LiteVerifyByMethod { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Gets or sets the total number of tests the run reports.</summary>
     public int Total { get; set; }
 

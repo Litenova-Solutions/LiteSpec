@@ -45,7 +45,7 @@ static class StackReaders
             }
         }
 
-        ITestRunReader runs = new CombinedTestRunReader(new TrxTestRunReader(), new JUnitRunReader());
+        ITestRunReader runs = new CombinedTestRunReader(new LiteVerifyReportReader(), new TrxTestRunReader(), new JUnitRunReader());
 
         var problems = new List<Finding>();
 

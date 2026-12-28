@@ -1,6 +1,6 @@
 # Executable Rules
 
-LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 95 compile-time Roslyn analyzer rules (13 with CodeFixes) and 390 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
+LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 99 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
 
 ## Roslyn Analyzer Rules
 
@@ -95,6 +95,10 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `LS3010` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Production type or folder uses a banned vague name |
 | `LS3011` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Comment-only code file declares no types |
 | `LS4001` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Test contains no assertion |
+| `LS4002` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Verification assembly uses a mocking framework or fake repository |
+| `LS4003` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Proof exercises a shadow model or lacks a paired real-code property |
+| `LS4004` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Verification method uses non-deterministic time, sleep, or randomness |
+| `LS4005` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Verification constructs an ad-hoc container outside PostgresTemplate |
 | `LS4007` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Test contains a tautological or negated refusal assertion |
 | `LS5009` | `LiteSpec.Traceability` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Permission constant collision |
 | `LS5011` | `LiteSpec.Traceability` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Message maps to two use cases |
@@ -130,7 +134,10 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `use-case-success-missing` | `G` | `LiteSpec.Cli.Any` | [architecture/layers-and-records](../architecture/layers-and-records.md) | A use case declares no success result. |
 | `use-case-verb-unknown` | `G` | `LiteSpec.Cli.Any` | [architecture/layers-and-records](../architecture/layers-and-records.md) | A use-case name opens with a verb that neither the use-case verb table nor the project glossary declares. |
 | `use-case-verb-invalid` | `G` | `LiteSpec.Cli.Any` | [architecture/layers-and-records](../architecture/layers-and-records.md) | A use case opens with a verb of the wrong kind: a query opens with a command verb, or a command opens with a query verb. |
-| `calculation-table-missing` | `G` | `LiteSpec.Cli.Any` | [architecture/layers-and-records](../architecture/layers-and-records.md) | A calculation rule declares no scenario examples. |
+| `calculation-table-missing` | `G` | `LiteSpec.Cli.Any` | [architecture/layers-and-records](../architecture/layers-and-records.md) | A calculation rule declares no scenario examples and has no [Theorem] or PCG64 [Property] proof. |
+| `calculation-proof-weak` | `S` | `LiteSpec.Cli.Proof` | [architecture/verification](../architecture/verification.md) | A calculation rule is claimed only by example [Test] methods without a Z3 [Theorem] or PCG64 [Property] (Cases >= 100). |
+| `concurrency-proof-sequential` | `S` | `LiteSpec.Cli.Proof` | [architecture/verification](../architecture/verification.md) | An atomicity or reservation rule, or a scenario declaring competesWith, is claimed without IsolationMode.ClonedDatabase and Verify.RaceAsync. |
+| `invariant-proof-example-only` | `S` | `LiteSpec.Cli.Proof` | [architecture/verification](../architecture/verification.md) | A stateful aggregate invariant rule is claimed only by example [Test] methods without a [Property] or [Simulation]. |
 | `rule-name-invalid` | `R` | `LiteSpec.Cli.Any` | [architecture/layers-and-records](../architecture/layers-and-records.md) | A rule statement contains a negation that its name does not repeat. |
 | `rule-statement-wide` | `R` | `LiteSpec.Cli.Any` | [architecture/layers-and-records](../architecture/layers-and-records.md) | A rule statement is longer than 600 characters. |
 | `waiver-expired` | `G` | `LiteSpec.Cli.Any` | [architecture/layers-and-records](../architecture/layers-and-records.md) | A waiver is still in force past its `expiresOn` date. |

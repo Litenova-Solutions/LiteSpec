@@ -57,6 +57,11 @@ sealed class CombinedTestRunReader : ITestRunReader
                 merged.MergeOutcome(merged.OutcomeByScenario, scenario, outcome);
             }
 
+            foreach (var (method, record) in run.LiteVerifyByMethod)
+            {
+                merged.LiteVerifyByMethod[method] = record;
+            }
+
             merged.Flaky.UnionWith(run.Flaky);
 
             merged.Total += run.Total;

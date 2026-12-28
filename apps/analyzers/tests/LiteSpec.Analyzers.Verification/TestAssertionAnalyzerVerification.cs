@@ -46,7 +46,7 @@ public sealed class TestAssertionAnalyzerVerification
                     public void UsesSmtSolver() => SmtSolver.Prove(() => true);
 
                     [Property]
-                    public void UsesExpectInProperty() => Expect.That(1).IsEqualTo(1);
+                    public void UsesExpectInProperty(int value) => Expect.That(value + 0).IsEqualTo(value);
                 }
             }
             """;

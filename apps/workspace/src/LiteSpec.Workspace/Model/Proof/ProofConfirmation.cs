@@ -1560,27 +1560,36 @@ static class ProofConfirmation
     }
 
     /// <summary>
-    ///     Whether the test sits at the Domain unit boundary: its folder, project, or
-    ///     namespace carries a Domain segment. A class name merely containing the word
-    ///     Domain in another tier does not make the boundary. At this boundary the
-    ///     aggregate act is the public boundary; everywhere else the message, the
-    ///     endpoint, or the steps are.
+    ///     Whether the test sits at the Domain verification boundary: a <c>[Property]</c> or
+    ///     <c>[Simulation]</c> test, or a test whose folder, project, or namespace carries a
+    ///     Domain segment. At this boundary the aggregate act is the public boundary; everywhere
+    ///     else the message, the endpoint, or the steps are.
     /// </summary>
     /// <param name="test">The scenario test.</param>
-    /// <returns>True when the test sits at the Domain unit boundary.</returns>
+    /// <returns>True when the test sits at the Domain boundary.</returns>
     private static bool IsDomainBoundary(CodeScenarioTest test)
     {
+        if (test.VerificationKind is "Property" or "Simulation")
+        {
+            return true;
+        }
+
         static bool HasDomainSegment(string value) =>
             value.Split('/', '\\', '.').Any(part => string.Equals(part, "Domain", StringComparison.OrdinalIgnoreCase));
 
         return HasDomainSegment(test.File) || HasDomainSegment(test.Name);
     }
 
-    /// <summary>Whether a test sits under a formal Z3 Theorems boundary.</summary>
+    /// <summary>Whether a test sits under a formal Z3 Theorems boundary or carries <c>[Theorem]</c>.</summary>
     /// <param name="test">The test to classify.</param>
-    /// <returns>True when the test sits in a Theorems folder or namespace.</returns>
+    /// <returns>True when the test is a theorem or sits in a Theorems folder or namespace.</returns>
     private static bool IsTheoremBoundary(CodeScenarioTest test)
     {
+        if (string.Equals(test.VerificationKind, "Theorem", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
         static bool HasTheoremSegment(string value) =>
             value.Split('/', '\\', '.').Any(part => string.Equals(part, "Theorems", StringComparison.OrdinalIgnoreCase));
 
@@ -1613,11 +1622,12 @@ static class ProofConfirmation
             && examples.ValueKind == JsonValueKind.Array
             && examples.GetArrayLength() > 0;
 
-        // A calculation scenario confirms through the synced calculation-examples
-        // MemberData by default, whether or not the project declares the sync target.
+        // A calculation scenario confirms through a [Property]/[Theorem] proof or
+        // through synced calculation-examples data.
         if (carriesExamples)
         {
-            return test.UsesSyncedExamples && (refusal is null || Asserts(model, index, test, refusal));
+            return (test.UsesSyncedExamples || test.VerificationKind is "Property" or "Theorem")
+                && (refusal is null || Asserts(model, index, test, refusal));
         }
 
         var invokesTarget = InvokesAggregate(index, test, index.AggregateOf(useCase))
@@ -1632,11 +1642,12 @@ static class ProofConfirmation
             return false;
         }
 
-        // A lifecycle transition scenario confirms through the synced
-        // aggregate-transitions MemberData by default.
+        // A lifecycle transition scenario confirms through a [Property]/[Simulation]
+        // proof or through synced aggregate-transitions data.
         if (IsTransitionScenario(index, test, useCase))
         {
-            return test.UsesSyncedTransitions && (refusal is null || Asserts(model, index, test, refusal));
+            return (test.UsesSyncedTransitions || test.VerificationKind is "Property" or "Simulation")
+                && (refusal is null || Asserts(model, index, test, refusal));
         }
 
         return refusal is null || Asserts(model, index, test, refusal);
@@ -1713,6 +1724,7 @@ static class ProofConfirmation
         var pascal = Naming.Pascal(home);
         var executed = test.UsesOutboxDrain
             || test.UsesEnvelopeRedelivery
+            || test.UsesRecurringJobDriver
             || test.DispatchedTypes.Count > 0
             || test.RequestedRoutes.Count > 0
             || JobExecution(test)
@@ -2148,7 +2160,12 @@ static class ProofConfirmation
                 continue;
             }
 
-            if (target.Type == RecordTypes.Aggregate && InvokesAggregate(index, test, target))
+            if (target.Type == RecordTypes.Aggregate
+                && (InvokesAggregate(index, test, target)
+                    || (test.UsesStateMachine
+                        && Identifiers.TrySplit(target.Id, out _, out _, out var aggLeaf)
+                        && aggLeaf is not null
+                        && MentionsType(test, Naming.Pascal(aggLeaf)))))
             {
                 return true;
             }

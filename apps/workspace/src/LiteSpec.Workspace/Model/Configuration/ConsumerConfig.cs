@@ -440,6 +440,14 @@ sealed class ConsumerConfig
         {
             config.TestRoots = ReadRoots(config.Root, paths, "testRoots", []);
         }
+        else if (selectsDotnet && Directory.Exists(Combine(config.Root, "apps/api/tests")))
+        {
+            config.TestRoots = [Combine(config.Root, "apps/api/tests")];
+        }
+        else
+        {
+            config.TestRoots = [];
+        }
 
         if (colocatedVerificationRoots.Count > 0)
         {
@@ -453,14 +461,6 @@ sealed class ConsumerConfig
             }
 
             config.TestRoots = mergedTests;
-        }
-        else if (selectsDotnet && Directory.Exists(Combine(config.Root, "apps/api/tests")))
-        {
-            config.TestRoots = [Combine(config.Root, "apps/api/tests")];
-        }
-        else
-        {
-            config.TestRoots = [];
         }
         config.SeedRoots = ReadRoots(config.Root, paths, "seeds", []);
         config.Frontends = ReadFrontends(config.Root, document);

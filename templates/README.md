@@ -9,7 +9,7 @@
 | `bootstrap/dotnet-svelte/` | Single canonical starter workspace modeled on Claimwick `Spending` (.NET 11, PostgreSQL 18, LitePersist, LiteBus 8.3+, LiteVerify, Minimal APIs, Svelte 5, Tailwind CSS v4, Playwright). |
 | `consumer/` | Starting templates for `.litespec/project.yaml`, `AGENTS.md` (`project-agents.md`), record types, and glossary files, indexed by [consumer/README.md](consumer/README.md). |
 | `presets/` | Project shape presets (`dotnet-svelte.yaml` and `records.yaml`) merged by `litespec init`. |
-| `skill/` | Agent skills synced into `.agents/skills/` (`litespec`, `litespec-domain-design`, `litespec-application-design`, `litespec-svelte-design`) plus the repo-internal `rewrite-docs` skill. |
+| `skill/` | Agent skills synced into `.agents/skills/` (`litespec`, `litespec-domain-design`, `litespec-application-design`, `litespec-verification-design`, `litespec-svelte-design`) plus the repo-internal `rewrite-docs` skill. |
 | `standard/` | Seed templates checked by `litespec-maintain validate`. |
 
 ## Quick Start
