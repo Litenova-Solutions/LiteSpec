@@ -133,7 +133,7 @@ properties:
             description: 'The declared solution file at the repository root that the closed workspace walk admits.'
             $ref: '#/$defs/projectPath'
           persistence:
-            description: 'The closed .NET persistence binding: postgresql with litepersist.'
+            description: 'The closed .NET persistence binding: postgresql or sqlite with litepersist.'
             type: object
             additionalProperties: false
             required:
@@ -144,6 +144,7 @@ properties:
                 type: string
                 enum:
                 - postgresql
+                - sqlite
               orm:
                 type: string
                 enum:

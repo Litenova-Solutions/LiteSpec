@@ -107,7 +107,7 @@ sealed class ConsumerConfig
     /// <summary>Gets the template store file, from <c>stackConfig.dotnet.templateStore</c>, or empty.</summary>
     public string TemplateStore { get; private set; } = "";
 
-    /// <summary>Gets the .NET persistence provider, from <c>stackConfig.dotnet.persistence.provider</c>: <c>postgresql</c>.</summary>
+    /// <summary>Gets the .NET persistence provider, from <c>stackConfig.dotnet.persistence.provider</c>: <c>postgresql</c> or <c>sqlite</c>.</summary>
     public string DotnetPersistenceProvider { get; private set; } = "postgresql";
 
     /// <summary>Gets the .NET ORM selection, from <c>stackConfig.dotnet.persistence.orm</c>: <c>litepersist</c>.</summary>
