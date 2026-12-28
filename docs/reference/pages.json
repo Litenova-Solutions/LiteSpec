@@ -247,7 +247,7 @@
       "style": "command",
       "area": "cli",
       "title": "Initialize a Consumer (\u0060litespec init\u0060)",
-      "intent": "\u0060litespec init\u0060 creates \u0060.litespec/project.yaml\u0060 from a shipped preset and optionally copies the Claimwick-patterned starter workspace into the repository root.",
+      "intent": "\u0060litespec init\u0060 creates \u0060.litespec/project.yaml\u0060 from a shipped preset and optionally copies the Storefront starter workspace into the repository root.",
       "sections": [
         "Usage",
         "Options",
@@ -566,12 +566,12 @@
       "style": "tutorial",
       "area": "start",
       "title": "Golden Slice",
-      "intent": "This walkthrough traces one Claimwick use case, \u0060SubmitExpenseClaim\u0060, from its YAML contract to its Domain aggregate, thin Application handler, LitePersist document map, vertical-slice Minimal API endpoint, LiteVerify suite, and Svelte 5 screen.",
+      "intent": "This walkthrough traces one Storefront use case, \u0060RefundOrder\u0060, from its YAML contract to its Domain aggregate, thin Application handler, LitePersist document map, vertical-slice Minimal API endpoint, LiteVerify suite, and Svelte 5 screen.",
       "sections": [
         "1. Declare the Behavior Record",
         "2. Model the Domain Aggregate",
         "3. Write the Thin Application Slice",
-        "4. Persist with LitePersist",
+        "4. Persist With LitePersist",
         "5. Expose the Minimal API Endpoint",
         "6. Prove With LiteVerify and Bind the Svelte Screen"
       ]
@@ -610,7 +610,7 @@
       "style": "tutorial",
       "area": "start",
       "title": "Quickstart",
-      "intent": "Create a working Claimwick workspace with \u0060.litespec/\u0060 records, a .NET 11 \u002B LitePersist \u002B LiteBus \u002B LiteVerify backend, and a Svelte 5 frontend, then run the full factory loop.",
+      "intent": "Create a working Storefront workspace with \u0060.litespec/\u0060 records, a .NET 11 \u002B LitePersist \u002B LiteBus \u002B LiteVerify backend, and a Svelte 5 frontend, then run the full factory loop.",
       "sections": [
         "Initialize a Starter Workspace",
         "Sync Derived Files and Agent Context",

@@ -7,7 +7,7 @@ namespace LiteSpec.Cli.Model.OpenApi;
 /// </summary>
 internal static class LiteSpecOpenApiExtensions
 {
-    /// <summary>Operation extension naming the canonical use-case record identifier, such as <c>use-case/spending.submit-expense</c>.</summary>
+    /// <summary>Operation extension naming the canonical use-case record identifier, such as <c>use-case/ordering.place-order</c>.</summary>
     public const string UseCase = "x-litespec-use-case";
 
     /// <summary>Operation extension naming the use-case kind (<c>command</c> or <c>query</c>).</summary>
@@ -22,10 +22,10 @@ internal static class LiteSpecOpenApiExtensions
     /// <summary>Operation extension listing the query use-case identifiers invalidated when a command succeeds.</summary>
     public const string Invalidates = "x-litespec-invalidates";
 
-    /// <summary>Schema extension naming the strongly typed identifier type, such as <c>ExpenseId</c>.</summary>
+    /// <summary>Schema extension naming the strongly typed identifier type, such as <c>OrderId</c>.</summary>
     public const string Id = "x-litespec-id";
 
-    /// <summary>Schema extension naming the closed-set record anchor, such as <c>aggregate/spending.expense#state</c>.</summary>
+    /// <summary>Schema extension naming the closed-set record anchor, such as <c>aggregate/ordering.order#state</c>.</summary>
     public const string ClosedSet = "x-litespec-closed-set";
 
     /// <summary>Schema extension naming the source LiteSpec record identifier of a schema component.</summary>
@@ -35,7 +35,7 @@ internal static class LiteSpecOpenApiExtensions
     public const string EndpointMetadataTypeName = "LiteSpecEndpointMetadata";
 
     /// <summary>The canonical Platform HTTP sub-namespace holding <see cref="EndpointMetadataTypeName" />.</summary>
-    /// <param name="rootNamespace">The product root namespace segment, such as <c>Claimwick</c>.</param>
-    /// <returns>The Platform HTTP namespace, such as <c>Claimwick.Platform.Http</c>.</returns>
+    /// <param name="rootNamespace">The product root namespace segment, such as <c>Storefront</c>.</param>
+    /// <returns>The Platform HTTP namespace, such as <c>Storefront.Platform.Http</c>.</returns>
     public static string PlatformHttpNamespace(string rootNamespace) => $"{rootNamespace}.Platform.Http";
 }

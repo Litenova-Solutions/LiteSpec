@@ -7,21 +7,33 @@ The Behavior layer lives under `.litespec/behavior/` and defines the exact funct
 Each bounded context owns one folder under `.litespec/behavior/modules/<module>/`:
 
 ```text
-.litespec/behavior/modules/spending/
+.litespec/behavior/modules/ordering/
   module.yaml
   permissions.yaml
-  expense-claims/
-    aggregate.yaml
-    draft-expense-claim.yaml
-    submit-expense-claim.yaml
-    approve-expense-claim.yaml
-    list-expense-claims.yaml
+  aggregates/
+    orders/
+      aggregate.yaml
+      refusals.yaml
+      rules/
+        order.vat-and-total-calculation/
+          order.vat-and-total-calculation.yaml
+        order.refund-never-exceeds-total/
+          order.refund-never-exceeds-total.yaml
+      use-cases/
+        ordering.place-order/
+          ordering.place-order.yaml
+        ordering.confirm-order/
+          ordering.confirm-order.yaml
+        ordering.refund-order/
+          ordering.refund-order.yaml
+        ordering.list-orders/
+          ordering.list-orders.yaml
   reactions/
-    notify-approver-on-claim-submitted.yaml
+    notify-fulfillment-on-order-confirmed.yaml
   jobs/
-    send-overdue-claim-reminders.yaml
+    expire-abandoned-draft-orders.yaml
   settings/
-    spending-settings.yaml
+    ordering-settings.yaml
 ```
 
 ## Core Behavior Contracts

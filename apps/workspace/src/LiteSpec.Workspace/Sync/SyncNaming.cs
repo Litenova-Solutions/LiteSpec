@@ -34,7 +34,7 @@ static class SyncNaming
         "virtual", "void", "volatile", "while",
     };
 
-    /// <summary>The PascalCase form of a record module name, such as Spending for spending.</summary>
+    /// <summary>The PascalCase form of a record module name, such as Ordering for ordering.</summary>
     /// <param name="module">The record module name.</param>
     /// <returns>The module name in PascalCase.</returns>
     public static string ModulePascal(string module) => Naming.Pascal(module);

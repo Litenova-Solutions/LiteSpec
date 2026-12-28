@@ -19,8 +19,8 @@ const svelte = {
 // that ran past the bare entry would wrongly find ListPage.
 const contract = `// Written by litespec sync from the records. Edit the records, then run litespec sync.
 export const screens = {
-  "screen/claimwick-app.home": {
-    id: "screen/claimwick-app.home",
+  "screen/storefront-web.home": {
+    id: "screen/storefront-web.home",
     route: "/",
     archetype: "home",
     template: "HomePage",
@@ -29,11 +29,11 @@ export const screens = {
     permissions: ["permission/list-expenses"] as const,
     states: ["loading", "empty", "error"] as const,
     leadsTo: {
-      "screen/claimwick-app.expense-list": (): string => "/expenses",
+      "screen/storefront-web.expense-list": (): string => "/expenses",
     } as const,
   },
-  "screen/claimwick-app.expense-list": {
-    id: "screen/claimwick-app.expense-list",
+  "screen/storefront-web.expense-list": {
+    id: "screen/storefront-web.expense-list",
     route: "/expenses",
     archetype: "list",
     template: "ListPage",
@@ -49,15 +49,15 @@ export const screens = {
     list: {
       filters: [] as const,
       identity: "expenseId",
-      rowOpens: "screen/claimwick-app.expense-record",
+      rowOpens: "screen/storefront-web.expense-record",
       defaultLimit: 25,
     } as const,
     leadsTo: {
-      "screen/claimwick-app.new-expense": (): string => "/expenses/new",
+      "screen/storefront-web.new-expense": (): string => "/expenses/new",
     } as const,
   },
-  "screen/claimwick-app.bare": {
-    id: "screen/claimwick-app.bare",
+  "screen/storefront-web.bare": {
+    id: "screen/storefront-web.bare",
     route: "/bare",
     archetype: "custom",
     shell: null,
@@ -67,8 +67,8 @@ export const screens = {
     states: [] as const,
     leadsTo: {} as const,
   },
-  "screen/claimwick-app.shell-only": {
-    id: "screen/claimwick-app.shell-only",
+  "screen/storefront-web.shell-only": {
+    id: "screen/storefront-web.shell-only",
     route: "/shell-only",
     archetype: "detail",
     shell: "DetailScreenShell",
@@ -78,8 +78,8 @@ export const screens = {
     states: [] as const,
     leadsTo: {} as const,
   },
-  "screen/claimwick-app.settings": {
-    id: "screen/claimwick-app.settings",
+  "screen/storefront-web.settings": {
+    id: "screen/storefront-web.settings",
     route: "/settings",
     archetype: "custom",
     template: "PageFrame",
@@ -97,13 +97,13 @@ export const screens = {
 // spaces, so a reading that stops only at the two-space closing line would
 // give the bare screen the ListPage template of the screen after it.
 const contractAtColumnZeroClose = `export const screens = {
-"screen/claimwick-app.bare": {
-    id: "screen/claimwick-app.bare",
+"screen/storefront-web.bare": {
+    id: "screen/storefront-web.bare",
     route: "/bare",
     archetype: "custom",
 },
-"screen/claimwick-app.expense-list": {
-    id: "screen/claimwick-app.expense-list",
+"screen/storefront-web.expense-list": {
+    id: "screen/storefront-web.expense-list",
     route: "/expenses",
     archetype: "list",
 \ttemplate: "ListPage",
@@ -116,17 +116,17 @@ const contractAtColumnZeroClose = `export const screens = {
 // the line after the key, spaces around the template colon, a tab closing
 // line, and the settings entry written on one line with no closing comma.
 const contractReformatted = `export const screens = {
-\t"screen/claimwick-app.expense-list"
+\t"screen/storefront-web.expense-list"
 \t\t: {
-\t\tid: "screen/claimwick-app.expense-list",
+\t\tid: "screen/storefront-web.expense-list",
 \t\troute: "/expenses",
 \t\ttemplate :    "ListPage",
 \t\thref: (): string => "/expenses",
 \t\tleadsTo: {
-\t\t\t"screen/claimwick-app.settings": (): string => "/settings",
+\t\t\t"screen/storefront-web.settings": (): string => "/settings",
 \t\t} as const,
 \t},
-\t"screen/claimwick-app.settings": { id: "screen/claimwick-app.settings", route: "/settings", archetype: "custom", template: "PageFrame", href: (): string => "/settings" }
+\t"screen/storefront-web.settings": { id: "screen/storefront-web.settings", route: "/settings", archetype: "custom", template: "PageFrame", href: (): string => "/settings" }
 } as const;
 `;
 
@@ -170,7 +170,7 @@ function markOf(screen) {
 }
 
 const expenses = pageOf(withContract, "expenses");
-const expenseList = "screen/claimwick-app.expense-list";
+const expenseList = "screen/storefront-web.expense-list";
 
 describe("route-template", () => {
   it("allows a route that renders the template its screen names", () => {
@@ -242,7 +242,7 @@ describe("route-template", () => {
           languageOptions: svelte,
         },
         {
-          code: `${markOf("screen/claimwick-app.settings")}<PageFrame title="Settings" />`,
+          code: `${markOf("screen/storefront-web.settings")}<PageFrame title="Settings" />`,
           filename: pageOf(withContract, "settings"),
           languageOptions: svelte,
         },
@@ -260,25 +260,25 @@ describe("route-template", () => {
           languageOptions: svelte,
         },
         {
-          code: `${markOf("screen/claimwick-app.shell-only")}<DetailScreenShell title="Expense" />`,
+          code: `${markOf("screen/storefront-web.shell-only")}<DetailScreenShell title="Expense" />`,
           filename: pageOf(withContract, "shell-only"),
           languageOptions: svelte,
         },
         {
-          code: `${markOf("screen/claimwick-app.bare")}<p>Bare</p>`,
+          code: `${markOf("screen/storefront-web.bare")}<p>Bare</p>`,
           filename: pageOf(withContract, "bare"),
           languageOptions: svelte,
         },
       ],
       invalid: [
         {
-          code: `${markOf("screen/claimwick-app.shell-only")}<p>Expense</p>`,
+          code: `${markOf("screen/storefront-web.shell-only")}<p>Expense</p>`,
           filename: pageOf(withContract, "shell-only"),
           languageOptions: svelte,
           errors: [
             {
               messageId: "missingTemplate",
-              data: { route: "shell-only", screen: "screen/claimwick-app.shell-only", template: "DetailScreenShell" },
+              data: { route: "shell-only", screen: "screen/storefront-web.shell-only", template: "DetailScreenShell" },
             },
           ],
         },
@@ -301,7 +301,7 @@ describe("route-template", () => {
     ruleTester.run("route-template", routeTemplate, {
       valid: [
         {
-          code: `${markOf("screen/claimwick-app.bare")}<p>Bare</p>`,
+          code: `${markOf("screen/storefront-web.bare")}<p>Bare</p>`,
           filename: pageOf(withContract, "bare"),
           languageOptions: svelte,
         },
@@ -316,7 +316,7 @@ describe("route-template", () => {
           languageOptions: svelte,
         },
         {
-          code: `${markOf("screen/claimwick-app.unknown")}<p>Unknown</p>`,
+          code: `${markOf("screen/storefront-web.unknown")}<p>Unknown</p>`,
           filename: pageOf(withoutContract, "unknown"),
           languageOptions: svelte,
         },
@@ -342,13 +342,13 @@ describe("route-template", () => {
           errors: [{ messageId: "missingScreenMark", data: { route: "/" } }],
         },
         {
-          code: `${markOf("screen/claimwick-app.unknown")}<p>Unknown</p>`,
+          code: `${markOf("screen/storefront-web.unknown")}<p>Unknown</p>`,
           filename: pageOf(withContract, "unknown"),
           languageOptions: svelte,
           errors: [
             {
               messageId: "missingScreenEntry",
-              data: { route: "unknown", screen: "screen/claimwick-app.unknown" },
+              data: { route: "unknown", screen: "screen/storefront-web.unknown" },
             },
           ],
         },
@@ -372,24 +372,24 @@ describe("route-template", () => {
           ],
         },
         {
-          code: `${markOf("screen/claimwick-app.settings")}<ListPage title="Settings" />`,
+          code: `${markOf("screen/storefront-web.settings")}<ListPage title="Settings" />`,
           filename: pageOf(withContract, "settings"),
           languageOptions: svelte,
           errors: [
             {
               messageId: "missingTemplate",
-              data: { route: "settings", screen: "screen/claimwick-app.settings", template: "PageFrame" },
+              data: { route: "settings", screen: "screen/storefront-web.settings", template: "PageFrame" },
             },
           ],
         },
         {
-          code: `${markOf("screen/claimwick-app.settings")}<p>Settings</p>`,
+          code: `${markOf("screen/storefront-web.settings")}<p>Settings</p>`,
           filename: pageOf(withContract, "settings"),
           languageOptions: svelte,
           errors: [
             {
               messageId: "missingTemplate",
-              data: { route: "settings", screen: "screen/claimwick-app.settings", template: "PageFrame" },
+              data: { route: "settings", screen: "screen/storefront-web.settings", template: "PageFrame" },
             },
           ],
         },
@@ -438,7 +438,7 @@ describe("route-template", () => {
     ruleTester.run("route-template", routeTemplate, {
       valid: [
         {
-          code: `${markOf("screen/claimwick-app.bare")}<p>Bare</p>`,
+          code: `${markOf("screen/storefront-web.bare")}<p>Bare</p>`,
           filename: pageOf(withColumnZeroClose, "bare"),
           languageOptions: svelte,
         },
@@ -453,7 +453,7 @@ describe("route-template", () => {
           languageOptions: svelte,
         },
         {
-          code: `${markOf("screen/claimwick-app.settings")}<PageFrame title="Settings" />`,
+          code: `${markOf("screen/storefront-web.settings")}<PageFrame title="Settings" />`,
           filename: pageOf(withReformatted, "settings"),
           languageOptions: svelte,
         },
@@ -482,13 +482,13 @@ describe("route-template", () => {
           ],
         },
         {
-          code: `${markOf("screen/claimwick-app.settings")}<ListPage title="Settings" />`,
+          code: `${markOf("screen/storefront-web.settings")}<ListPage title="Settings" />`,
           filename: pageOf(withReformatted, "settings"),
           languageOptions: svelte,
           errors: [
             {
               messageId: "missingTemplate",
-              data: { route: "settings", screen: "screen/claimwick-app.settings", template: "PageFrame" },
+              data: { route: "settings", screen: "screen/storefront-web.settings", template: "PageFrame" },
             },
           ],
         },

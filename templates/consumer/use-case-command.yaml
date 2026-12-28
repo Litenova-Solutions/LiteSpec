@@ -24,8 +24,8 @@ via:
   - entry-point/<name>
 http:
   method: <GET|POST|PUT|PATCH|DELETE>
-  route: <route template, such as /expenses/{expenseId}>
-  created: <created location, such as /expenses/{expenseId}, or remove this line>
+  route: <route template, such as /orders/{orderId}>
+  created: <created location, such as /orders/{orderId}, or remove this line>
 raises:
   - domain-event/<aggregate>.<name, or remove this line>
 steps:
@@ -64,7 +64,7 @@ inputs:
       - <media type, such as application/pdf>
     maxSize: 10 MB
     storage:
-      tenantScopedPath: <storage path pattern scoped by tenant, such as tenants/{tenantId}/receipts/{expenseId}>
+      tenantScopedPath: <storage path pattern scoped by tenant, such as tenants/{tenantId}/invoices/{orderId}>
       scanRequired: <true|false>
       retentionDays: <days the stored file is kept>
     origin: <caller|claim|derived|verified-claim>
@@ -170,15 +170,15 @@ scenarios:
       as: person/<name, or remove this line for anonymous>
       request:
         method: <GET|POST|PUT|PATCH|DELETE>
-        path: <request path, such as /expenses/{expenseId}>
+        path: <request path, such as /orders/{orderId}>
         body: <request body, or remove this line>
       expect:
         status: <expected status, such as 201>
-        refusal: <refusal code, such as spending.receipt-missing, or remove this line>
+        refusal: <refusal code, such as ordering.order-refund-exceeds-total, or remove this line>
         fields:
           - path: /state
-            equals: submitted
-          - path: /expenseId
+            equals: confirmed
+          - path: /orderId
             present: true
   - id: scenario/<use-case>.<name>
     title: <Title in Title Case>

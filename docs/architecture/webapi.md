@@ -8,14 +8,14 @@ Place each HTTP operation in its own folder under `WebApi/<AggregatePlural>/<Use
 
 ```text
 WebApi/
-  ExpenseClaims/
-    SubmitExpenseClaim/
-      SubmitExpenseClaimEndpoint.cs   # internal sealed class : IEndpoint
-      SubmitExpenseClaimRequest.cs    # public sealed record
-      SubmitExpenseClaimResponse.cs   # public sealed record
-    ListExpenseClaims/
-      ListExpenseClaimsEndpoint.cs
-      ListExpenseClaimsResponse.cs
+  Orders/
+    RefundOrder/
+      RefundOrderEndpoint.cs        # internal sealed class : IEndpoint
+      RefundOrderRequest.cs         # public sealed class
+      RefundOrderResponse.cs        # public sealed class
+    ListOrders/
+      ListOrdersEndpoint.cs
+      ListOrdersResponseItem.cs
 ```
 
 - **No MVC controllers:** Never derive from `Controller` or `ControllerBase` (`LS2003`).
@@ -30,8 +30,15 @@ Route requests through `LiteBus.Extensions.AspNetCore` so validation, authorizat
 ```csharp
 var result = await commandMediator.TrySendAsync(command, cancellationToken);
 return result.ToHttpResult(
-    ok => Results.Ok(new SubmitExpenseClaimResponse(ok.ClaimId.Value)),
-    refusalCatalog);
+    httpContext,
+    ok => TypedResults.Ok(new RefundOrderResponse
+    {
+        OrderId = ok.OrderId.Value,
+        State = ok.State,
+        RefundedAmount = ok.RefundedAmount.Amount,
+        RemainingRefundable = ok.RemainingRefundable.Amount,
+        RefundedAt = ok.RefundedAt,
+    }));
 ```
 
 - **Global refusal mapping:** Register module refusals in `IRefusalProblemCatalog` so `DomainException` refusals and missing records map deterministically to RFC 9457 Problem Details status codes and refusal codes (`LS2035`).

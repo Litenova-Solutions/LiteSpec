@@ -1,8 +1,8 @@
 ---
 type: configuration
-title: Claimwick Configuration
+title: Storefront Configuration
 ---
-# Claimwick Configuration
+# Storefront Configuration
 
 ## Intent
 

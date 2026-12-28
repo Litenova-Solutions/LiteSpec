@@ -2179,7 +2179,7 @@
       ],
       "meta": {
         "pattern": "report page: header with one command zone, parameters applied on Apply, results as a table with a totals row, sections for charts and breakdowns, and exports",
-        "source": "docs/core/ui-page-types.md, Report, read 2026-12-13; the Report screen record and its query output in the Claimwick example, read 2026-12-13",
+        "source": "docs/core/ui-page-types.md, Report, read 2026-12-13; the Report screen record and its query output in the Storefront example, read 2026-12-13",
         "departures": [
           {
             "what": "The totals row is computed from the rows; the route cannot pass a total of its own.",

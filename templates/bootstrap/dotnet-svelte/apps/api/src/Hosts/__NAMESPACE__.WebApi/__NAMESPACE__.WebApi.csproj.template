@@ -5,8 +5,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\__NAMESPACE__.Kernel\__NAMESPACE__.Kernel.csproj" />
-    <ProjectReference Include="..\..\..\Modules\Spending\__NAMESPACE__.Spending\__NAMESPACE__.Spending.csproj" />
-    <ProjectReference Include="..\..\..\Modules\Spending\__NAMESPACE__.Spending.Contracts\__NAMESPACE__.Spending.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Ordering\__NAMESPACE__.Ordering\__NAMESPACE__.Ordering.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Ordering\__NAMESPACE__.Ordering.Contracts\__NAMESPACE__.Ordering.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

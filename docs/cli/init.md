@@ -1,6 +1,6 @@
 # Initialize a Consumer (`litespec init`)
 
-`litespec init` creates `.litespec/project.yaml` from a shipped preset and optionally copies the Claimwick-patterned starter workspace into the repository root.
+`litespec init` creates `.litespec/project.yaml` from a shipped preset and optionally copies the Storefront starter workspace into the repository root.
 
 ## Usage
 

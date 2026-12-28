@@ -4,8 +4,8 @@ namespace LiteSpec.Model;
 
 /// <summary>
 ///     The refusal code of a rule or result: the wire code its <c>refusal</c> names, derived from
-///     the refusal identifier as its home and name, such as <c>spending.receipt-missing</c> from
-///     <c>refusal/spending.receipt-missing</c>. The refusal entry holds the identifier; the code is
+///     the refusal identifier as its home and name, such as <c>ordering.order-refund-exceeds-total</c> from
+///     <c>refusal/ordering.order-refund-exceeds-total</c>. The refusal entry holds the identifier; the code is
 ///     the API's problem code and the audit trail's stored value. The CLI, the analyzer and the
 ///     generator read it here, so all three agree.
 /// </summary>
@@ -31,8 +31,8 @@ public static class RefusalCode
 
     /// <summary>
     ///     Derives the wire code from a refusal reference: the home and name of a refusal
-    ///     identifier, such as <c>spending.receipt-missing</c> from
-    ///     <c>refusal/spending.receipt-missing</c>. A value that is no refusal identifier
+    ///     identifier, such as <c>ordering.order-refund-exceeds-total</c> from
+    ///     <c>refusal/ordering.order-refund-exceeds-total</c>. A value that is no refusal identifier
     ///     is already a code, such as a derived generic refusal, and is returned unchanged.
     /// </summary>
     /// <param name="refusal">The refusal reference, or null when the record names none.</param>

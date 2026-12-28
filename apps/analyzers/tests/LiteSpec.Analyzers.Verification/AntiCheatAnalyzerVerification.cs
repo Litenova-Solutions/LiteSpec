@@ -19,7 +19,7 @@ public sealed class AntiCheatAnalyzerVerification
         using System.Threading;
         using System.Threading.Tasks;
 
-        namespace Claimwick.Kernel.Domain
+        namespace Storefront.Kernel.Domain
         {
             public interface IValueObject { }
             public interface IDomainState { string Code { get; } }
@@ -64,7 +64,7 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task LS2098_FlagsFileScopedHelperInApplicationHandlerAsync()
     {
         const string source = """
-            namespace Claimwick.Billing.Application.Plans.DraftPlan
+            namespace Storefront.Billing.Application.Plans.DraftPlan
             {
                 internal sealed class DraftPlanCommandHandler { }
                 file static class DraftPlanCommandCursor { }
@@ -73,7 +73,7 @@ public sealed class AntiCheatAnalyzerVerification
 
         var diagnostics = await RunAsync(
             source,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs",
             new FileScopedTypeSmugglingAnalyzer()).ConfigureAwait(false);
 
         Expect.That(diagnostics.Count(d => d.Id == "LS2098")).IsEqualTo(1);
@@ -85,7 +85,7 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task LS2099_FlagsNestedTypesInHandlersAndRepositoriesAsync()
     {
         const string repoSource = """
-            namespace Claimwick.Billing.Domain.Subscriptions
+            namespace Storefront.Billing.Domain.Subscriptions
             {
                 internal interface ISubscriptionRepository
                 {
@@ -95,7 +95,7 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string handlerSource = """
-            namespace Claimwick.Billing.Application.Subscriptions.CancelSubscription
+            namespace Storefront.Billing.Application.Subscriptions.CancelSubscription
             {
                 internal sealed class CancelSubscriptionCommandHandler
                 {
@@ -106,12 +106,12 @@ public sealed class AntiCheatAnalyzerVerification
 
         var repoDiags = await RunAsync(
             repoSource,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Subscriptions/ISubscriptionRepository.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Subscriptions/ISubscriptionRepository.cs",
             new NestedTypeInHandlerOrRepositoryAnalyzer()).ConfigureAwait(false);
 
         var handlerDiags = await RunAsync(
             handlerSource,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Subscriptions/CancelSubscription/CancelSubscriptionCommandHandler.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Subscriptions/CancelSubscription/CancelSubscriptionCommandHandler.cs",
             new NestedTypeInHandlerOrRepositoryAnalyzer()).ConfigureAwait(false);
 
         Expect.That(repoDiags.Count(d => d.Id == "LS2099")).IsEqualTo(1);
@@ -124,7 +124,7 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task LS2100_FlagsLoopAndBranchHeavyHandlerButAllowsThinHandlerAsync()
     {
         const string bloatedSource = StubContracts + """
-            namespace Claimwick.Billing.Application.Plans.Bloated
+            namespace Storefront.Billing.Application.Plans.Bloated
             {
                 using System.Threading;
                 using System.Threading.Tasks;
@@ -147,7 +147,7 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string thinSource = StubContracts + """
-            namespace Claimwick.Billing.Application.Plans.Thin
+            namespace Storefront.Billing.Application.Plans.Thin
             {
                 using System.Threading;
                 using System.Threading.Tasks;
@@ -164,12 +164,12 @@ public sealed class AntiCheatAnalyzerVerification
 
         var bloatedDiags = await RunAsync(
             bloatedSource,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/Bloated/BloatedCommandHandler.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/Bloated/BloatedCommandHandler.cs",
             new HandlerOrchestrationBudgetAnalyzer()).ConfigureAwait(false);
 
         var thinDiags = await RunAsync(
             thinSource,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/Thin/ThinCommandHandler.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/Thin/ThinCommandHandler.cs",
             new HandlerOrchestrationBudgetAnalyzer()).ConfigureAwait(false);
 
         Expect.That(bloatedDiags.Count(d => d.Id == "LS2100")).IsEqualTo(1);
@@ -182,13 +182,13 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task LS2101_FlagsRepositoryInjectionInQueryHandlerButAllowsReadSessionAsync()
     {
         const string badQuery = StubContracts + """
-            namespace Claimwick.Billing.Domain.Plans { internal interface IPlanRepository { } }
-            namespace Claimwick.Billing.Application.Plans.ListPlans
+            namespace Storefront.Billing.Domain.Plans { internal interface IPlanRepository { } }
+            namespace Storefront.Billing.Application.Plans.ListPlans
             {
                 using System.Threading;
                 using System.Threading.Tasks;
                 using LiteBus.Queries.Abstractions;
-                using Claimwick.Billing.Domain.Plans;
+                using Storefront.Billing.Domain.Plans;
 
                 internal sealed class ListPlansQuery : IQuery<int> { }
                 internal sealed class ListPlansQueryHandler : IQueryHandler<ListPlansQuery, int>
@@ -201,7 +201,7 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string goodQuery = StubContracts + """
-            namespace Claimwick.Billing.Application.Plans.ListPlans
+            namespace Storefront.Billing.Application.Plans.ListPlans
             {
                 using System.Threading;
                 using System.Threading.Tasks;
@@ -220,12 +220,12 @@ public sealed class AntiCheatAnalyzerVerification
 
         var badDiags = await RunAsync(
             badQuery,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/ListPlans/ListPlansQueryHandler.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/ListPlans/ListPlansQueryHandler.cs",
             new QueryHandlerRepositoryInjectionAnalyzer()).ConfigureAwait(false);
 
         var goodDiags = await RunAsync(
             goodQuery,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/ListPlans/ListPlansQueryHandler.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/ListPlans/ListPlansQueryHandler.cs",
             new QueryHandlerRepositoryInjectionAnalyzer()).ConfigureAwait(false);
 
         Expect.That(badDiags.Count(d => d.Id == "LS2101")).IsEqualTo(1);
@@ -238,7 +238,7 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task LS2102_FlagsContextLoaderAndMessageContextAsync()
     {
         const string source = StubContracts + """
-            namespace Claimwick.Billing.Application.Subscriptions.CancelSubscription
+            namespace Storefront.Billing.Application.Subscriptions.CancelSubscription
             {
                 using System.Threading;
                 using System.Threading.Tasks;
@@ -258,7 +258,7 @@ public sealed class AntiCheatAnalyzerVerification
 
         var diagnostics = await RunAsync(
             source,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Subscriptions/CancelSubscription/CancelCommandHandler.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Subscriptions/CancelSubscription/CancelCommandHandler.cs",
             new ContextLoaderRetiredAnalyzer()).ConfigureAwait(false);
 
         Expect.That(diagnostics.Count(d => d.Id == "LS2102")).IsEqualTo(1);
@@ -269,28 +269,28 @@ public sealed class AntiCheatAnalyzerVerification
     [Test]
     public static async Task LS2103_FlagsRetiredBucketFoldersAndAllowsOptionAConceptFoldersAsync()
     {
-        const string voSource = "namespace Claimwick.Billing.Domain.Invoices { internal sealed record InvoiceNumber; }";
-        const string settingsSource = "namespace Claimwick.Billing.Application.Settings { internal sealed class BillingSettings { } }";
-        const string mapSource = "namespace Claimwick.Billing.Infrastructure.Persistence.Maps { internal sealed class InvoiceDocumentMap { } }";
+        const string voSource = "namespace Storefront.Billing.Domain.Invoices { internal sealed record InvoiceNumber; }";
+        const string settingsSource = "namespace Storefront.Billing.Application.Settings { internal sealed class BillingSettings { } }";
+        const string mapSource = "namespace Storefront.Billing.Infrastructure.Persistence.Maps { internal sealed class InvoiceDocumentMap { } }";
 
         var voDiags = await RunAsync(
             voSource,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Invoices/ValueObjects/InvoiceNumber.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Invoices/ValueObjects/InvoiceNumber.cs",
             new RetiredBucketFolderAnalyzer()).ConfigureAwait(false);
 
         var settingsDiags = await RunAsync(
             settingsSource,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Settings/BillingSettings.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Settings/BillingSettings.cs",
             new RetiredBucketFolderAnalyzer()).ConfigureAwait(false);
 
         var mapDiags = await RunAsync(
             mapSource,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Infrastructure/Persistence/Maps/InvoiceDocumentMap.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Infrastructure/Persistence/Maps/InvoiceDocumentMap.cs",
             new RetiredBucketFolderAnalyzer()).ConfigureAwait(false);
 
         var conceptDiags = await RunAsync(
             voSource,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Invoices/InvoiceLine/InvoiceLine.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Invoices/InvoiceLine/InvoiceLine.cs",
             new RetiredBucketFolderAnalyzer()).ConfigureAwait(false);
 
         Expect.That(voDiags.Count(d => d.Id == "LS2103")).IsEqualTo(1);
@@ -305,7 +305,7 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task LS2104_EnforcesModuleOptionsContractAsync()
     {
         const string badOptions = """
-            namespace Claimwick.Billing.Options
+            namespace Storefront.Billing.Options
             {
                 internal sealed class BillingOptions
                 {
@@ -315,7 +315,7 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string missingSection = """
-            namespace Claimwick.Billing.Options
+            namespace Storefront.Billing.Options
             {
                 public sealed class BillingOptions
                 {
@@ -325,7 +325,7 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string goodOptions = """
-            namespace Claimwick.Billing.Options
+            namespace Storefront.Billing.Options
             {
                 public sealed class BillingOptions
                 {
@@ -337,17 +337,17 @@ public sealed class AntiCheatAnalyzerVerification
 
         var badDiags = await RunAsync(
             badOptions,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Options/BillingOptions.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Options/BillingOptions.cs",
             new ModuleOptionsContractAnalyzer()).ConfigureAwait(false);
 
         var missingDiags = await RunAsync(
             missingSection,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Options/BillingOptions.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Options/BillingOptions.cs",
             new ModuleOptionsContractAnalyzer()).ConfigureAwait(false);
 
         var goodDiags = await RunAsync(
             goodOptions,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Options/BillingOptions.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Options/BillingOptions.cs",
             new ModuleOptionsContractAnalyzer()).ConfigureAwait(false);
 
         Expect.That(badDiags.Count(d => d.Id == "LS2104")).IsEqualTo(1);
@@ -361,14 +361,14 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task LS2105_FlagsPaymentVendorsInCoreAndAllowsInfrastructureAdaptersAsync()
     {
         const string leakyDomain = """
-            namespace Claimwick.Billing.Domain.Subscriptions
+            namespace Storefront.Billing.Domain.Subscriptions
             {
                 internal sealed record StripeSubscriptionReference { public string CustomerId { get; init; } = string.Empty; }
             }
             """;
 
         const string cleanDomain = """
-            namespace Claimwick.Billing.Domain.Subscriptions
+            namespace Storefront.Billing.Domain.Subscriptions
             {
                 internal sealed record ExternalSubscriptionReference { public string CustomerId { get; init; } = string.Empty; }
             }
@@ -376,17 +376,17 @@ public sealed class AntiCheatAnalyzerVerification
 
         var domainDiags = await RunAsync(
             leakyDomain,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Subscriptions/StripeSubscriptionReference.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Subscriptions/StripeSubscriptionReference.cs",
             new ProviderAgnosticCoreAnalyzer()).ConfigureAwait(false);
 
         var cleanDiags = await RunAsync(
             cleanDomain,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Subscriptions/ExternalSubscriptionReference.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Subscriptions/ExternalSubscriptionReference.cs",
             new ProviderAgnosticCoreAnalyzer()).ConfigureAwait(false);
 
         var infraDiags = await RunAsync(
             leakyDomain,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Infrastructure/Payments/StripeSubscriptionReference.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Infrastructure/Payments/StripeSubscriptionReference.cs",
             new ProviderAgnosticCoreAnalyzer()).ConfigureAwait(false);
 
         Expect.That(domainDiags.Count(d => d.Id == "LS2105")).IsEqualTo(1);
@@ -400,17 +400,17 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task ModernizedV1DomainRulesMatchReferenceBlueprintAsync()
     {
         const string statelessAggregate = StubContracts + """
-            namespace Claimwick.Billing.Domain.MonthlyUsages
+            namespace Storefront.Billing.Domain.MonthlyUsages
             {
-                using Claimwick.Kernel.Domain;
+                using Storefront.Kernel.Domain;
                 internal sealed class MonthlyUsage : AggregateRoot<string> { }
             }
             """;
 
         const string handwrittenException = StubContracts + """
-            namespace Claimwick.Billing.Domain.Exceptions
+            namespace Storefront.Billing.Domain.Exceptions
             {
-                using Claimwick.Kernel.Domain;
+                using Storefront.Kernel.Domain;
                 internal sealed class InvoicePartyAddressRequiredDomainException : DomainException
                 {
                     public InvoicePartyAddressRequiredDomainException() : base("Required") { }
@@ -420,9 +420,9 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string initOnlyEvent = StubContracts + """
-            namespace Claimwick.Billing.Domain.Invoices.Events
+            namespace Storefront.Billing.Domain.Invoices.Events
             {
-                using Claimwick.Kernel.Domain;
+                using Storefront.Kernel.Domain;
                 internal sealed class InvoiceIssuedDomainEvent : IDomainEvent
                 {
                     public required string Number { get; init; }
@@ -431,9 +431,9 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string publicCtorValueObject = StubContracts + """
-            namespace Claimwick.Billing.Domain.Invoices
+            namespace Storefront.Billing.Domain.Invoices
             {
-                using Claimwick.Kernel.Domain;
+                using Storefront.Kernel.Domain;
                 internal sealed record InvoiceNumber : IValueObject
                 {
                     public InvoiceNumber(string value) { Value = value; }
@@ -443,9 +443,9 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string polymorphicUnion = StubContracts + """
-            namespace Claimwick.Billing.Domain.Invoices.InvoiceLine
+            namespace Storefront.Billing.Domain.Invoices.InvoiceLine
             {
-                using Claimwick.Kernel.Domain;
+                using Storefront.Kernel.Domain;
                 internal abstract record InvoiceLine : IValueObject { }
                 internal sealed record InvoiceLineSubscription : InvoiceLine
                 {
@@ -458,27 +458,27 @@ public sealed class AntiCheatAnalyzerVerification
 
         var ls1003 = await RunAsync(
             statelessAggregate,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/MonthlyUsages/MonthlyUsage.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/MonthlyUsages/MonthlyUsage.cs",
             new AggregateStateAnalyzer()).ConfigureAwait(false);
 
         var ls1006 = await RunAsync(
             handwrittenException,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Exceptions/InvoicePartyAddressRequiredDomainException.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Exceptions/InvoicePartyAddressRequiredDomainException.cs",
             new DomainExceptionAnalyzer()).ConfigureAwait(false);
 
         var ls1007 = await RunAsync(
             initOnlyEvent,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Invoices/Events/InvoiceIssuedDomainEvent.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Invoices/Events/InvoiceIssuedDomainEvent.cs",
             new DomainEventAnalyzer()).ConfigureAwait(false);
 
         var ls1015 = await RunAsync(
             publicCtorValueObject,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Invoices/InvoiceNumber.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Invoices/InvoiceNumber.cs",
             new AggregateMutationAnalyzer()).ConfigureAwait(false);
 
         var ls1025 = await RunAsync(
             polymorphicUnion,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Invoices/InvoiceLine/InvoiceLine.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Invoices/InvoiceLine/InvoiceLine.cs",
             new ClosedSetContractAnalyzer()).ConfigureAwait(false);
 
         Expect.That(ls1003.Count(d => d.Id == "LS1003")).IsEqualTo(0);
@@ -494,13 +494,13 @@ public sealed class AntiCheatAnalyzerVerification
     public static async Task ColocatedVerificationAndFlatAggregateApplicationAreRecognizedAsync()
     {
         var layer = ArchitectureLayerResolver.FileLayer(
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing.Verification/Plans/PlanLifecycleVerification.cs",
-            "Claimwick.Billing.Verification",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing.Verification/Plans/PlanLifecycleVerification.cs",
+            "Storefront.Billing.Verification",
             declared: null);
         Expect.That(layer).IsEqualTo(ArchitectureLayer.Test);
 
         const string flatCommand = """
-            namespace Claimwick.Billing.Application.Plans.DraftPlan
+            namespace Storefront.Billing.Application.Plans.DraftPlan
             {
                 internal sealed class DraftPlanCommand { }
                 internal sealed class DraftPlanCommandResult { }
@@ -509,7 +509,7 @@ public sealed class AntiCheatAnalyzerVerification
 
         var diagnostics = await RunAsync(
             flatCommand,
-            "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/DraftPlan/DraftPlanCommand.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/DraftPlan/DraftPlanCommand.cs",
             new UnclassifiedApplicationRoleAnalyzer()).ConfigureAwait(false);
 
         Expect.That(diagnostics.Count(d => d.Id == "LS5017")).IsEqualTo(0);
@@ -529,7 +529,7 @@ public sealed class AntiCheatAnalyzerVerification
             MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Runtime.dll")),
         };
         var compilation = CSharpCompilation.Create(
-            "Claimwick.Billing",
+            "Storefront.Billing",
             [tree],
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

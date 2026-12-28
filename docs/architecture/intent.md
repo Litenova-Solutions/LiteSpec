@@ -19,7 +19,7 @@ The Intent layer lives under `.litespec/intent/` and records why the product exi
 
 ## Writing Clean Intent Records
 
-Keep every record literal, short, and verifiable. State concrete thresholds and observable behavior (for example, "An approver clears each Claimwick expense within five business days of submission" rather than vague goals).
+Keep every record literal, short, and verifiable. State concrete thresholds and observable behavior (for example, "Storefront calculates 21% VAT half-up in integer minor units and caps cumulative refunds at the order gross total" rather than vague goals).
 
 Create new records with `litespec record new <type> <name>` so identifiers and paths follow the canonical schema immediately. Rename identifiers safely with `litespec record rename <old-id> <new-id>` so every incoming reference updates atomically.
 

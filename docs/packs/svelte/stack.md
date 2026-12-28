@@ -20,19 +20,19 @@ A Svelte frontend keeps its frame in `src/lib/app`, its addresses in `src/routes
 
 The table above names the three files that agree on imports. The TypeScript setup extends the SvelteKit base with bundler resolution and extension imports. The Vite setup holds the SvelteKit configuration with the adapter for the rendering mode, and SvelteKit 3 keeps no `svelte.config.js`.
 
-Route groups stay in parentheses under `src/routes`, such as `(console)`. The parentheses group routes under one layout without adding an address. The Claimwick expense console keeps its frame in `src/lib/app`, its list page in `src/routes/expenses/+page.svelte`, and its use-case code in `src/lib/modules/spending/expenses`.
+Route groups stay in parentheses under `src/routes`, such as `(console)`. The parentheses group routes under one layout without adding an address. The Storefront expense console keeps its frame in `src/lib/app`, its list page in `src/routes/orders/+page.svelte`, and its use-case code in `src/lib/modules/ordering/orders`.
 
 ### How a Route Loads Its Data
 
 Svelte routes are folders under `src/routes`, each holding a page, with a layout file holding the frame every child page shares. Server-only code lives in a server file or under the server library. In Svelte terms the page is the route file and the load is the loader, with the query creator reading back the prefetched key.
 
-The Claimwick expense list wires end to end: the root layout builds the query client, `+page.ts` prefetches the list into the cache, the page reads back the filled key with a query creator, and a submit invalidates the list query. Hovering a link preloads the target key, so the target draws from data it holds. The layout builds its server cache per request.
+The Storefront expense list wires end to end: the root layout builds the query client, `+page.ts` prefetches the list into the cache, the page reads back the filled key with a query creator, and a submit invalidates the list query. Hovering a link preloads the target key, so the target draws from data it holds. The layout builds its server cache per request.
 
 ### Which Files Declare an Address
 
 A route entry is the folder under `src/routes` holding a `+page.svelte`. The entry exports a screen mark from the `<script module>` of its page, the same typed constant a use-case module exports. SvelteKit allows exports from `+page.ts` only for its own options and underscore-prefixed names, so the mark lives in the page.
 
-Layout files, error pages, and route groups draw no screen of their own. They carry no screen mark, so an address stays tied to the screen it shows. The Claimwick `+layout.svelte` carries no mark.
+Layout files, error pages, and route groups draw no screen of their own. They carry no screen mark, so an address stays tied to the screen it shows. The Storefront `+layout.svelte` carries no mark.
 
 ### How Components, Data, and Tests Fit
 
@@ -40,7 +40,7 @@ Component authorship follows the components page, with class and style bindings 
 
 Route data lives in the query cache, filled by loads and read back by pages. Component state lives in runes, and generated reads take their cache keys from the TanStack Query plugin. Forms build on the shared form creator, and sentences live in locale dictionaries under the data page contract.
 
-Tests replace only the network call, with the real query, Svelte, SvelteKit, and form libraries in place. The Claimwick expense page test follows that shape. UI Registry item reuse comes from copy-in source, and each closed set maps to its display beside the component that renders it.
+Tests replace only the network call, with the real query, Svelte, SvelteKit, and form libraries in place. The Storefront expense page test follows that shape. UI Registry item reuse comes from copy-in source, and each closed set maps to its display beside the component that renders it.
 
 ### Which Versions Are Pinned
 
@@ -64,7 +64,7 @@ A route mark carries only the screen facet it proves; facet-stripping removes an
 
 **Rationale:** One declared alias keeps every import of frame and module code readable. Relative steps break when folders move, while the alias stays stable.
 
-**Example:** The Claimwick console imports frame code through `#lib/app/words.ts`. The import reads the same from any route or module file.
+**Example:** The Storefront console imports frame code through `#lib/app/words.ts`. The import reads the same from any route or module file.
 
 **Reviewed for:** Does every import into `src/lib` use the `#lib` alias? Check the import lines of each Svelte frontend.
 
@@ -80,7 +80,7 @@ A route mark carries only the screen facet it proves; facet-stripping removes an
 
 **Rationale:** SvelteKit 3 resolves each import to its exact file. The extension removes the guess between a source file and its neighbor. A package subpath resolves through the package export map, so an extension there does not name a file the package exposes.
 
-**Example:** The Claimwick console imports `#lib/app/words.ts`, extension included, so the path resolves to one file with no second guess, and imports Lucide icons by package subpath with no extension.
+**Example:** The Storefront console imports `#lib/app/words.ts`, extension included, so the path resolves to one file with no second guess, and imports Lucide icons by package subpath with no extension.
 
 **Reviewed for:** Does every `#lib` and relative import name its module file extension, with package subpaths carrying none? Check the import lines in the `src` tree of each Svelte frontend.
 
@@ -96,7 +96,7 @@ A route mark carries only the screen facet it proves; facet-stripping removes an
 
 **Rationale:** Parentheses form the router syntax for a shared layout. A group folder without them becomes an address the router serves.
 
-**Example:** The Claimwick console groups its expense pages under `(console)`, sharing one layout with no extra address. The address bar shows the page path without the group name.
+**Example:** The Storefront console groups its expense pages under `(console)`, sharing one layout with no extra address. The address bar shows the page path without the group name.
 
 **Reviewed for:** Does every folder under `src/routes` that shares a layout use a parenthesized name? Check the folder names under `src/routes`.
 

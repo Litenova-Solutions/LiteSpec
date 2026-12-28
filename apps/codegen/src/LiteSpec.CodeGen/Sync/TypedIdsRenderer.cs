@@ -30,7 +30,7 @@ static class TypedIdsRenderer
     ///     that takes it; this form reads the name segment when given a full identifier and
     ///     otherwise forms the mark identifier from the name alone.
     /// </summary>
-    /// <param name="aggregate">The aggregate name in kebab-case, such as expense, or its full record identifier, such as aggregate/spending.expense.</param>
+    /// <param name="aggregate">The aggregate name in kebab-case, such as expense, or its full record identifier, such as aggregate/ordering.order.</param>
     /// <param name="namespace">The C# namespace of the synced struct.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(string aggregate, string @namespace) =>
@@ -43,7 +43,7 @@ static class TypedIdsRenderer
     ///     a <c>From</c> factory that turns away the empty value, the <c>Parse</c> and
     ///     <c>TryParse</c> pair, and a <c>ToString</c> that writes the value text.
     /// </summary>
-    /// <param name="aggregateId">The aggregate record identifier, such as aggregate/spending.expense.</param>
+    /// <param name="aggregateId">The aggregate record identifier, such as aggregate/ordering.order.</param>
     /// <param name="aggregate">The aggregate name in kebab-case, the name segment of the aggregate identifier, such as expense.</param>
     /// <param name="namespace">The C# namespace of the synced struct.</param>
     /// <returns>The file text with LF line endings.</returns>
@@ -104,7 +104,7 @@ static class TypedIdsRenderer
 
     /// <summary>The lines of one public readonly record struct over one GUID value, under the implements mark of its aggregate identifier.</summary>
     /// <param name="aggregate">The aggregate name in kebab-case.</param>
-    /// <param name="aggregateId">The aggregate record identifier, such as aggregate/spending.expense.</param>
+    /// <param name="aggregateId">The aggregate record identifier, such as aggregate/ordering.order.</param>
     /// <returns>The struct lines, from its summary comment to its closing brace.</returns>
     private static List<string> StructLines(string aggregate, string aggregateId)
     {
@@ -179,7 +179,7 @@ static class TypedIdsRenderer
     }
 
     /// <summary>The aggregate name segment of an aggregate name or record identifier: the name segment when the value is a record identifier, otherwise the value unchanged.</summary>
-    /// <param name="aggregate">The aggregate name in kebab-case or its full record identifier, such as aggregate/spending.expense.</param>
+    /// <param name="aggregate">The aggregate name in kebab-case or its full record identifier, such as aggregate/ordering.order.</param>
     /// <returns>The aggregate name in kebab-case.</returns>
     private static string NameOf(string aggregate) =>
         Identifiers.TrySplit(SyncNaming.StripFragment(aggregate), out _, out _, out var name) && name.Length > 0
@@ -187,7 +187,7 @@ static class TypedIdsRenderer
             : aggregate;
 
     /// <summary>The aggregate record identifier of an aggregate name or record identifier: the bare identifier when the value already is one, otherwise the aggregate identifier formed from the name alone.</summary>
-    /// <param name="aggregate">The aggregate name in kebab-case or its full record identifier, such as aggregate/spending.expense.</param>
+    /// <param name="aggregate">The aggregate name in kebab-case or its full record identifier, such as aggregate/ordering.order.</param>
     /// <returns>The aggregate record identifier for the implements mark.</returns>
     private static string AggregateIdOf(string aggregate)
     {

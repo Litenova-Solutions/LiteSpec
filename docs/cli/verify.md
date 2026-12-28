@@ -19,7 +19,7 @@ litespec verify [--root <consumer>] [--module <module>] [--persistence] [--produ
 Run any single module suite directly and emit a machine-readable JSON report for `litespec check`:
 
 ```bash
-dotnet run --project apps/api/Modules/Spending/Claimwick.Spending.Verification -- --report-json TestResults/spending.liteverify.json --output Detailed
+dotnet run --project apps/api/Modules/Ordering/Storefront.Ordering.Verification -- --report-json TestResults/ordering.liteverify.json --output Detailed
 ```
 
 ## Exit Codes

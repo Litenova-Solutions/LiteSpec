@@ -1,0 +1,24 @@
+type: screen
+id: screen/__SCOPE__-web.new-order
+title: New Order
+summary: Form for placing a new customer order with automatic half-up VAT calculation.
+route: /new
+serves:
+- step/place-confirm-and-refund-order.place-order
+offers:
+- use-case/ordering.place-order
+leadsTo:
+- screen/__SCOPE__-web.orders
+job: Place a new customer order with reference and net EUR subtotal.
+archetype: form
+states:
+- name: submitting
+  shows: Placing order.
+- name: refused
+  shows: Displays the problem detail returned by the API beside the form.
+shell: custom
+shellBecause: Minimal starter form screen using shared semantic tokens without generated chrome.
+slices: custom
+forms: custom
+formsBecause: Minimal starter form posts directly through the typed API client.
+placement: page

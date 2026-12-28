@@ -8,7 +8,7 @@ Every LiteSpec consumer declares its release pin, scale, shape, stacks, extensio
 schemaVersion: 2
 reviewedLiteSpecVersion: 7.0.0
 project:
-  name: Claimwick
+  name: Storefront
 size: small
 shape: server
 stacks:

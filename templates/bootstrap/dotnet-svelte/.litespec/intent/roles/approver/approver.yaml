@@ -1,7 +1,0 @@
-type: role
-id: role/approver
-title: Approver
-summary: Allows a manager to read and approve submitted expense claims.
-scope: spending
-excludes:
-- Does not disburse payroll payouts directly.

@@ -23,7 +23,7 @@ Read this file before changing the LiteSpec repository. It maps the workspace, s
 1. **Rule-as-Code single source:** Canonical rules live in C# (`LSxxxx` Roslyn analyzers and kebab-case CLI finding codes) and generate `RoslynRuleCatalog.generated.cs`, `.globalconfig`, `docs/reference/rules.json`, `docs/reference/rules.md`, and `docs/reference/pages.json` via `litespec-maintain rules`.
 2. **One official stack:** `.NET 11`, `PostgreSQL 18`, `LitePersist`, `LiteBus 8.3+`, `LiteVerify`, vertical-slice Minimal APIs, and `Svelte 5` with `Tailwind CSS v4`, `shadcn-svelte`, and `UI Registry`.
 3. **Concept-first .NET modules:** Domain uses `States/`, `Events/`, `Exceptions/`, and PascalCase concept folders (no `ValueObjects/`, `Values/`, or `Entities/`); Application uses flat `Application/<Aggregate>/<UseCase>/`; module options live in root `Options/` (`public sealed`, `SectionName`, `.ValidateOnStart()`); LitePersist maps and repositories co-locate in `Infrastructure/Persistence/<Aggregate>/`; WebApi uses flat `WebApi/<Aggregate>/<UseCase>/` slices.
-4. **Zero proprietary consumer names:** Use `Claimwick` (or the library example) everywhere in LiteSpec.
+4. **Zero proprietary consumer names:** Use `Storefront` (or the library example) everywhere in LiteSpec.
 5. **Single-pass plain ASCII prose:** Follow [WRITING.md](WRITING.md): keyboard ASCII only, Title Case headings, present tense, one line per paragraph (at most 120 words).
 
 ## Command and MCP Surface

@@ -7,7 +7,7 @@ LiteSpec is a Rule-as-Code software factory for .NET 11, PostgreSQL 18, LitePers
 - [Overview](start/overview.md): How records, Roslyn analyzers, the NativeAOT CLI, and MCP work together.
 - [Install](start/install.md): Install the NativeAOT standalone CLI or the .NET local tool.
 - [Quickstart](start/quickstart.md): Initialize a workspace, run `litespec sync`, and pass `litespec check` and `litespec verify`.
-- [Golden Slice](start/golden-slice.md): Walk through one end-to-end Claimwick expense slice from YAML record to verified endpoint and Svelte screen.
+- [Golden Slice](start/golden-slice.md): Walk through one end-to-end Storefront order slice from YAML record to verified endpoint and Svelte screen.
 
 ## Architecture
 

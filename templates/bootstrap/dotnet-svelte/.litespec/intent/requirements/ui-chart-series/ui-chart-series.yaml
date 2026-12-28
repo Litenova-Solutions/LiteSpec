@@ -11,4 +11,4 @@ measure: Lowest chart contrast ratio against its surface, and lowest pairwise se
 target: At least 3:1 against the surface and a CIE76 delta E of at least 10 after simulation
 check: token-limits
 basedOn:
-  - goal/timely-reimbursement
+  - goal/accurate-order-fulfillment

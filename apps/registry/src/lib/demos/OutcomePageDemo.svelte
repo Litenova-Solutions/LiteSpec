@@ -27,7 +27,7 @@
 	});
 
 	const commands: TemplateCommand[] = [
-		{ id: 'screen/claimwick-app.expense-record', label: 'View expense', href: '#expense-record', primary: true },
+		{ id: 'screen/storefront-web.order-detail', label: 'View order', href: '#order-detail', primary: true },
 		{ id: 'use-case/spending.list-expenses', label: 'Back to expenses', href: '#expenses' },
 		{ id: 'use-case/spending.submit-expense', label: 'New expense', href: '#new-expense' }
 	];

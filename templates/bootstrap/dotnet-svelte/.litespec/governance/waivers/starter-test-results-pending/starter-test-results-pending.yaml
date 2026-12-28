@@ -7,17 +7,17 @@ created: __GAP_CREATED__
 waives:
 - test-results-missing
 appliesTo:
-- use-case/spending.draft-expense-claim
-- use-case/spending.submit-expense-claim
-- use-case/spending.approve-expense-claim
-- use-case/spending.list-expense-claims
+- use-case/ordering.place-order
+- use-case/ordering.confirm-order
+- use-case/ordering.refund-order
+- use-case/ordering.list-orders
 paths:
 - .litespec/project.yaml
-reason: A freshly initialized starter has not yet persisted TRX test results under TestResults.
-exitWhen: The project runs its LiteVerify suite with TRX reporting enabled.
+reason: A freshly initialized starter has not yet persisted LiteVerify JSON test results under TestResults.
+exitWhen: The project runs its LiteVerify suite with --report-json enabled.
 expiresOn: __GAP_EXPIRES_ON__
 closedBy:
-- use-case/spending.draft-expense-claim
-- use-case/spending.submit-expense-claim
-- use-case/spending.approve-expense-claim
-- use-case/spending.list-expense-claims
+- use-case/ordering.place-order
+- use-case/ordering.confirm-order
+- use-case/ordering.refund-order
+- use-case/ordering.list-orders

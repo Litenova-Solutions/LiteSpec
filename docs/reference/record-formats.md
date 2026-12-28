@@ -16,19 +16,19 @@ Identifiers take the form `<kind>/<name>`, `<kind>/<module>.<name>`, or `<kind>/
 
 | Kind | Example ID | File Location |
 |:---|:---|:---|
-| `product` | `product/claimwick` | `.litespec/product.yaml` |
-| `goal` | `goal/timely-reimbursement` | `.litespec/intent/goals/timely-reimbursement.yaml` |
-| `feature` | `feature/spending.expense-claims` | `.litespec/intent/modules/spending/features/expense-claims.yaml` |
-| `requirement` | `requirement/expense-claims.receipt-above-25-eur` | Nested under owning `feature` |
+| `product` | `product/storefront` | `.litespec/product.yaml` |
+| `goal` | `goal/accurate-order-totals` | `.litespec/intent/goals/accurate-order-totals.yaml` |
+| `feature` | `feature/ordering.orders` | `.litespec/intent/modules/ordering/features/orders.yaml` |
+| `requirement` | `requirement/orders.half-up-vat` | Nested under owning `feature` |
 | `decision` | `decision/0001-use-litepersist` | `.litespec/intent/decisions/0001-use-litepersist.yaml` |
-| `module` | `module/spending` | `.litespec/behavior/modules/spending/module.yaml` |
-| `aggregate` | `aggregate/spending.expense-claim` | `.litespec/behavior/modules/spending/expense-claims/aggregate.yaml` |
-| `use-case` | `use-case/spending.submit-expense-claim` | `.litespec/behavior/modules/spending/expense-claims/submit-expense-claim.yaml` |
-| `result` | `result/submit-expense-claim.receipt-missing` | Nested under owning `use-case` |
-| `scenario` | `scenario/submit-expense-claim.rejects-missing-receipt` | Nested under owning `use-case` |
-| `permission` | `permission/spending.submit-claim` | `.litespec/behavior/modules/spending/permissions.yaml` |
-| `screen` | `screen/web.expense-claims-list` | `.litespec/behavior/entry-points/web/screens/expense-claims-list.yaml` |
-| `waiver` | `waiver/spending-legacy-import` | `.litespec/governance/waivers/spending-legacy-import.yaml` |
+| `module` | `module/ordering` | `.litespec/behavior/modules/ordering/module.yaml` |
+| `aggregate` | `aggregate/ordering.order` | `.litespec/behavior/modules/ordering/aggregates/orders/aggregate.yaml` |
+| `use-case` | `use-case/ordering.refund-order` | `.litespec/behavior/modules/ordering/aggregates/orders/use-cases/ordering.refund-order/ordering.refund-order.yaml` |
+| `result` | `result/ordering.refund-order.order-refund-exceeds-total` | Nested under owning `use-case` |
+| `scenario` | `scenario/ordering.refund-order.rejects-over-refund` | Nested under owning `use-case` |
+| `permission` | `permission/ordering.refund-order` | `.litespec/behavior/modules/ordering/permissions.yaml` |
+| `screen` | `screen/storefront-web.orders` | `.litespec/behavior/entry-points/storefront-web/screens/storefront-web.orders/storefront-web.orders.yaml` |
+| `waiver` | `waiver/ordering-legacy-import` | `.litespec/governance/waivers/ordering-legacy-import/ordering-legacy-import.yaml` |
 
 ## Waivers
 

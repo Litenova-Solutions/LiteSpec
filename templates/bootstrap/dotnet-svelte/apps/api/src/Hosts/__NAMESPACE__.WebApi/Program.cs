@@ -7,8 +7,8 @@ using LitePersist.LiteBus.Composition;
 using LitePersist.LiteBus.Transactions;
 using LitePersist.PostgreSql.Composition;
 using LitePersist.PostgreSql.Options;
-using __NAMESPACE__.Spending;
-using __NAMESPACE__.Spending.Options;
+using __NAMESPACE__.Ordering;
+using __NAMESPACE__.Ordering.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -17,7 +17,7 @@ var connectionString = builder.Configuration.GetConnectionString("Default")
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddProblemDetails();
-builder.Services.AddRefusalProblemCatalog(static catalog => SpendingModule.ConfigureSpendingRefusalProblems(catalog));
+builder.Services.AddRefusalProblemCatalog(static catalog => OrderingModule.ConfigureOrderingRefusalProblems(catalog));
 builder.Services.AddLiteBusExceptionHandler();
 builder.Services.AddOpenApi();
 
@@ -30,13 +30,13 @@ builder.Services.AddLitePersistPostgreSql(
             MaxPoolSize = 32,
         };
     },
-    model => SpendingModule.RegisterSpendingPersistence(model));
+    model => OrderingModule.RegisterOrderingPersistence(model));
 
 builder.Services.AddLitePersistLiteBus();
 
-builder.Services.AddSpendingModule(options =>
+builder.Services.AddOrderingModule(options =>
 {
-    builder.Configuration.GetSection(SpendingOptions.SectionName).Bind(options);
+    builder.Configuration.GetSection(OrderingOptions.SectionName).Bind(options);
 });
 
 builder.Services.AddLiteBus(bus =>
@@ -44,10 +44,10 @@ builder.Services.AddLiteBus(bus =>
     bus.AddMessaging(static _ => { });
     bus.AddCommands(commands =>
     {
-        SpendingModule.RegisterSpendingCommands(commands);
+        OrderingModule.RegisterOrderingCommands(commands);
         commands.UseUnitOfWork<LitePersistUnitOfWork>();
     });
-    bus.AddQueries(SpendingModule.RegisterSpendingQueries);
+    bus.AddQueries(OrderingModule.RegisterOrderingQueries);
 });
 
 var app = builder.Build();
@@ -63,6 +63,6 @@ app.MapGet("/health/ready", static () => TypedResults.Ok(new { status = "ready" 
     .WithName("ReadinessCheck")
     .WithTags("Health");
 
-app.MapSpendingEndpoints();
+app.MapOrderingEndpoints();
 
 app.Run();

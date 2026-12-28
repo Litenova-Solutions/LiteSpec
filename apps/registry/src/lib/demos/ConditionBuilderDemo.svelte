@@ -9,7 +9,7 @@
 	let { stress = false, locale = 'en' }: DemoProps = $props();
 	const dutch = $derived(locale === 'nl');
 
-	// The fields of a Claimwick expense segment. A field name is the data key a rule stores, so it stays the same in every locale;
+	// The fields of a Storefront order segment. A field name is the data key a rule stores, so it stays the same in every locale;
 	// the words around it are localized. Stress mode adds a field with a long name.
 	const segmentFields: ConditionField[] = [
 		{ name: 'Amount', kind: 'money' },

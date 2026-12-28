@@ -8,21 +8,26 @@ Place each use case directly under `Application/<AggregatePlural>/<UseCase>/` wi
 
 ```text
 Application/
-  ExpenseClaims/
-    SubmitExpenseClaim/
-      SubmitExpenseClaimCommand.cs
-      SubmitExpenseClaimCommandResult.cs
-      SubmitExpenseClaimCommandValidator.cs
-      SubmitExpenseClaimCommandHandler.cs
-    ListExpenseClaims/
-      ListExpenseClaimsQuery.cs
-      ListExpenseClaimsQueryResult.cs
-      ListExpenseClaimsQueryHandler.cs
+  Orders/
+    PlaceOrder/
+      PlaceOrderCommand.cs
+      PlaceOrderCommandResult.cs
+      PlaceOrderCommandValidator.cs
+      PlaceOrderCommandHandler.cs
+    RefundOrder/
+      RefundOrderCommand.cs
+      RefundOrderCommandResult.cs
+      RefundOrderCommandValidator.cs
+      RefundOrderCommandHandler.cs
+    ListOrders/
+      ListOrdersQuery.cs
+      ListOrdersQueryResult.cs
+      ListOrdersQueryHandler.cs
   Reactions/
-    OnExpenseClaimSubmitted/
-      NotifyApproverOnExpenseClaimSubmittedEventHandler.cs
+    OnOrderConfirmed/
+      NotifyFulfillmentOnOrderConfirmedEventHandler.cs
   Jobs/
-    SendOverdueClaimRemindersJob.cs
+    ExpireAbandonedDraftOrdersJob.cs
 ```
 
 Every implementation type is `internal sealed` (`LS2001`), follows its architectural suffix (`LS2005`, `LS2007`, `LS2042`, `LS2061`), and names nested result parts after their owning message (`LS2009`).

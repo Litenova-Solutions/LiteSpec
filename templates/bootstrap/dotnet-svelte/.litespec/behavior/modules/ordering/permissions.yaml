@@ -1,0 +1,29 @@
+type: permission-set
+title: Ordering Permissions
+summary: Permissions governing order placement, confirmation, reading, and refunding.
+permissions:
+- id: permission/place-order
+  title: Place Order
+  meaning: Place a new customer order.
+  group: ordering
+  grantedTo:
+  - role/buyer
+- id: permission/confirm-order
+  title: Confirm Order
+  meaning: Confirm a placed draft order for fulfillment.
+  group: ordering
+  grantedTo:
+  - role/operator
+- id: permission/refund-order
+  title: Refund Order
+  meaning: Issue a partial or full refund against a confirmed order.
+  group: ordering
+  grantedTo:
+  - role/operator
+- id: permission/read-order
+  title: Read Order
+  meaning: List and inspect customer orders.
+  group: ordering
+  grantedTo:
+  - role/buyer
+  - role/operator

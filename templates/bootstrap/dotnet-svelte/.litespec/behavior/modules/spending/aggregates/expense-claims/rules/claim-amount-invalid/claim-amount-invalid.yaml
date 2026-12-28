@@ -1,9 +1,0 @@
-type: rule
-id: rule/expense-claim.claim-amount-invalid
-title: Claim Amount Invalid
-kind: invariant
-statement: Every expense claim carries a strictly positive monetary amount.
-governs:
-- aggregate/spending.expense-claim
-- use-case/spending.draft-expense-claim
-refusal: refusal/spending.claim-amount-invalid

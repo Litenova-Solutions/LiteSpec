@@ -28,85 +28,73 @@ Choose the verification primitive from the contract kind before writing code.
 Place every proof plane inside one co-located executable beside the module under `apps/api/Modules/<Module>/<Product>.<Module>.Verification/`:
 
 ```text
-apps/api/Modules/Spending/Claimwick.Spending.Verification/
-  Claimwick.Spending.Verification.csproj
+apps/api/Modules/Ordering/Storefront.Ordering.Verification/
+  Storefront.Ordering.Verification.csproj
   Program.cs
   Theorems/          # Z3 [Theorem] arithmetic, VAT, threshold, and cap proofs
   Properties/        # PCG64 [Property(Cases >= 100)] proofs executing real Domain types
   Simulations/       # [Simulation] StateMachine<TState> lifecycles over real Domain aggregates
   Harness/           # Shared PostgresTemplate<TState> seeding one baseline once per run
-  Contracts/         # Savepoint refusal/query/codec proofs + ClonedDatabase Verify.RaceAsync races
+  Domain/            # Savepoint refusal/query/codec proofs + ClonedDatabase Verify.RaceAsync races
   WebApi/            # Thin HTTP wire proofs (auth, Idempotency-Key, ProblemDetails, webhooks)
 ```
 
 ## Plane 1: Formal Z3 `[Theorem]` Paired With Real-Code `[Property]`
 
-Use `[Theorem]` with `SmtSolver` to prove arithmetic, tax, threshold, and allocation equations across all integer minor units without hand-maintained YAML `examples:` tables. Pair every theorem with a `[Property(Cases = 200)]` test executing the real production Domain type (`Money`, `ExpenseClaim`, `VatPolicy`) so code drift cannot hide behind an uncoupled formula (`LS4003`).
+Use `[Theorem]` with `SmtSolver` to prove arithmetic, tax, threshold, and allocation equations across all integer minor units without hand-maintained YAML `examples:` tables. Pair every theorem with a `[Property(Cases = 200)]` test executing the real production Domain type (`Money`, `Order`, `OrderTotals`) so code drift cannot hide behind an uncoupled formula (`LS4003`).
 
 ```csharp
-/// <proves>rule/expense-claim.receipt-required-above-threshold</proves>
+/// <proves>rule/order.vat-and-total-calculation</proves>
 [Theorem]
-public void ReceiptThreshold_MatchesStrictInequality(SmtSolver solver)
+public void HalfUpVat_GrossEqualsSubtotalPlusVat(SmtSolver solver)
 {
-    var amountCents = solver.Variable("amount_cents");
-    var thresholdCents = solver.Variable("threshold_cents");
-    var hasReceipt = solver.Variable("has_receipt");
+    var subtotalCents = solver.Variable("subtotal_cents");
+    var vatRatePercent = solver.Variable("vat_rate_percent");
+    var vatCents = solver.Variable("vat_cents");
+    var grossCents = solver.Variable("gross_cents");
 
-    solver.Assume(amountCents >= 1 & thresholdCents >= 0);
-    solver.Assume(hasReceipt.Eq(0) | hasReceipt.Eq(1));
+    solver.Assume(subtotalCents >= 1 & vatRatePercent >= 0 & vatRatePercent <= 30);
+    solver.Assume(vatCents.Eq((subtotalCents * vatRatePercent + 50) / 100));
+    solver.Assume(grossCents.Eq(subtotalCents + vatCents));
 
-    var allowed = (amountCents <= thresholdCents) | hasReceipt.Eq(1);
-    var refused = (amountCents > thresholdCents) & hasReceipt.Eq(0);
-    solver.Prove((allowed & !refused) | (!allowed & refused));
+    solver.Prove(vatCents >= 0 & grossCents >= subtotalCents & grossCents.Eq(subtotalCents + vatCents));
 }
 
-/// <proves>rule/expense-claim.receipt-required-above-threshold</proves>
+/// <proves>rule/order.vat-and-total-calculation</proves>
 [Property(Cases = 200)]
-public void ReceiptThreshold_RealAggregateMatchesTheorem(PropertyContext property)
+public void HalfUpVat_RealOrderTotalsMatchTheorem(PropertyContext property)
 {
-    var cents = property.Random.NextInt(1, 50_000);
-    var hasReceipt = property.Random.NextBool(0.5);
-    var claim = ExpenseClaim.Draft(
-        ExpenseClaimId.New(),
-        ExpenseClaimTitle.Create("Property check"),
-        Money.Create(cents / 100m, Currency.Euro),
-        hasReceipt ? ExpenseClaimReceipt.Attached("rcpt-001") : ExpenseClaimReceipt.Absent(),
-        FixedUtcNow);
+    var subtotalCents = property.Random.NextInt(1, 500_000);
+    var vatRatePercent = property.Random.NextInt(0, 30);
+    var totals = OrderTotals.Calculate(Money.Create(subtotalCents / 100m, Currency.Euro), vatRatePercent);
 
-    if (cents > 2500 && !hasReceipt)
-    {
-        var ex = Expect.Throws<ExpenseClaimReceiptRequiredDomainException>(
-            () => claim.Submit(Money.Create(25m, Currency.Euro), FixedUtcNow));
-        Expect.That(ex.Code).IsEqualTo(SpendingRefusalCodes.ClaimReceiptRequired);
-    }
-    else
-    {
-        claim.Submit(Money.Create(25m, Currency.Euro), FixedUtcNow);
-        Expect.That(claim.State is ExpenseClaimSubmittedState).IsTrue();
-    }
+    var expectedVatCents = (subtotalCents * vatRatePercent + 50) / 100;
+    Expect.That(totals.VatAmount.Amount).IsEqualTo(expectedVatCents / 100m);
+    Expect.That(totals.GrossTotal.Amount).IsEqualTo((subtotalCents + expectedVatCents) / 100m);
 }
 ```
 
 ## Plane 2: Real-Aggregate Deterministic `[Simulation]`
 
-Drive `StateMachine<TState>` directly over real production aggregates (`ExpenseClaim`, `Plan`, `Subscription`, `Invoice`, `CreditNote`) and `sim.Clock`, never over private test-local shadow records (`LS4003`). Check universal invariants after every step; when any step fails, LiteVerify's delta-debugging shrinker reduces hundreds of steps to the minimal causal sequence and prints the exact replay `--seed`.
+Drive `StateMachine<TState>` directly over real production aggregates (`Order`, `Plan`, `Subscription`, `Invoice`, `CreditNote`) and `sim.Clock`, never over private test-local shadow records (`LS4003`). Check universal invariants after every step; when any step fails, LiteVerify's delta-debugging shrinker reduces hundreds of steps to the minimal causal sequence and prints the exact replay `--seed`.
 
 ```csharp
-/// <proves>rule/expense-claim.claim-state-transition-invalid</proves>
+/// <proves>rule/order.refund-never-exceeds-total</proves>
 [Simulation(Runs = 100, MaxSteps = 120)]
-public ValueTask Lifecycle_NeverRegressesOrReapproves(SimulationContext sim, CancellationToken ct)
+public ValueTask Lifecycle_NeverRegressesOrOverRefunds(SimulationContext sim, CancellationToken ct)
 {
-    var machine = new StateMachine<ClaimUniverse>(
-        createInitialState: static () => new ClaimUniverse(),
+    var machine = new StateMachine<OrderUniverse>(
+        createInitialState: static () => new OrderUniverse(),
         actions:
         [
-            new StateAction<ClaimUniverse>("draft", static (u, s, _) => u.Draft(s)),
-            new StateAction<ClaimUniverse>("submit", static (u, s, _) => u.Submit(s)),
-            new StateAction<ClaimUniverse>("approve", static (u, s, _) => u.Approve(s)),
+            new StateAction<OrderUniverse>("place", static (u, s, _) => u.Place(s)),
+            new StateAction<OrderUniverse>("confirm", static (u, s, _) => u.Confirm(s)),
+            new StateAction<OrderUniverse>("refund-partial", static (u, s, _) => u.RefundPartial(s)),
+            new StateAction<OrderUniverse>("refund-excess", static (u, s, _) => u.RefundExcess(s)),
         ],
         invariants:
         [
-            new StateInvariant<ClaimUniverse>("monotonic-events", static u => u.AssertInvariants()),
+            new StateInvariant<OrderUniverse>("totals-and-refund-cap", static u => u.AssertInvariants()),
         ]);
 
     return machine.RunAsync(sim, ct);
@@ -117,8 +105,8 @@ public ValueTask Lifecycle_NeverRegressesOrReapproves(SimulationContext sim, Can
 
 Provision PostgreSQL 18 once per suite through a `PostgresTemplate<TState>` subclass (`LS4005`) and seed canonical baseline rows inside `SeedTemplateAsync`.
 
-- **Single-connection contracts (`IsolationMode.Savepoint`, 1 to 5 ms):** Use `[UseFixture<SpendingTemplate>(Isolation = IsolationMode.Savepoint)]` for use-case refusals, query projections, and LitePersist round-trip codec checks. Each test runs inside a savepoint and rolls back cleanly without cloning or truncating tables.
-- **Multi-connection concurrency races (`IsolationMode.ClonedDatabase` + `Verify.RaceAsync`):** Any `rule` of `kind: atomicity` or `reservation` and any `scenario` with `competesWith` must use `[UseFixture<SpendingTemplate>(Isolation = IsolationMode.ClonedDatabase)]` and release competing database connections simultaneously through `Verify.RaceAsync` (`concurrency-proof-sequential`).
+- **Single-connection contracts (`IsolationMode.Savepoint`, 1 to 5 ms):** Use `[UseFixture<OrderingTemplate>(Isolation = IsolationMode.Savepoint)]` for use-case refusals, query projections, and LitePersist round-trip codec checks. Each test runs inside a savepoint and rolls back cleanly without cloning or truncating tables.
+- **Multi-connection concurrency races (`IsolationMode.ClonedDatabase` + `Verify.RaceAsync`):** Any `rule` of `kind: atomicity` or `reservation` and any `scenario` with `competesWith` must use `[UseFixture<OrderingTemplate>(Isolation = IsolationMode.ClonedDatabase)]` and release competing database connections simultaneously through `Verify.RaceAsync` (`concurrency-proof-sequential`).
 - **Async messaging and scheduled jobs:** Drive reactions, retries, duplicate delivery, and dead letters deterministically with `OutboxDriver` (`DrainToSettledAsync`, `DeliverOneHopAsync`, `RequeueDeadLetterAsync`, `AssertNoDeadLettersAsync`), `RecurringJobDriver`, and `SimulatedClock` (`sim.Clock.Advance`). Never call `DateTime.UtcNow`, `DateTimeOffset.UtcNow`, `Task.Delay`, `Thread.Sleep`, or `Random.Shared` (`LS4004`).
 
 ## Plane 4: Thin HTTP Wire and Structured JSON Reporting
@@ -128,7 +116,7 @@ Keep `WebApi/` verification focused strictly on HTTP wire concerns: `401`/`403` 
 Emit a structured report during CI or local verification so `litespec check` reads exact outcomes, primitive kinds, isolation modes, and shrink counts directly:
 
 ```bash
-dotnet run --project apps/api/Modules/Spending/Claimwick.Spending.Verification -- --report-json TestResults/spending.liteverify.json --output Detailed
+dotnet run --project apps/api/Modules/Ordering/Storefront.Ordering.Verification -- --report-json TestResults/ordering.liteverify.json --output Detailed
 ```
 
 ## Refuse Five Shortcuts

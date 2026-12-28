@@ -1,0 +1,66 @@
+type: aggregate
+id: aggregate/ordering.order
+title: Order
+summary: >-
+  One customer purchase tracking reference, net subtotal, half-up VAT, captured
+  gross total, cumulative refunded balance, and draft, confirmed, or refunded
+  lifecycle state.
+dataScope: product
+parts:
+- name: order-reference
+- name: order-totals
+states:
+- name: Draft
+  meaning: Placed order with calculated VAT totals awaiting confirmation.
+- name: Confirmed
+  meaning: Confirmed order eligible for partial or full refunds up to its gross total.
+- name: Refunded
+  meaning: Terminal state reached once cumulative refunds equal the captured gross total.
+transitions:
+- from: "-"
+  to: Draft
+  movedBy: use-case/ordering.place-order
+- from: Draft
+  to: Confirmed
+  movedBy: use-case/ordering.confirm-order
+  refusal: refusal/ordering.order-state-transition-invalid
+- from: Confirmed
+  to: Refunded
+  movedBy: use-case/ordering.refund-order
+  refusal: refusal/ordering.order-state-transition-invalid
+data:
+- name: id
+  meaning: Unique order identifier.
+  classification: internal
+  type: id
+  identifies: aggregate/ordering.order
+  required: true
+- name: reference
+  meaning: Short customer or catalog description identifying the order.
+  classification: internal
+  type: text
+  required: true
+- name: totals
+  meaning: Exact subtotal, VAT rate, VAT amount, gross total, and cumulative refunded balance.
+  classification: internal
+  type: object
+  required: true
+- name: state
+  meaning: Closed lifecycle state carrying confirmation and full-refund timestamps once reached.
+  classification: internal
+  type: choice
+  required: true
+- name: placedAt
+  meaning: UTC timestamp when the order was placed.
+  classification: internal
+  type: date-time
+  required: true
+indexes:
+- name: by-state-placed
+  fields:
+  - state
+  - placedAt
+  tenantScoped: false
+terms:
+- term/order
+- term/refund-cap

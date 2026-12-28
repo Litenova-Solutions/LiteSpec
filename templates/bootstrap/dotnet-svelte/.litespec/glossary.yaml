@@ -1,25 +1,36 @@
 # yaml-language-server: $schema=https://litespec.dev/__LITESPEC_VERSION__/schemas/glossary.schema.yaml
 schemaVersion: 2
 terms:
-- id: term/expense-claim
-  term: Expense Claim
+- id: term/order
+  term: Order
   meaning: >-
-    An employee reimbursement request with a title, monetary amount, optional
-    receipt reference, and draft, submitted, or approved state.
+    A customer purchase carrying a reference, net subtotal, half-up VAT,
+    captured gross total, cumulative refunded balance, and draft, confirmed, or
+    refunded state.
   layer: behavior
-- id: term/receipt-threshold
-  term: Receipt Threshold
+- id: term/refund-cap
+  term: Refund Cap
   meaning: >-
-    The configured EUR amount above which an expense claim requires an attached
-    receipt reference before submission.
+    The invariant that cumulative partial and full refunds on an order never
+    exceed its captured gross total.
   layer: behavior
-- id: term/spending-scope
-  term: Spending Scope
-  meaning: The workspace boundary within which expense claim permissions apply.
+- id: term/ordering-scope
+  term: Ordering Scope
+  meaning: The workspace boundary within which order placement, confirmation, and refund permissions apply.
   layer: intent
-- id: term/submit
-  term: submit
-  meaning: A command verb moving a drafted expense claim into manager review.
+- id: term/place
+  term: place
+  meaning: A command verb creating a new customer order with calculated VAT totals.
+  layer: behavior
+  verbKind: command
+- id: term/confirm
+  term: confirm
+  meaning: A command verb moving a drafted order into confirmed fulfillment state.
+  layer: behavior
+  verbKind: command
+- id: term/refund
+  term: refund
+  meaning: A command verb recording a partial or full refund against a confirmed order.
   layer: behavior
   verbKind: command
 mannered:

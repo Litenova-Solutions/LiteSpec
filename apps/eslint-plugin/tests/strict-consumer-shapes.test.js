@@ -19,18 +19,18 @@ const svelte = {
 // one contract object opening with its id line. The barrel also names an
 // unknown screen with no split file behind it.
 const barrel = `// Written by litespec sync from the records. Edit the records, then run litespec sync.
-import { claimwickAppBareContract } from "./screen-contracts/claimwick-app-bare.generated";
-import { claimwickAppExpenseListContract } from "./screen-contracts/claimwick-app-expense-list.generated";
+import { storefrontAppBareContract } from "./screen-contracts/storefront-web-bare.generated";
+import { storefrontAppExpenseListContract } from "./screen-contracts/storefront-web-expense-list.generated";
 
 export const screens = {
-  "screen/claimwick-app.bare": claimwickAppBareContract,
-  "screen/claimwick-app.expense-list": claimwickAppExpenseListContract,
-  "screen/claimwick-app.unknown": claimwickAppUnknownContract,
+  "screen/storefront-web.bare": storefrontAppBareContract,
+  "screen/storefront-web.expense-list": storefrontAppExpenseListContract,
+  "screen/storefront-web.unknown": storefrontAppUnknownContract,
 } as const;
 `;
 
-const bareSplit = `export const claimwickAppBareContract = {
-  id: "screen/claimwick-app.bare",
+const bareSplit = `export const storefrontAppBareContract = {
+  id: "screen/storefront-web.bare",
   route: "/bare",
   archetype: "custom",
   shell: null,
@@ -38,8 +38,8 @@ const bareSplit = `export const claimwickAppBareContract = {
 } as const;
 `;
 
-const expenseListSplit = `export const claimwickAppExpenseListContract = {
-  id: "screen/claimwick-app.expense-list",
+const expenseListSplit = `export const storefrontAppExpenseListContract = {
+  id: "screen/storefront-web.expense-list",
   route: "/expenses",
   archetype: "list",
   template: "ListPage",
@@ -66,8 +66,8 @@ function projectRoot(barrelText, splits) {
 }
 
 const withSplit = projectRoot(barrel, {
-  "claimwick-app-bare.generated.ts": bareSplit,
-  "claimwick-app-expense-list.generated.ts": expenseListSplit,
+  "storefront-web-bare.generated.ts": bareSplit,
+  "storefront-web-expense-list.generated.ts": expenseListSplit,
 });
 
 /**
@@ -89,9 +89,9 @@ function markOf(screen) {
   return `<script module lang="ts">\n  export const litespec = { implements: "${screen}" } as const satisfies LiteSpecMark;\n</script>\n\n`;
 }
 
-const expenseList = "screen/claimwick-app.expense-list";
-const bare = "screen/claimwick-app.bare";
-const unknown = "screen/claimwick-app.unknown";
+const expenseList = "screen/storefront-web.expense-list";
+const bare = "screen/storefront-web.bare";
+const unknown = "screen/storefront-web.unknown";
 
 describe("@litespec/route-template split screen contracts", () => {
   it("loads the template from the split file matching the screen id", () => {

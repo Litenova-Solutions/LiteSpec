@@ -9,7 +9,7 @@ A Svelte frontend keeps one folder layout across frame, routes, and modules. Thi
 
 ### How the Tree Fits Together
 
-Each address keeps one thin route entry, imports point from routes toward shared packages, shared packages expose explicit entry points, and tests sit at their ownership boundary. The Svelte stack adds the tree, frame, mark, records file, and route tree rules this page states. The Claimwick web frontend follows the frame, routes, and modules shape with unit, route, and evidence tests beside it.
+Each address keeps one thin route entry, imports point from routes toward shared packages, shared packages expose explicit entry points, and tests sit at their ownership boundary. The Svelte stack adds the tree, frame, mark, records file, and route tree rules this page states. The Storefront web frontend follows the frame, routes, and modules shape with unit, route, and evidence tests beside it.
 
 ```text
 apps/{frontend}/
@@ -37,7 +37,7 @@ Under `apps/web/src/lib/`, only five top-level folders exist: `app`, `components
 
 The frame groups cross-route values by capability: `session/` for the session read and permissions, `i18n/` for the language choice, `api/` for client configuration and API access, and `ui/` for formatting and shell data. Each grouping names the capability its values serve. Three generated files sit in the frame (`litespec-records.ts` from `litespec sync`, plus `navigation.generated.ts` and `screen-contracts.generated.ts` from `litespec sync`), and when `paths.apiClient` is configured, shared `refusals.ts`, `permissions.ts`, and `use-case-hooks.generated.ts` sit once in `<apiClient>/src/litespec/` while each frontend frame holds its entry-point-scoped `capabilities.ts`. Each frontend's `litespec-records.ts` scopes `UseCaseId`, `ScreenId`, and `ProofTargetId` to that app's entry point and emits `LiteSpecFacets` and `LiteSpecFacetedMark<Id>` for compile-time facet checks.
 
-A browser API reached from a use-case module lives in the frame as well. The module renders and reads data, while the frame holds the browser access beside the client configuration. The Claimwick web frontend holds its session read and permissions in `session/`, its dictionaries in `i18n/`, its client setup in `api/`, and its formatting and shell data in `ui/`.
+A browser API reached from a use-case module lives in the frame as well. The module renders and reads data, while the frame holds the browser access beside the client configuration. The Storefront web frontend holds its session read and permissions in `session/`, its dictionaries in `i18n/`, its client setup in `api/`, and its formatting and shell data in `ui/`.
 
 ### How Locale Dictionaries Stay Checked
 
@@ -57,7 +57,7 @@ Screen slices live under `src/lib/screens/{screen}/` as unprefixed `commands.ts`
 
 ### How Routes Stay Thin
 
-A route entry composes its screen and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules under its use-case slice, which the route reads through the module entry point, where unit tests reach it without rendering. The Claimwick expense list reads back its filled list key in `+page.svelte` and maps rows through `toListExpensesRows` from the spending entry point.
+A route entry composes its screen and reads back the query state its loader filled. Decision, filter, and mapping logic lives in pure `.ts` modules under its use-case slice, which the route reads through the module entry point, where unit tests reach it without rendering. The Storefront expense list reads back its filled list key in `+page.svelte` and maps rows through `toListOrdersRows` from the ordering entry point.
 
 Custom drawings live in the component that needs them and hold no form, field, button, or link element.
 
@@ -81,7 +81,7 @@ A route mark carries only the screen facet it proves; facet-stripping removes an
 
 **Rationale:** The frame, routes, and modules layout gives every file one predictable home. Cross-route values sit in the frame, each address maps to one route file or folder, and use-case code sits under the module that owns it. A reader moves from a use case to its code by path alone.
 
-**Example:** The Claimwick frontend follows the tree in the Concepts section above. Its frame holds shared values, its routes hold one page per address, and its modules mirror the backend use cases.
+**Example:** The Storefront frontend follows the tree in the Concepts section above. Its frame holds shared values, its routes hold one page per address, and its modules mirror the backend use cases.
 
 **Reviewed for:** Does every frontend tree follow the frame, routes, and modules layout its stack page states? Check the frontend tree.
 
@@ -97,13 +97,13 @@ A route mark carries only the screen facet it proves; facet-stripping removes an
 
 **Rationale:** A folder path shows a reader where to look, while a tool reads nothing from a path. A typed constant gives the tool the same link the reader sees. A mistyped identifier fails the type check against the generated union, and `litespec check` reports it where no type check ran.
 
-**Example:** The list-expenses module in the Claimwick web frontend exports its mark. The snippet below shows the constant with the backend use case it serves.
+**Example:** The list-orders module in the Storefront web frontend exports its mark. The snippet below shows the constant with the backend use case it serves.
 
 ```ts
-// src/lib/modules/spending/expenses/list-expenses/litespec.ts
+// src/lib/modules/ordering/orders/list-orders/litespec.ts
 import type { LiteSpecMark } from "#lib/app/litespec-records.ts";
 
-export const litespec = { implements: "use-case/spending.list-expenses" } as const satisfies LiteSpecMark;
+export const litespec = { implements: "use-case/ordering.list-orders" } as const satisfies LiteSpecMark;
 ```
 
 **Checked by:** `litespec check` reports `mark-missing` (level S) for a use-case folder exporting no `litespec` constant, `mark-unknown` (level S) for one naming no written use case, and `code-placement-drift` (level S) for a folder whose path does not mirror its marked use case.
@@ -120,7 +120,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** The records file is a cross-route value, so it sits with the other cross-route values in the frame. A union per frontend turns a cross-frontend mark into a type error. Sync writes the file before any screen exists, so a new web app runs `litespec sync` once at creation.
 
-**Example:** `litespec sync` writes `apps/web/src/lib/app/litespec-records.ts` for the Claimwick web frontend. Its `UseCaseId` holds the use cases its entry point reaches and nothing else.
+**Example:** `litespec sync` writes `apps/web/src/lib/app/litespec-records.ts` for the Storefront web frontend. Its `UseCaseId` holds the use cases its entry point reaches and nothing else.
 
 **Checked by:** `litespec sync` writes each frontend's file into its frame from its own entry points, and `litespec check` reports `mark-unknown` (level S) for a mark naming a use case or screen outside its frontend's entry points.
 
@@ -136,7 +136,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A dictionary can look complete while a locale file is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. One `litespec check` compares every locale and call site with the entry point's `languages` before a missing translation reaches a reader.
 
-**Example:** The Claimwick web frontend declares English and Dutch, keeps the same expense keys in the flat `en.ts` and `nl.ts` files under `src/lib/app/i18n/`, and uses literal key types so an unknown key fails `litespec check`.
+**Example:** The Storefront web frontend declares English and Dutch, keeps the same expense keys in the flat `en.ts` and `nl.ts` files under `src/lib/app/i18n/`, and uses literal key types so an unknown key fails `litespec check`.
 
 **Checked by:** `litespec check` runs `I18nDictionaryChecks` and reports `ui-i18n-locale-missing`, `ui-i18n-key-missing`, `ui-i18n-key-duplicate`, `ui-i18n-key-unknown`, and `ui-i18n-key-wide` (all level G) for missing locale files, missing or extra keys, duplicate keys, unknown call-site keys, and widened message-key types.
 
@@ -152,7 +152,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A `stores` folder gathers shared state in one place outside the frame. The rules place shared state in the frame or beside its readers. Refusing the name keeps each value in the one place the rules give it.
 
-**Example:** The Claimwick web frontend holds its session read in `src/lib/app/session/` and its formatting in `src/lib/app/ui/`, with no `stores/` folder.
+**Example:** The Storefront web frontend holds its session read in `src/lib/app/session/` and its formatting in `src/lib/app/ui/`, with no `stores/` folder.
 
 **Reviewed for:** Does any Svelte folder under `src/lib` take the name `stores`? Check the frontend tree.
 
@@ -168,7 +168,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** Client configuration, session read, language choice, permissions, formatting, and shell data cross every route. A copy per route multiplies copies to keep equal. One frame folder gives each value one home, including browser uses reached from use-case modules.
 
-**Example:** The Claimwick web frontend holds client configuration in `src/lib/app/api/`, its session read in `src/lib/app/session/`, and its formatting in `src/lib/app/ui/`.
+**Example:** The Storefront web frontend holds client configuration in `src/lib/app/api/`, its session read in `src/lib/app/session/`, and its formatting in `src/lib/app/ui/`.
 
 **Reviewed for:** Do all cross-route values and browser uses sit in the frame folder their stack page names? Check the frame folder and the route and module sources.
 
@@ -184,7 +184,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** One flat frame folder reads as one long listing. A reader finds a value by search alone, and review misses what the frame holds. Each grouping names the capability its values serve, so a reader finds a value by what it is for.
 
-**Example:** The Claimwick web frontend holds its session read and permissions in `session/`, its language dictionaries in `i18n/`, its API client setup in `api/`, and its formatting and shell data in `ui/`. Each value sits under the capability it serves.
+**Example:** The Storefront web frontend holds its session read and permissions in `session/`, its language dictionaries in `i18n/`, its API client setup in `api/`, and its formatting and shell data in `ui/`. Each value sits under the capability it serves.
 
 **Checked by:** `litespec check` reports `folder-ungrouped` for a frame folder that holds a folder outside `session/`, `i18n/`, `api/`, and `ui/`.
 
@@ -200,7 +200,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** One extension for components lets the compiler, the lint, and a search treat every shared component the same way. A second component extension forces every tool to guess twice, while pure logic stays in `.ts` modules beside them.
 
-**Example:** The Claimwick console holds its expense total as `ExpenseTotal.svelte`. The extension marks it as a shared component in the `src` tree.
+**Example:** The Storefront console holds its expense total as `ExpenseTotal.svelte`. The extension marks it as a shared component in the `src` tree.
 
 **Reviewed for:** Does every shared component file use the stated extension, with pure logic in `.ts` modules? Check the `src` tree of the web frontend.
 
@@ -216,7 +216,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A mark where the address is declared ties the address to its use case in one link. The builder and the check read that one place. A wrong identifier fails the type check against the generated union.
 
-**Example:** The Claimwick expense list exports its mark from the `<script module>` of its `+page.svelte`. The constant matches the shape a use-case module exports.
+**Example:** The Storefront expense list exports its mark from the `<script module>` of its `+page.svelte`. The constant matches the shape a use-case module exports.
 
 **Reviewed for:** Does every route entry export its screen mark from the stated place? Check each route entry.
 
@@ -232,7 +232,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A layout, an error surface, or a group draws no screen of its own. A mark belongs on the entry that draws the screen, so these files carry none.
 
-**Example:** The Claimwick `+layout.svelte` carries no screen mark. Its child route entries carry the marks for their screens.
+**Example:** The Storefront `+layout.svelte` carries no screen mark. Its child route entries carry the marks for their screens.
 
 **Reviewed for:** Do any layouts, error surfaces, or route groups carry a screen mark? Check the non-entry files under `src/routes`.
 
@@ -248,7 +248,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** An API slice and a component answer different questions: the slice names the verb it runs, while the component names the UI job it draws. Mixed folders force each reader to guess which files run calls and which files draw markup. Apart, each folder lists one kind of thing under the name its reader looks for.
 
-**Example:** The Claimwick `src/lib/modules/spending/expenses/` folder holds the `list-expenses/` API slice beside the expense table component folder. The slice carries the query call for its verb, and the component folder carries the table markup.
+**Example:** The Storefront `src/lib/modules/ordering/orders/` folder holds the `list-orders/` API slice beside the expense table component folder. The slice carries the query call for its verb, and the component folder carries the table markup.
 
 **Reviewed for:** Does any module folder mix use-case API calls with component markup in one folder? Check the folders under `src/lib/modules`.
 
@@ -264,7 +264,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** Two spellings for one role force every reader and every check to handle both, so the retired spelling spreads by copy. One fixed name per role lets the check decide placement from the path alone, and the plural command and query slices read as the collections they hold. Screens gather their slices in one folder under `src/lib/screens/{screen}/` so a reader finds every call a screen makes without opening aggregate internals, and the folder name states the screen, so the files inside need no prefix.
 
-**Example:** The Claimwick `spending/expenses/submit-expense/` slice holds `command.ts`, `types.ts`, and `litespec.ts`, and the `src/lib/screens/expense-list/` slice holds `commands.ts`, `queries.ts`, `view.ts`, and `row-cell.svelte`, with no `*-screen/` folder under `spending/expenses/` and no `expense-list-` prefix on its files.
+**Example:** The Storefront `ordering/orders/place-order/` slice holds `command.ts`, `types.ts`, and `litespec.ts`, and the `src/lib/screens/orders/` slice holds `commands.ts`, `queries.ts`, `view.ts`, and `row-cell.svelte`, with no `*-screen/` folder under `ordering/orders/` and no `orders-` prefix on its files.
 
 **Checked by:** `litespec check` reports `code-placement-drift` for `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, and for a `*-screen/` folder under a module aggregate folder.
 
@@ -280,7 +280,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** One entry point gives routes one import path per module. Direct imports into slice internals couple each route to files that change with the verb. The entry point keeps the internal layout free to change while the import path stays still.
 
-**Example:** The Claimwick `src/lib/modules/spending/index.ts` re-exports the list-expenses query options for routes. A route imports the spending entry point instead of the slice file.
+**Example:** The Storefront `src/lib/modules/ordering/index.ts` re-exports the list-orders query options for routes. A route imports the ordering entry point instead of the slice file.
 
 **Reviewed for:** Does every module expose exactly one public `index.ts` entry point for its API slices? Check each module folder under `src/lib/modules`.
 
@@ -296,7 +296,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** An import past the entry point pins the reader to an internal file of another module. The next edit inside that module breaks the importing route. Entry-point imports keep each module free to reshape its slices while its readers stay on the public path.
 
-**Example:** A Claimwick report route imports the spending list query through the spending entry point, with no import that reaches past it into the `list-expenses/` internals.
+**Example:** A Storefront report route imports the ordering list query through the ordering entry point, with no import that reaches past it into the `list-orders/` internals.
 
 **Checked by:** `pnpm eslint` reports `@litespec/module-entry-imports` for an import in a module or screen file that reaches into another module past its `index` entry point, or into another screen slice.
 
@@ -312,7 +312,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A route that computes its own rules hides them where unit tests do not reach. Pure modules keep that logic testable while the route stays a composition the reader checks at a glance.
 
-**Example:** The Claimwick expense list page keeps its query readback concise, with row mapping in `toListExpensesRows`, a pure function that the spending entry point exports.
+**Example:** The Storefront expense list page keeps its query readback concise, with row mapping in `toListOrdersRows`, a pure function that the ordering entry point exports.
 
 **Checked by:** `pnpm eslint` reports `@litespec/thin-route-script` for a data call, `createForm` call, `$state` declaration, or function declaration in a `+page.svelte` instance script.
 
@@ -328,7 +328,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A `utils` folder gathers unrelated helpers under one name that describes none of them. Each reader opens it to learn what it holds, and each addition fits because everything fits. Purpose-named folders state what each helper does before the reader opens the file.
 
-**Example:** The Claimwick web frontend holds number formatting in `numbers/` and theme styles in `styles/`, with no `utils/` folder. A reader finds formatting by its capability name.
+**Example:** The Storefront web frontend holds number formatting in `numbers/` and theme styles in `styles/`, with no `utils/` folder. A reader finds formatting by its capability name.
 
 **Reviewed for:** Does any shared package hold a folder named `utils`? Check the shared package tree.
 
@@ -344,7 +344,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** Strict flags turn silent guesses into build errors at the author's own file. An unchecked index read and a loose optional field pass review and fail in the reader's browser. The flags keep each such guess visible before the code ships. `exactOptionalPropertyTypes` stays off: the upstream primitives and the prop types of their component library pass `T | undefined` to optional props and fail under it in nine primitive files, and a project does not edit those files.
 
-**Example:** The Claimwick web app, the starter, and the UI Registry Preview each set the four listed flags, so an unchecked index read fails the build beside the line that reads it.
+**Example:** The Storefront web app, the starter, and the UI Registry Preview each set the four listed flags, so an unchecked index read fails the build beside the line that reads it.
 
 **Checked by:** `litespec check` reports `tsconfig-strictness-drift` (level S) for a declared frontend `tsconfig.json` that omits a required strict compiler flag.
 
@@ -376,7 +376,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** A dead export reads as public surface while nothing imports it. Each kept export adds review load and hides the true entry points. A `knip` report in the pipeline names each unimported export where the team removes it.
 
-**Example:** The Claimwick web pipeline runs `knip` and removes an exported helper that no route imports. The public surface keeps the entry points and the slices they re-export.
+**Example:** The Storefront web pipeline runs `knip` and removes an exported helper that no route imports. The public surface keeps the entry points and the slices they re-export.
 
 **Reviewed for:** Is a `knip` step part of the web gate, and does its last run list no unused export, file or dependency? Check the gate command list and the latest `knip` output.
 

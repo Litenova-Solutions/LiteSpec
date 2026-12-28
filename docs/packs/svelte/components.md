@@ -9,7 +9,7 @@ Every Svelte screen composes upstream primitives and owned UI Registry items in 
 
 ### How Routes Meet Primitives and UI Registry Items
 
-Routes compose installed primitives with owned UI Registry items and product domain components in hand-written markup, with each import naming its home and each boundary typed under strict mode. Class names merge through the cn helper beside the installed primitives, so variant and tone choices stay typed entries instead of scattered strings. The Claimwick expense list composes its table and filter from owned UI Registry items with domain cells for money and status, and each prop, event, and snippet carries a type that strict mode checks.
+Routes compose installed primitives with owned UI Registry items and product domain components in hand-written markup, with each import naming its home and each boundary typed under strict mode. Class names merge through the cn helper beside the installed primitives, so variant and tone choices stay typed entries instead of scattered strings. The Storefront expense list composes its table and filter from owned UI Registry items with domain cells for money and status, and each prop, event, and snippet carries a type that strict mode checks.
 
 ### How Raw Content Stays Reviewable
 
@@ -19,7 +19,7 @@ The route suite checks keyboard reach, visible focus, target size, and status an
 
 ### How Logic Leaves Components
 
-Decision, filter, and mapping logic lives in pure `.ts` modules beside the component or under its use-case slice. The component renders through those modules with typed props, derived values, and runes state. The Claimwick expense status chip renders a tone computed in a pure module from the expense state, keeping the component to markup over the module result. A non-generated `.svelte` component file and a non-generated `.ts` logic file outside `+page.svelte` holds at most 300 lines, so logic that pushes a component past the budget moves to its pure module.
+Decision, filter, and mapping logic lives in pure `.ts` modules beside the component or under its use-case slice. The component renders through those modules with typed props, derived values, and runes state. The Storefront expense status chip renders a tone computed in a pure module from the expense state, keeping the component to markup over the module result. A non-generated `.svelte` component file and a non-generated `.ts` logic file outside `+page.svelte` holds at most 300 lines, so logic that pushes a component past the budget moves to its pure module.
 
 ### How UI Registry Items Size Themselves and Report Progress
 
@@ -27,7 +27,7 @@ A reusable UI Registry item puts `@container` on its outer wrapper and switches 
 
 ### Which Control Owns a Panel
 
-A trigger that governs its own panel is a tab: tabs carry `variant="line"` and each trigger owns one content panel. A selection that only filters rows or switches one view has no panel, so it renders as toggle buttons with `aria-pressed` inside a `role="group"`. The Claimwick expense list filters through pressed toggles, while a tabbed queue renders one panel per section trigger.
+A trigger that governs its own panel is a tab: tabs carry `variant="line"` and each trigger owns one content panel. A selection that only filters rows or switches one view has no panel, so it renders as toggle buttons with `aria-pressed` inside a `role="group"`. The Storefront expense list filters through pressed toggles, while a tabbed queue renders one panel per section trigger.
 
 ### How Page Layouts and Tab Strips Compose
 
@@ -47,7 +47,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** An untyped prop fails at the call site the next author writes, after the code that uses it. Strict mode turns that failure into a build error at the author's own call. Typed events and snippets do the same for what the component reports and what callers fill in.
 
-**Example:** The Claimwick expense line types its props and derives its total. The snippet below shows typed props with derived state for an expense line.
+**Example:** The Storefront expense line types its props and derives its total. The snippet below shows typed props with derived state for an expense line.
 
 ```svelte
 <script lang="ts">
@@ -72,7 +72,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** A recorded sanitizer protects only the calls that remember it. Trusted Types turns the browser into a second check: a raw string outside the named policy fails in testing instead of in a reader browser.
 
-**Example:** The Claimwick expense note passes its sanitized HTML through the named policy that calls the recorded sanitizer, and the page sends the Trusted Types directive.
+**Example:** The Storefront expense note passes its sanitized HTML through the named policy that calls the recorded sanitizer, and the page sends the Trusted Types directive.
 
 **Reviewed for:** Does every raw markup sink run inside the named policy, with the frontend sending the Trusted Types directive? Check the Content Security Policy header and the violation reports.
 
@@ -88,7 +88,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** One named sink gives every raw HTML write a name a search finds, so review checks each use. Stored rich content renders under its recorded sanitization decision.
 
-**Example:** The Claimwick expense note passes its sanitized HTML through `{@html}`, matching its recorded sanitization decision. Review finds the write by searching for the sink name.
+**Example:** The Storefront expense note passes its sanitized HTML through `{@html}`, matching its recorded sanitization decision. Review finds the write by searching for the sink name.
 
 **Reviewed for:** Does every raw HTML write go through the stated sink? Check for raw markup in the component files.
 
@@ -104,7 +104,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** An oversized component hides rules inside markup where unit tests do not reach. Each edit to the rule risks the markup around it. Pure modules hold the rule where tests call it directly, while the component keeps rendering through the module result.
 
-**Example:** The Claimwick expense status chip renders a tone computed in a pure module from the expense state. The module holds the state-to-tone mapping, and the component binds the returned tone.
+**Example:** The Storefront expense status chip renders a tone computed in a pure module from the expense state. The module holds the state-to-tone mapping, and the component binds the returned tone.
 
 **Reviewed for:** Does any component hold decision, filter, or mapping logic outside pure modules? Check the component sources beside their `.ts` modules.
 
@@ -120,7 +120,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** An unchecked assertion tells the compiler to trust the author's copy of the contract. The copy drifts from the published shape while the assertion hides the drift. Generated schemas and narrowing checks prove the shape instead, with `as const` left for literal values the compiler reads exactly.
 
-**Example:** The Claimwick expense list keeps `as const` on its query key and narrows unknown payloads through the generated Zod schema instead of casting.
+**Example:** The Storefront expense list keeps `as const` on its query key and narrows unknown payloads through the generated Zod schema instead of casting.
 
 **Reviewed for:** Does any `as` assertion outside `as const` show in route, module, or domain component code? Check the lint output the consumer's configuration produces in CI.
 
@@ -136,7 +136,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** An unused import or binding signals a path the author stopped reading. Disabled checks pile such leftovers beside the live code, and each leftover hides the true dependencies. Enabled checks surface each unused name where its author removes it.
 
-**Example:** The Claimwick web lint configuration keeps the unused-variable rule on, so an unused import in a route file shows in the lint output.
+**Example:** The Storefront web lint configuration keeps the unused-variable rule on, so an unused import in a route file shows in the lint output.
 
 **Reviewed for:** Does the ESLint configuration leave unused-variable checks on, with no suppression in route or module code? Check the configuration and the lint output in CI.
 
@@ -152,7 +152,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** The domain input already owns its label, help text, and validation message, so an outer field doubles each one and shows two errors for one value. These three are the self-labeled domain inputs. A UI Registry input item is the opposite case: it takes its label from its own props and wraps itself in `Field` (see `wrap-registry-input-items-in-field`), so the route supplies no wrapper for either kind.
 
-**Example:** The Claimwick credit form renders `<MoneyInput bind:value={line.amount} label={words.amount} />` directly in the row with no outer field.
+**Example:** The Storefront credit form renders `<MoneyInput bind:value={line.amount} label={words.amount} />` directly in the row with no outer field.
 
 **Reviewed for:** Does any route wrap `MoneyInput`, `AccountField`, or `IbanField` in an outer `Field`? Check the form call sites.
 
@@ -168,7 +168,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** Description styling underlines links, so a button placed there reads as text while the action slot keeps its tone.
 
-**Example:** The Claimwick credit form puts its View entry button in `<Alert.Action>` beside the alert text, not inside the description.
+**Example:** The Storefront credit form puts its View entry button in `<Alert.Action>` beside the alert text, not inside the description.
 
 **Reviewed for:** Does any `Button` with `href` sit inside `Alert.Description`? Check the alert call sites in the routes and components.
 
@@ -184,7 +184,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** The item owns the label, description, and error of its control, so one `Field` in the item gives every consumer the same accessible name and error association. A `Field` added by the route gives the control two labels and two error messages, the same defect `never-double-wrap-self-labeled-domain-inputs` forbids for the domain inputs.
 
-**Example:** The Claimwick expense form passes the category label, a hint, and a refusal message as props to `Combobox`, and the route adds no `Field` around it.
+**Example:** The Storefront expense form passes the category label, a hint, and a refusal message as props to `Combobox`, and the route adds no `Field` around it.
 
 **Reviewed for:** Does any route wrap one of these eight items in a `Field`, or does an item render its control without its own `Field`? Check each item source and the route call sites.
 
@@ -200,7 +200,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** A reader has no way to guess the internal kebab code a form expects, and a raw code in a closed control reads as a defect. Labels from the locale dictionaries read the same in every language the product ships.
 
-**Example:** The Claimwick business form binds Legal form to a `<Select.Root>` whose items carry label and value from the screen dictionary, and the trigger renders the matched label or a muted placeholder instead of the code.
+**Example:** The Storefront business form binds Legal form to a `<Select.Root>` whose items carry label and value from the screen dictionary, and the trigger renders the matched label or a muted placeholder instead of the code.
 
 **Reviewed for:** Does any form bind a closed set enum to a text input, or render a `<Select.Value>` that can show a raw code? Check the settings and form routes.
 
@@ -216,7 +216,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** Tab semantics promise a panel the reader can move to, so a panel-less tab strands keyboard and screen reader users on a control whose panel never arrives. Toggle buttons state the pressed filter honestly, and real tabs keep their arrow-key panel movement for the screens that actually hold panels.
 
-**Example:** The Claimwick expense list renders its view filter as `aria-pressed` toggle buttons that re-query the list, while its tabbed queue renders `variant="line"` tabs with one content panel per section trigger.
+**Example:** The Storefront expense list renders its view filter as `aria-pressed` toggle buttons that re-query the list, while its tabbed queue renders `variant="line"` tabs with one content panel per section trigger.
 
 **Reviewed for:** Does any control render `role="tab"` or a tabs list with no governing panel, or render a filter selection as tabs instead of pressed toggles? Check the filter bars and tabbed sections.
 
@@ -232,7 +232,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** Tab semantics promise a panel on the same page, and a row that navigates has none, so a tab role misleads a screen reader user about what the control does. A link keeps the browser's own history, the open-in-new-tab action, and the reading of the current page that `aria-current` gives.
 
-**Example:** The Claimwick settings page lists its sections as a row of links, each to its own route, and marks the open section with `aria-current="page"`. The `UnderlineTabs` item renders this row in its navigation mode.
+**Example:** The Storefront settings page lists its sections as a row of links, each to its own route, and marks the open section with `aria-current="page"`. The `UnderlineTabs` item renders this row in its navigation mode.
 
 **Reviewed for:** Does any row that switches routes render `role="tab"` elements, or leave the open link without `aria-current`? Check the navigation rows in the route files and the `UnderlineTabs` navigation mode.
 
@@ -248,7 +248,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** A UI Registry item that imports a module internal or a route couples copied source to one product tree, so the item stops copying cleanly into another frontend and a module rename breaks every screen that copied it. Primitive, utility, and helper imports keep the item movable while the route wires module data into it through props.
 
-**Example:** The Claimwick expense table item imports its primitives, the `cn` helper, and the shared table helpers by relative path, and the expense route passes its rows and labels in as props instead of the item reaching into the spending module.
+**Example:** The Storefront expense table item imports its primitives, the `cn` helper, and the shared table helpers by relative path, and the expense route passes its rows and labels in as props instead of the item reaching into the ordering module.
 
 **Checked by:** `pnpm eslint` fails on a UI Registry item import from `#lib/modules/*` or `src/routes/*` through `@litespec/block-imports`, and on a `<style>` element in route or item code through `@litespec/no-style-element`.
 
@@ -284,7 +284,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** A confirmation before a step the reader can reverse asks a question with no real risk behind it, while undo recovers from the same mistake without stopping the work. A confirmation stays where no undo can reverse the command, because the dialog is the last chance to stop it.
 
-**Example:** Claimwick removes a receipt from a draft expense at once and offers Undo. It opens `ConfirmDialog` only when a claim period closes, which no command reopens.
+**Example:** Storefront removes a receipt from a draft expense at once and offers Undo. It opens `ConfirmDialog` only when a claim period closes, which no command reopens.
 
 **Reviewed for:** Does a reversible removal open a `ConfirmDialog` instead of offering undo, or does an irreversible command skip its `ConfirmDialog`? Check the `ConfirmDialog` call sites and the undo actions in the routes.
 
@@ -302,7 +302,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Rationale:** A message far from its cause is easy to miss, and a toast that clears itself hides a failure the reader still has to fix. Each surface has one job, so the reader learns where a message of each kind appears.
 
-**Example:** A Claimwick receipt above the limit shows its message beside the receipt field. A failed save shows one banner before the page heading, and a saved expense shows a toast that closes on its own.
+**Example:** A Storefront receipt above the limit shows its message beside the receipt field. A failed save shows one banner before the page heading, and a saved expense shows a toast that closes on its own.
 
 **Reviewed for:** Does each message sit beside its field, in the page's one banner, or in a toast, and does any critical message clear on its own? Check the feedback calls and the route states.
 

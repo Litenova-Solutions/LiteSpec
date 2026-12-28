@@ -11,166 +11,166 @@ internal static class RuleExamples
     /// <param name="Valid">Compact code that satisfies the rule.</param>
     internal sealed record Pair(string Invalid, string Valid);
 
-    /// <summary>Curated Claimwick examples keyed by Roslyn rule ID.</summary>
+    /// <summary>Curated Storefront examples keyed by Roslyn rule ID.</summary>
     private static readonly Dictionary<string, Pair> ById = new(StringComparer.Ordinal)
     {
         ["LS1002"] = new(
             """
-            public enum ClaimStatus { Draft, Submitted, Approved }
+            public enum OrderStatus { Draft, Confirmed, Refunded }
             """,
             """
-            internal abstract record ClaimState : IDomainState
+            internal abstract record OrderState : IDomainState
             {
                 public abstract string Code { get; }
             }
 
-            internal sealed record ClaimDraftState : ClaimState
+            internal sealed record OrderDraftState : OrderState
             {
                 public override string Code => "draft";
             }
             """),
         ["LS1008"] = new(
             """
-            internal sealed record ExpenseAmount { public double Total { get; init; } }
+            internal sealed record OrderSubtotal { public double Total { get; init; } }
             """,
             """
-            internal sealed record ExpenseAmount : IValueObject
+            internal sealed record OrderSubtotal : IValueObject
             {
-                private ExpenseAmount(decimal value) { Value = value; }
+                private OrderSubtotal(decimal value) { Value = value; }
                 public decimal Value { get; }
-                public static ExpenseAmount Create(decimal value) => new(value);
+                public static OrderSubtotal Create(decimal value) => new(value);
             }
             """),
         ["LS1009"] = new(
             """
-            public void Submit() => SubmittedAt = DateTimeOffset.UtcNow;
+            public void Confirm() => ConfirmedAt = DateTimeOffset.UtcNow;
             """,
             """
-            public void Submit(DateTimeOffset submittedAt) => SubmittedAt = submittedAt;
+            public void Confirm(DateTimeOffset confirmedAt) => ConfirmedAt = confirmedAt;
             """),
         ["LS1012"] = new(
             """
-            public record struct ClaimId(Guid Value);
+            public record struct OrderId(Guid Value);
             """,
             """
-            public readonly record struct ClaimId : ITypedId, IParsable<ClaimId>
+            public readonly record struct OrderId : ITypedId, IParsable<OrderId>
             {
-                private ClaimId(Guid value) { Value = value; }
+                private OrderId(Guid value) { Value = value; }
                 public Guid Value { get; }
-                public static ClaimId New() => new(Guid.CreateVersion7());
-                public static ClaimId From(Guid value) =>
+                public static OrderId New() => new(Guid.CreateVersion7());
+                public static OrderId From(Guid value) =>
                     value == Guid.Empty ? throw new ArgumentException("Empty id.", nameof(value)) : new(value);
             }
             """),
         ["LS1015"] = new(
             """
-            internal sealed record ReceiptReference : IValueObject
+            internal sealed record OrderReference : IValueObject
             {
-                public ReceiptReference(string code) { Code = code; }
-                public string Code { get; set; }
+                public OrderReference(string value) { Value = value; }
+                public string Value { get; set; }
             }
             """,
             """
-            internal sealed record ReceiptReference : IValueObject
+            internal sealed record OrderReference : IValueObject
             {
-                private ReceiptReference(string code) { Code = code; }
-                public string Code { get; }
-                public static ReceiptReference Create(string code) => new(code.Trim());
+                private OrderReference(string value) { Value = value; }
+                public string Value { get; }
+                public static OrderReference Create(string value) => new(value.Trim());
             }
             """),
         ["LS2001"] = new(
             """
-            public class SubmitClaimCommandHandler : ICommandHandler<SubmitClaimCommand, SubmitClaimCommandResult> { }
+            public class PlaceOrderCommandHandler : ICommandHandler<PlaceOrderCommand, PlaceOrderCommandResult> { }
             """,
             """
-            internal sealed class SubmitClaimCommandHandler : ICommandHandler<SubmitClaimCommand, SubmitClaimCommandResult> { }
+            internal sealed class PlaceOrderCommandHandler : ICommandHandler<PlaceOrderCommand, PlaceOrderCommandResult> { }
             """),
         ["LS2003"] = new(
             """
             [ApiController]
-            public sealed class ClaimsController : ControllerBase { }
+            public sealed class OrdersController : ControllerBase { }
             """,
             """
-            internal sealed class SubmitClaimEndpoint : IEndpoint
+            internal sealed class PlaceOrderEndpoint : IOrderingEndpoint
             {
-                public void Map(IEndpointRouteBuilder endpoints) =>
-                    endpoints.MapPost("/api/claims", HandleAsync).WithName("SubmitClaim");
+                public void MapEndpoint(IEndpointRouteBuilder endpoints) =>
+                    endpoints.MapPost("/api/ordering/orders", HandleAsync).WithName("PlaceOrder");
             }
             """),
         ["LS2004"] = new(
             """
-            internal sealed class SubmitClaimCommandHandler(IDocumentSession session)
+            internal sealed class PlaceOrderCommandHandler(IDocumentSession session)
             {
-                public Task HandleAsync(SubmitClaimCommand command, CancellationToken ct) =>
-                    session.StoreAsync(claim, ct);
+                public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =>
+                    session.StoreAsync(order, ct);
             }
             """,
             """
-            internal sealed class SubmitClaimCommandHandler(IClaimRepository claims)
+            internal sealed class PlaceOrderCommandHandler(IOrderRepository orders)
             {
-                public Task HandleAsync(SubmitClaimCommand command, CancellationToken ct) =>
-                    claims.StoreAsync(claim, ct);
+                public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =>
+                    orders.StoreAsync(order, ct);
             }
             """),
         ["LS2018"] = new(
             """
-            // In Application/Claims/SubmitClaim/SubmitClaimCommandHandler.cs
+            // In Application/Orders/PlaceOrder/PlaceOrderCommandHandler.cs
             using Microsoft.AspNetCore.Http;
             """,
             """
-            // Keep HTTP binding in WebApi/Claims/SubmitClaim/SubmitClaimEndpoint.cs
-            // and pass a pure SubmitClaimCommand into Application.
+            // Keep HTTP binding in WebApi/Orders/PlaceOrder/PlaceOrderEndpoint.cs
+            // and pass a pure PlaceOrderCommand into Application.
             """),
         ["LS2022"] = new(
             """
-            await _eventMediator.PublishAsync(new ClaimSubmittedIntegrationEvent(claim.Id), cancellationToken);
+            await _eventMediator.PublishAsync(new OrderConfirmedIntegrationEvent(order.Id), cancellationToken);
             """,
             """
             // Raise the domain event inside the aggregate root;
             // the outbox pipeline stages and publishes integration events on commit.
-            claim.Submit(submittedAt);
+            order.Confirm(confirmedAt);
             """),
         ["LS2076"] = new(
             """
             var label = state switch
             {
-                ClaimDraftState => "draft",
+                OrderDraftState => "draft",
                 _ => throw new InvalidOperationException("Unexpected state."),
             };
             """,
             """
             var label = state switch
             {
-                ClaimDraftState => "draft",
+                OrderDraftState => "draft",
                 _ => throw new UnreachableException($"Unexpected state {state.GetType().Name}."),
             };
             """),
         ["LS2098"] = new(
             """
-            // Application/Claims/SubmitClaim/SubmitClaimCommandHandler.cs
-            internal sealed class SubmitClaimCommandHandler { }
-            file static class SubmitClaimHelper { }
+            // Application/Orders/PlaceOrder/PlaceOrderCommandHandler.cs
+            internal sealed class PlaceOrderCommandHandler { }
+            file static class PlaceOrderHelper { }
             """,
             """
             // Keep one primary type per file and move business logic into Domain.
-            internal sealed class SubmitClaimCommandHandler { }
+            internal sealed class PlaceOrderCommandHandler { }
             """),
         ["LS2099"] = new(
             """
-            internal interface IClaimRepository
+            internal interface IOrderRepository
             {
                 internal sealed record LookupFilter(string Status);
             }
             """,
             """
-            internal interface IClaimRepository
+            internal interface IOrderRepository
             {
-                Task<Claim?> FindByIdAsync(ClaimId id, CancellationToken cancellationToken);
+                Task<Order?> GetByIdAsync(OrderId id, CancellationToken cancellationToken);
             }
             """),
         ["LS2100"] = new(
             """
-            public async Task<ApproveClaimCommandResult> HandleAsync(ApproveClaimCommand cmd, CancellationToken ct)
+            public async Task<RefundOrderCommandResult> HandleAsync(RefundOrderCommand cmd, CancellationToken ct)
             {
                 var total = 0m;
                 foreach (var line in cmd.Lines) { total += line.Amount; }
@@ -178,65 +178,66 @@ internal static class RuleExamples
             }
             """,
             """
-            public async Task<ApproveClaimCommandResult> HandleAsync(ApproveClaimCommand cmd, CancellationToken ct)
+            public async Task<RefundOrderCommandResult> HandleAsync(RefundOrderCommand cmd, CancellationToken ct)
             {
-                var claim = await _claims.GetByIdAsync(cmd.ClaimId, ct);
-                claim.Approve(cmd.ApproverId, _clock.UtcNow);
-                await _claims.StoreAsync(claim, ct);
-                return new ApproveClaimCommandResult(claim.Id);
+                var order = await _orders.GetByIdAsync(cmd.OrderId, ct)
+                    ?? throw new OrderNotFoundDomainException(cmd.OrderId);
+                order.Refund(Money.Create(cmd.Amount, Currency.Euro), _clock.GetUtcNow());
+                await _orders.StoreAsync(order, ct);
+                return new RefundOrderCommandResult { OrderId = order.Id, State = order.State.Code };
             }
             """),
         ["LS2101"] = new(
             """
-            internal sealed class ListClaimsQueryHandler(IClaimRepository claims) { }
+            internal sealed class ListOrdersQueryHandler(IOrderRepository orders) { }
             """,
             """
-            internal sealed class ListClaimsQueryHandler(IReadSession readSession) { }
+            internal sealed class ListOrdersQueryHandler(IReadSession readSession) { }
             """),
         ["LS2102"] = new(
             """
-            internal sealed class ApproveClaimCommandHandler(IMessageContext<ApproveContext> context) { }
+            internal sealed class ConfirmOrderCommandHandler(IMessageContext<ConfirmContext> context) { }
             """,
             """
-            internal sealed class ApproveClaimCommandHandler(IClaimRepository claims, TimeProvider clock) { }
+            internal sealed class ConfirmOrderCommandHandler(IOrderRepository orders, TimeProvider clock) { }
             """),
         ["LS2103"] = new(
             """
-            // Domain/Claims/ValueObjects/ReceiptReference.cs
-            // Application/Settings/SpendingOptions.cs
-            // Infrastructure/Persistence/Maps/ClaimDocumentMap.cs
+            // Domain/Orders/ValueObjects/OrderReference.cs
+            // Application/Settings/OrderingOptions.cs
+            // Infrastructure/Persistence/Maps/OrderDocumentMap.cs
             """,
             """
-            // Domain/Claims/ReceiptReference.cs
-            // Options/SpendingOptions.cs
-            // Infrastructure/Persistence/Claims/ClaimDocumentMap.cs
+            // Domain/Orders/OrderReference.cs
+            // Options/OrderingOptions.cs
+            // Infrastructure/Persistence/Orders/OrderDocumentMap.cs
             """),
         ["LS2104"] = new(
             """
-            namespace Claimwick.Spending.Options;
+            namespace Storefront.Ordering.Options;
 
-            internal class SpendingOptions
+            internal class OrderingOptions
             {
-                public decimal ReceiptThresholdEur { get; init; } = 25m;
+                public decimal DefaultVatRatePercent { get; init; } = 21m;
             }
             """,
             """
-            namespace Claimwick.Spending.Options;
+            namespace Storefront.Ordering.Options;
 
-            public sealed class SpendingOptions
+            public sealed class OrderingOptions
             {
-                public const string SectionName = "Spending";
-                public decimal ReceiptThresholdEur { get; init; } = 25m;
+                public const string SectionName = "Ordering";
+                public decimal DefaultVatRatePercent { get; init; } = 21m;
             }
             """),
         ["LS2105"] = new(
             """
-            // Domain/Payouts/StripePayoutReference.cs
-            internal sealed record StripePayoutReference { public string TransferId { get; init; } = string.Empty; }
+            // Domain/Payments/StripeChargeReference.cs
+            internal sealed record StripeChargeReference { public string ChargeId { get; init; } = string.Empty; }
             """,
             """
-            // Domain/Payouts/PayoutExternalReference.cs
-            internal sealed record PayoutExternalReference : IValueObject
+            // Domain/Payments/PaymentExternalReference.cs
+            internal sealed record PaymentExternalReference : IValueObject
             {
                 public PaymentProvider Provider { get; }
                 public string ExternalId { get; }
@@ -252,31 +253,31 @@ internal static class RuleExamples
         ["LS4001"] = new(
             """
             [Test]
-            public void SubmitClaimRuns()
+            public void PlaceOrderRuns()
             {
-                var claim = ExpenseClaim.Draft(ExpenseClaimId.New(), "Train ticket", Money.Create(15m, Currency.Euro));
+                var order = Order.Place(OrderId.New(), OrderReference.Create("ORD-1"), Money.Create(100m, Currency.Euro), 21m, fixedNow);
             }
             """,
             """
             [Test]
-            public void DraftClaimStartsInDraftState()
+            public void PlaceOrderStartsInDraftState()
             {
-                var claim = ExpenseClaim.Draft(ExpenseClaimId.New(), "Train ticket", Money.Create(15m, Currency.Euro));
-                Expect.That(claim.State.Code).IsEqualTo("draft");
+                var order = Order.Place(OrderId.New(), OrderReference.Create("ORD-1"), Money.Create(100m, Currency.Euro), 21m, fixedNow);
+                Expect.That(order.State.Code).IsEqualTo("draft");
             }
             """),
         ["LS4002"] = new(
             """
             using Moq;
 
-            internal sealed class InMemoryExpenseClaimRepository : IExpenseClaimRepository { }
+            internal sealed class InMemoryOrderRepository : IOrderRepository { }
             """,
             """
             [Test]
-            [UseFixture<SpendingDatabaseFixture>(Isolation = IsolationMode.Savepoint)]
-            public async ValueTask SubmitsAgainstRealPostgresAsync(FixtureLease<SpendingDbState> db, CancellationToken ct)
+            [UseFixture<OrderingDatabaseFixture>(Isolation = IsolationMode.Savepoint)]
+            public async ValueTask ConfirmsAgainstRealPostgresAsync(FixtureLease<OrderingDbState> db, CancellationToken ct)
             {
-                await using var host = SpendingHostFactory.CreateHost(db.State.ConnectionString);
+                await using var host = OrderingHostFactory.CreateHost(db.State.ConnectionString);
                 // Exercise real LiteBus + LitePersist + PostgreSQL 18
             }
             """),
@@ -285,19 +286,19 @@ internal static class RuleExamples
             [Simulation(Runs = 100, MaxSteps = 100)]
             public ValueTask SimulatesPrivateFake(SimulationContext sim, CancellationToken ct)
             {
-                var fake = new PrivateFakeClaim();
+                var fake = new PrivateFakeOrder();
                 Expect.That(fake.Total).IsAtLeast(0);
                 return ValueTask.CompletedTask;
             }
             """,
             """
             [Simulation(Runs = 100, MaxSteps = 100)]
-            public ValueTask SimulatesRealExpenseClaimAggregate(SimulationContext sim, CancellationToken ct)
+            public ValueTask SimulatesRealOrderAggregate(SimulationContext sim, CancellationToken ct)
             {
-                var machine = new StateMachine<ExpenseClaimSimState>(
-                    createInitialState: static () => new ExpenseClaimSimState(),
-                    actions: RealExpenseClaimActions(),
-                    invariants: RealExpenseClaimInvariants());
+                var machine = new StateMachine<OrderUniverse>(
+                    createInitialState: static () => new OrderUniverse(),
+                    actions: RealOrderActions(),
+                    invariants: RealOrderInvariants());
                 return machine.RunAsync(sim, ct);
             }
             """),
@@ -315,7 +316,7 @@ internal static class RuleExamples
             [Test]
             public async ValueTask AdvancesDeterministicClockAsync(CancellationToken ct)
             {
-                var clock = new DeterministicClock(new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));
+                var clock = new SimulatedClock(new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));
                 clock.Advance(TimeSpan.FromMinutes(5));
                 await outbox.DrainToSettledAsync(cancellationToken: ct);
                 Expect.That(clock.GetUtcNow().Minute).IsEqualTo(5);
@@ -331,22 +332,22 @@ internal static class RuleExamples
             }
             """,
             """
-            public sealed class SpendingDatabaseFixture(PostgresServer server)
-                : PostgresTemplate<SpendingDbState>(server) { }
+            public sealed class OrderingDatabaseFixture(PostgresServer server)
+                : PostgresTemplate<OrderingDbState>(server) { }
             """),
         ["LS4007"] = new(
             """
             [Test]
             public void NegatedRefusalCheck(string code)
             {
-                Expect.That(code).IsNotEqualTo(SpendingRefusalCodes.ReceiptRequired);
+                Expect.That(code).IsNotEqualTo(OrderingRefusalCodes.OrderRefundExceedsTotal);
             }
             """,
             """
             [Test]
             public void PositiveRefusalCheck(string code)
             {
-                Expect.That(code).IsEqualTo(SpendingRefusalCodes.ReceiptRequired);
+                Expect.That(code).IsEqualTo(OrderingRefusalCodes.OrderRefundExceedsTotal);
             }
             """),
     };

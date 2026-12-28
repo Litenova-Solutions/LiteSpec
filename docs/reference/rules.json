@@ -28,8 +28,8 @@
       "analyzerClass": "DomainEnumAnalyzer",
       "docPage": "architecture/domain",
       "examples": {
-        "invalid": "public enum ClaimStatus { Draft, Submitted, Approved }",
-        "valid": "internal abstract record ClaimState : IDomainState\n{\n    public abstract string Code { get; }\n}\n\ninternal sealed record ClaimDraftState : ClaimState\n{\n    public override string Code =\u003E \u0022draft\u0022;\n}"
+        "invalid": "public enum OrderStatus { Draft, Confirmed, Refunded }",
+        "valid": "internal abstract record OrderState : IDomainState\n{\n    public abstract string Code { get; }\n}\n\ninternal sealed record OrderDraftState : OrderState\n{\n    public override string Code =\u003E \u0022draft\u0022;\n}"
       }
     },
     {
@@ -104,8 +104,8 @@
       "analyzerClass": "FloatingPointAnalyzer",
       "docPage": "architecture/domain",
       "examples": {
-        "invalid": "internal sealed record ExpenseAmount { public double Total { get; init; } }",
-        "valid": "internal sealed record ExpenseAmount : IValueObject\n{\n    private ExpenseAmount(decimal value) { Value = value; }\n    public decimal Value { get; }\n    public static ExpenseAmount Create(decimal value) =\u003E new(value);\n}"
+        "invalid": "internal sealed record OrderSubtotal { public double Total { get; init; } }",
+        "valid": "internal sealed record OrderSubtotal : IValueObject\n{\n    private OrderSubtotal(decimal value) { Value = value; }\n    public decimal Value { get; }\n    public static OrderSubtotal Create(decimal value) =\u003E new(value);\n}"
       }
     },
     {
@@ -120,8 +120,8 @@
       "analyzerClass": "NondeterministicReadAnalyzer",
       "docPage": "architecture/domain",
       "examples": {
-        "invalid": "public void Submit() =\u003E SubmittedAt = DateTimeOffset.UtcNow;",
-        "valid": "public void Submit(DateTimeOffset submittedAt) =\u003E SubmittedAt = submittedAt;"
+        "invalid": "public void Confirm() =\u003E ConfirmedAt = DateTimeOffset.UtcNow;",
+        "valid": "public void Confirm(DateTimeOffset confirmedAt) =\u003E ConfirmedAt = confirmedAt;"
       }
     },
     {
@@ -160,8 +160,8 @@
       "analyzerClass": "TypedIdentifierAnalyzer",
       "docPage": "architecture/domain",
       "examples": {
-        "invalid": "public record struct ClaimId(Guid Value);",
-        "valid": "public readonly record struct ClaimId : ITypedId, IParsable\u003CClaimId\u003E\n{\n    private ClaimId(Guid value) { Value = value; }\n    public Guid Value { get; }\n    public static ClaimId New() =\u003E new(Guid.CreateVersion7());\n    public static ClaimId From(Guid value) =\u003E\n        value == Guid.Empty ? throw new ArgumentException(\u0022Empty id.\u0022, nameof(value)) : new(value);\n}"
+        "invalid": "public record struct OrderId(Guid Value);",
+        "valid": "public readonly record struct OrderId : ITypedId, IParsable\u003COrderId\u003E\n{\n    private OrderId(Guid value) { Value = value; }\n    public Guid Value { get; }\n    public static OrderId New() =\u003E new(Guid.CreateVersion7());\n    public static OrderId From(Guid value) =\u003E\n        value == Guid.Empty ? throw new ArgumentException(\u0022Empty id.\u0022, nameof(value)) : new(value);\n}"
       }
     },
     {
@@ -200,8 +200,8 @@
       "analyzerClass": "AggregateMutationAnalyzer",
       "docPage": "architecture/domain",
       "examples": {
-        "invalid": "internal sealed record ReceiptReference : IValueObject\n{\n    public ReceiptReference(string code) { Code = code; }\n    public string Code { get; set; }\n}",
-        "valid": "internal sealed record ReceiptReference : IValueObject\n{\n    private ReceiptReference(string code) { Code = code; }\n    public string Code { get; }\n    public static ReceiptReference Create(string code) =\u003E new(code.Trim());\n}"
+        "invalid": "internal sealed record OrderReference : IValueObject\n{\n    public OrderReference(string value) { Value = value; }\n    public string Value { get; set; }\n}",
+        "valid": "internal sealed record OrderReference : IValueObject\n{\n    private OrderReference(string value) { Value = value; }\n    public string Value { get; }\n    public static OrderReference Create(string value) =\u003E new(value.Trim());\n}"
       }
     },
     {
@@ -324,8 +324,8 @@
       "analyzerClass": "ImplementationVisibilityAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "public class SubmitClaimCommandHandler : ICommandHandler\u003CSubmitClaimCommand, SubmitClaimCommandResult\u003E { }",
-        "valid": "internal sealed class SubmitClaimCommandHandler : ICommandHandler\u003CSubmitClaimCommand, SubmitClaimCommandResult\u003E { }"
+        "invalid": "public class PlaceOrderCommandHandler : ICommandHandler\u003CPlaceOrderCommand, PlaceOrderCommandResult\u003E { }",
+        "valid": "internal sealed class PlaceOrderCommandHandler : ICommandHandler\u003CPlaceOrderCommand, PlaceOrderCommandResult\u003E { }"
       }
     },
     {
@@ -340,8 +340,8 @@
       "analyzerClass": "ControllerAnalyzer",
       "docPage": "architecture/webapi",
       "examples": {
-        "invalid": "[ApiController]\npublic sealed class ClaimsController : ControllerBase { }",
-        "valid": "internal sealed class SubmitClaimEndpoint : IEndpoint\n{\n    public void Map(IEndpointRouteBuilder endpoints) =\u003E\n        endpoints.MapPost(\u0022/api/claims\u0022, HandleAsync).WithName(\u0022SubmitClaim\u0022);\n}"
+        "invalid": "[ApiController]\npublic sealed class OrdersController : ControllerBase { }",
+        "valid": "internal sealed class PlaceOrderEndpoint : IOrderingEndpoint\n{\n    public void MapEndpoint(IEndpointRouteBuilder endpoints) =\u003E\n        endpoints.MapPost(\u0022/api/ordering/orders\u0022, HandleAsync).WithName(\u0022PlaceOrder\u0022);\n}"
       }
     },
     {
@@ -356,8 +356,8 @@
       "analyzerClass": "CommandPipelineAnalyzer",
       "docPage": "architecture/persistence",
       "examples": {
-        "invalid": "internal sealed class SubmitClaimCommandHandler(IDocumentSession session)\n{\n    public Task HandleAsync(SubmitClaimCommand command, CancellationToken ct) =\u003E\n        session.StoreAsync(claim, ct);\n}",
-        "valid": "internal sealed class SubmitClaimCommandHandler(IClaimRepository claims)\n{\n    public Task HandleAsync(SubmitClaimCommand command, CancellationToken ct) =\u003E\n        claims.StoreAsync(claim, ct);\n}"
+        "invalid": "internal sealed class PlaceOrderCommandHandler(IDocumentSession session)\n{\n    public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =\u003E\n        session.StoreAsync(order, ct);\n}",
+        "valid": "internal sealed class PlaceOrderCommandHandler(IOrderRepository orders)\n{\n    public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =\u003E\n        orders.StoreAsync(order, ct);\n}"
       }
     },
     {
@@ -444,8 +444,8 @@
       "analyzerClass": "LayerDirectionAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "// In Application/Claims/SubmitClaim/SubmitClaimCommandHandler.cs\nusing Microsoft.AspNetCore.Http;",
-        "valid": "// Keep HTTP binding in WebApi/Claims/SubmitClaim/SubmitClaimEndpoint.cs\n// and pass a pure SubmitClaimCommand into Application."
+        "invalid": "// In Application/Orders/PlaceOrder/PlaceOrderCommandHandler.cs\nusing Microsoft.AspNetCore.Http;",
+        "valid": "// Keep HTTP binding in WebApi/Orders/PlaceOrder/PlaceOrderEndpoint.cs\n// and pass a pure PlaceOrderCommand into Application."
       }
     },
     {
@@ -496,8 +496,8 @@
       "analyzerClass": "EventPublishedByUserCodeAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "await _eventMediator.PublishAsync(new ClaimSubmittedIntegrationEvent(claim.Id), cancellationToken);",
-        "valid": "// Raise the domain event inside the aggregate root;\n// the outbox pipeline stages and publishes integration events on commit.\nclaim.Submit(submittedAt);"
+        "invalid": "await _eventMediator.PublishAsync(new OrderConfirmedIntegrationEvent(order.Id), cancellationToken);",
+        "valid": "// Raise the domain event inside the aggregate root;\n// the outbox pipeline stages and publishes integration events on commit.\norder.Confirm(confirmedAt);"
       }
     },
     {
@@ -788,8 +788,8 @@
       "analyzerClass": "ApplicationImperativeLeakAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "var label = state switch\n{\n    ClaimDraftState =\u003E \u0022draft\u0022,\n    _ =\u003E throw new InvalidOperationException(\u0022Unexpected state.\u0022),\n};",
-        "valid": "var label = state switch\n{\n    ClaimDraftState =\u003E \u0022draft\u0022,\n    _ =\u003E throw new UnreachableException($\u0022Unexpected state {state.GetType().Name}.\u0022),\n};"
+        "invalid": "var label = state switch\n{\n    OrderDraftState =\u003E \u0022draft\u0022,\n    _ =\u003E throw new InvalidOperationException(\u0022Unexpected state.\u0022),\n};",
+        "valid": "var label = state switch\n{\n    OrderDraftState =\u003E \u0022draft\u0022,\n    _ =\u003E throw new UnreachableException($\u0022Unexpected state {state.GetType().Name}.\u0022),\n};"
       }
     },
     {
@@ -900,8 +900,8 @@
       "analyzerClass": "FileScopedTypeSmugglingAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "// Application/Claims/SubmitClaim/SubmitClaimCommandHandler.cs\ninternal sealed class SubmitClaimCommandHandler { }\nfile static class SubmitClaimHelper { }",
-        "valid": "// Keep one primary type per file and move business logic into Domain.\ninternal sealed class SubmitClaimCommandHandler { }"
+        "invalid": "// Application/Orders/PlaceOrder/PlaceOrderCommandHandler.cs\ninternal sealed class PlaceOrderCommandHandler { }\nfile static class PlaceOrderHelper { }",
+        "valid": "// Keep one primary type per file and move business logic into Domain.\ninternal sealed class PlaceOrderCommandHandler { }"
       }
     },
     {
@@ -916,8 +916,8 @@
       "analyzerClass": "NestedTypeInHandlerOrRepositoryAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "internal interface IClaimRepository\n{\n    internal sealed record LookupFilter(string Status);\n}",
-        "valid": "internal interface IClaimRepository\n{\n    Task\u003CClaim?\u003E FindByIdAsync(ClaimId id, CancellationToken cancellationToken);\n}"
+        "invalid": "internal interface IOrderRepository\n{\n    internal sealed record LookupFilter(string Status);\n}",
+        "valid": "internal interface IOrderRepository\n{\n    Task\u003COrder?\u003E GetByIdAsync(OrderId id, CancellationToken cancellationToken);\n}"
       }
     },
     {
@@ -932,8 +932,8 @@
       "analyzerClass": "HandlerOrchestrationBudgetAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "public async Task\u003CApproveClaimCommandResult\u003E HandleAsync(ApproveClaimCommand cmd, CancellationToken ct)\n{\n    var total = 0m;\n    foreach (var line in cmd.Lines) { total \u002B= line.Amount; }\n    // ...\n}",
-        "valid": "public async Task\u003CApproveClaimCommandResult\u003E HandleAsync(ApproveClaimCommand cmd, CancellationToken ct)\n{\n    var claim = await _claims.GetByIdAsync(cmd.ClaimId, ct);\n    claim.Approve(cmd.ApproverId, _clock.UtcNow);\n    await _claims.StoreAsync(claim, ct);\n    return new ApproveClaimCommandResult(claim.Id);\n}"
+        "invalid": "public async Task\u003CRefundOrderCommandResult\u003E HandleAsync(RefundOrderCommand cmd, CancellationToken ct)\n{\n    var total = 0m;\n    foreach (var line in cmd.Lines) { total \u002B= line.Amount; }\n    // ...\n}",
+        "valid": "public async Task\u003CRefundOrderCommandResult\u003E HandleAsync(RefundOrderCommand cmd, CancellationToken ct)\n{\n    var order = await _orders.GetByIdAsync(cmd.OrderId, ct)\n        ?? throw new OrderNotFoundDomainException(cmd.OrderId);\n    order.Refund(Money.Create(cmd.Amount, Currency.Euro), _clock.GetUtcNow());\n    await _orders.StoreAsync(order, ct);\n    return new RefundOrderCommandResult { OrderId = order.Id, State = order.State.Code };\n}"
       }
     },
     {
@@ -948,8 +948,8 @@
       "analyzerClass": "QueryHandlerRepositoryInjectionAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "internal sealed class ListClaimsQueryHandler(IClaimRepository claims) { }",
-        "valid": "internal sealed class ListClaimsQueryHandler(IReadSession readSession) { }"
+        "invalid": "internal sealed class ListOrdersQueryHandler(IOrderRepository orders) { }",
+        "valid": "internal sealed class ListOrdersQueryHandler(IReadSession readSession) { }"
       }
     },
     {
@@ -964,8 +964,8 @@
       "analyzerClass": "ContextLoaderRetiredAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "internal sealed class ApproveClaimCommandHandler(IMessageContext\u003CApproveContext\u003E context) { }",
-        "valid": "internal sealed class ApproveClaimCommandHandler(IClaimRepository claims, TimeProvider clock) { }"
+        "invalid": "internal sealed class ConfirmOrderCommandHandler(IMessageContext\u003CConfirmContext\u003E context) { }",
+        "valid": "internal sealed class ConfirmOrderCommandHandler(IOrderRepository orders, TimeProvider clock) { }"
       }
     },
     {
@@ -980,8 +980,8 @@
       "analyzerClass": "RetiredBucketFolderAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "// Domain/Claims/ValueObjects/ReceiptReference.cs\n// Application/Settings/SpendingOptions.cs\n// Infrastructure/Persistence/Maps/ClaimDocumentMap.cs",
-        "valid": "// Domain/Claims/ReceiptReference.cs\n// Options/SpendingOptions.cs\n// Infrastructure/Persistence/Claims/ClaimDocumentMap.cs"
+        "invalid": "// Domain/Orders/ValueObjects/OrderReference.cs\n// Application/Settings/OrderingOptions.cs\n// Infrastructure/Persistence/Maps/OrderDocumentMap.cs",
+        "valid": "// Domain/Orders/OrderReference.cs\n// Options/OrderingOptions.cs\n// Infrastructure/Persistence/Orders/OrderDocumentMap.cs"
       }
     },
     {
@@ -996,8 +996,8 @@
       "analyzerClass": "ModuleOptionsContractAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "namespace Claimwick.Spending.Options;\n\ninternal class SpendingOptions\n{\n    public decimal ReceiptThresholdEur { get; init; } = 25m;\n}",
-        "valid": "namespace Claimwick.Spending.Options;\n\npublic sealed class SpendingOptions\n{\n    public const string SectionName = \u0022Spending\u0022;\n    public decimal ReceiptThresholdEur { get; init; } = 25m;\n}"
+        "invalid": "namespace Storefront.Ordering.Options;\n\ninternal class OrderingOptions\n{\n    public decimal DefaultVatRatePercent { get; init; } = 21m;\n}",
+        "valid": "namespace Storefront.Ordering.Options;\n\npublic sealed class OrderingOptions\n{\n    public const string SectionName = \u0022Ordering\u0022;\n    public decimal DefaultVatRatePercent { get; init; } = 21m;\n}"
       }
     },
     {
@@ -1012,8 +1012,8 @@
       "analyzerClass": "ProviderAgnosticCoreAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "// Domain/Payouts/StripePayoutReference.cs\ninternal sealed record StripePayoutReference { public string TransferId { get; init; } = string.Empty; }",
-        "valid": "// Domain/Payouts/PayoutExternalReference.cs\ninternal sealed record PayoutExternalReference : IValueObject\n{\n    public PaymentProvider Provider { get; }\n    public string ExternalId { get; }\n}"
+        "invalid": "// Domain/Payments/StripeChargeReference.cs\ninternal sealed record StripeChargeReference { public string ChargeId { get; init; } = string.Empty; }",
+        "valid": "// Domain/Payments/PaymentExternalReference.cs\ninternal sealed record PaymentExternalReference : IValueObject\n{\n    public PaymentProvider Provider { get; }\n    public string ExternalId { get; }\n}"
       }
     },
     {
@@ -1152,8 +1152,8 @@
       "analyzerClass": "TestAssertionAnalyzer",
       "docPage": "architecture/verification",
       "examples": {
-        "invalid": "[Test]\npublic void SubmitClaimRuns()\n{\n    var claim = ExpenseClaim.Draft(ExpenseClaimId.New(), \u0022Train ticket\u0022, Money.Create(15m, Currency.Euro));\n}",
-        "valid": "[Test]\npublic void DraftClaimStartsInDraftState()\n{\n    var claim = ExpenseClaim.Draft(ExpenseClaimId.New(), \u0022Train ticket\u0022, Money.Create(15m, Currency.Euro));\n    Expect.That(claim.State.Code).IsEqualTo(\u0022draft\u0022);\n}"
+        "invalid": "[Test]\npublic void PlaceOrderRuns()\n{\n    var order = Order.Place(OrderId.New(), OrderReference.Create(\u0022ORD-1\u0022), Money.Create(100m, Currency.Euro), 21m, fixedNow);\n}",
+        "valid": "[Test]\npublic void PlaceOrderStartsInDraftState()\n{\n    var order = Order.Place(OrderId.New(), OrderReference.Create(\u0022ORD-1\u0022), Money.Create(100m, Currency.Euro), 21m, fixedNow);\n    Expect.That(order.State.Code).IsEqualTo(\u0022draft\u0022);\n}"
       }
     },
     {
@@ -1168,8 +1168,8 @@
       "analyzerClass": "MockOrFakeInVerificationAnalyzer",
       "docPage": "architecture/verification",
       "examples": {
-        "invalid": "using Moq;\n\ninternal sealed class InMemoryExpenseClaimRepository : IExpenseClaimRepository { }",
-        "valid": "[Test]\n[UseFixture\u003CSpendingDatabaseFixture\u003E(Isolation = IsolationMode.Savepoint)]\npublic async ValueTask SubmitsAgainstRealPostgresAsync(FixtureLease\u003CSpendingDbState\u003E db, CancellationToken ct)\n{\n    await using var host = SpendingHostFactory.CreateHost(db.State.ConnectionString);\n    // Exercise real LiteBus \u002B LitePersist \u002B PostgreSQL 18\n}"
+        "invalid": "using Moq;\n\ninternal sealed class InMemoryOrderRepository : IOrderRepository { }",
+        "valid": "[Test]\n[UseFixture\u003COrderingDatabaseFixture\u003E(Isolation = IsolationMode.Savepoint)]\npublic async ValueTask ConfirmsAgainstRealPostgresAsync(FixtureLease\u003COrderingDbState\u003E db, CancellationToken ct)\n{\n    await using var host = OrderingHostFactory.CreateHost(db.State.ConnectionString);\n    // Exercise real LiteBus \u002B LitePersist \u002B PostgreSQL 18\n}"
       }
     },
     {
@@ -1184,8 +1184,8 @@
       "analyzerClass": "ShadowModelProofAnalyzer",
       "docPage": "architecture/verification",
       "examples": {
-        "invalid": "[Simulation(Runs = 100, MaxSteps = 100)]\npublic ValueTask SimulatesPrivateFake(SimulationContext sim, CancellationToken ct)\n{\n    var fake = new PrivateFakeClaim();\n    Expect.That(fake.Total).IsAtLeast(0);\n    return ValueTask.CompletedTask;\n}",
-        "valid": "[Simulation(Runs = 100, MaxSteps = 100)]\npublic ValueTask SimulatesRealExpenseClaimAggregate(SimulationContext sim, CancellationToken ct)\n{\n    var machine = new StateMachine\u003CExpenseClaimSimState\u003E(\n        createInitialState: static () =\u003E new ExpenseClaimSimState(),\n        actions: RealExpenseClaimActions(),\n        invariants: RealExpenseClaimInvariants());\n    return machine.RunAsync(sim, ct);\n}"
+        "invalid": "[Simulation(Runs = 100, MaxSteps = 100)]\npublic ValueTask SimulatesPrivateFake(SimulationContext sim, CancellationToken ct)\n{\n    var fake = new PrivateFakeOrder();\n    Expect.That(fake.Total).IsAtLeast(0);\n    return ValueTask.CompletedTask;\n}",
+        "valid": "[Simulation(Runs = 100, MaxSteps = 100)]\npublic ValueTask SimulatesRealOrderAggregate(SimulationContext sim, CancellationToken ct)\n{\n    var machine = new StateMachine\u003COrderUniverse\u003E(\n        createInitialState: static () =\u003E new OrderUniverse(),\n        actions: RealOrderActions(),\n        invariants: RealOrderInvariants());\n    return machine.RunAsync(sim, ct);\n}"
       }
     },
     {
@@ -1201,7 +1201,7 @@
       "docPage": "architecture/verification",
       "examples": {
         "invalid": "[Test]\npublic async ValueTask WaitsOnRealClockAsync()\n{\n    var now = DateTimeOffset.UtcNow;\n    await Task.Delay(250);\n    Expect.That(now.Year).IsGreaterThan(2020);\n}",
-        "valid": "[Test]\npublic async ValueTask AdvancesDeterministicClockAsync(CancellationToken ct)\n{\n    var clock = new DeterministicClock(new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));\n    clock.Advance(TimeSpan.FromMinutes(5));\n    await outbox.DrainToSettledAsync(cancellationToken: ct);\n    Expect.That(clock.GetUtcNow().Minute).IsEqualTo(5);\n}"
+        "valid": "[Test]\npublic async ValueTask AdvancesDeterministicClockAsync(CancellationToken ct)\n{\n    var clock = new SimulatedClock(new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));\n    clock.Advance(TimeSpan.FromMinutes(5));\n    await outbox.DrainToSettledAsync(cancellationToken: ct);\n    Expect.That(clock.GetUtcNow().Minute).IsEqualTo(5);\n}"
       }
     },
     {
@@ -1217,7 +1217,7 @@
       "docPage": "architecture/verification",
       "examples": {
         "invalid": "[Test]\npublic async ValueTask SpinsUpPerTestContainerAsync()\n{\n    await using var container = new PostgreSqlBuilder().Build();\n    await container.StartAsync();\n}",
-        "valid": "public sealed class SpendingDatabaseFixture(PostgresServer server)\n    : PostgresTemplate\u003CSpendingDbState\u003E(server) { }"
+        "valid": "public sealed class OrderingDatabaseFixture(PostgresServer server)\n    : PostgresTemplate\u003COrderingDbState\u003E(server) { }"
       }
     },
     {
@@ -1232,8 +1232,8 @@
       "analyzerClass": "TautologicalAssertionAnalyzer",
       "docPage": "architecture/verification",
       "examples": {
-        "invalid": "[Test]\npublic void NegatedRefusalCheck(string code)\n{\n    Expect.That(code).IsNotEqualTo(SpendingRefusalCodes.ReceiptRequired);\n}",
-        "valid": "[Test]\npublic void PositiveRefusalCheck(string code)\n{\n    Expect.That(code).IsEqualTo(SpendingRefusalCodes.ReceiptRequired);\n}"
+        "invalid": "[Test]\npublic void NegatedRefusalCheck(string code)\n{\n    Expect.That(code).IsNotEqualTo(OrderingRefusalCodes.OrderRefundExceedsTotal);\n}",
+        "valid": "[Test]\npublic void PositiveRefusalCheck(string code)\n{\n    Expect.That(code).IsEqualTo(OrderingRefusalCodes.OrderRefundExceedsTotal);\n}"
       }
     },
     {

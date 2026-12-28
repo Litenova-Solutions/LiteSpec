@@ -25,5 +25,5 @@ Agents interact with the live project model through `litespec serve` (five MCP t
 ## Next Steps
 
 - [Install the CLI](install.md) to put `litespec` on your machine or in a repository tool manifest.
-- [Run the Quickstart](quickstart.md) to scaffold and verify a working Claimwick project.
-- [Walk the Golden Slice](golden-slice.md) to trace one Claimwick use case end to end.
+- [Run the Quickstart](quickstart.md) to scaffold and verify a working Storefront project.
+- [Walk the Golden Slice](golden-slice.md) to trace one Storefront use case end to end.

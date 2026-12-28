@@ -77,7 +77,7 @@ Each controller wires `createMutation(() => {camel}MutationOptions(queryClient))
 
 ### How State Stays per Request
 
-Shared state that varies by request or by tree lives in Svelte context for that tree. Components read navigation and server state through Svelte 5 app state getters, and values computed from other state derive from them. The Claimwick expense record lookup keeps the active record name in context, so two open record pages keep separate values.
+Shared state that varies by request or by tree lives in Svelte context for that tree. Components read navigation and server state through Svelte 5 app state getters, and values computed from other state derive from them. The Storefront expense record lookup keeps the active record name in context, so two open record pages keep separate values.
 
 ## Standards
 
@@ -93,7 +93,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** The plugin gives every generated read a query key. One key shape lets loads prefetch and pages read back through the same cache entries.
 
-**Example:** The Claimwick client generator adds `@tanstack/svelte-query`, giving each generated read a query key. The expense list load and the expense page read share that key.
+**Example:** The Storefront client generator adds `@tanstack/svelte-query`, giving each generated read a query key. The expense list load and the expense page read share that key.
 
 **Reviewed for:** Does the client generator configuration add the stated query plugin? Check the generator configuration of the Svelte frontend.
 
@@ -109,7 +109,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** One contract keeps every sentence in one dictionary per language. Fill, plural, and fallback behave the same in every language the product ships.
 
-**Example:** The Claimwick console renders its receipt-required sentence through `svelte-i18n`, in every language it ships. Each copy call site uses fill, plural, typed keys, and a declared fallback.
+**Example:** The Storefront console renders its receipt-required sentence through `svelte-i18n`, in every language it ships. Each copy call site uses fill, plural, typed keys, and a declared fallback.
 
 **Reviewed for:** Does every copy call site use the dictionary library with fill, plural, typed keys, and a declared fallback? Check the copy call sites under `src`.
 
@@ -125,7 +125,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** One entry point gives every form the same field setup. Refusal display on a field matches across forms because it comes from the same creator. A Zod-backed creator validates each field against the generated schema extended with app rules.
 
-**Example:** The Claimwick expense form builds on the shared Zod-backed form creator, with no form library of its own. Its fields validate against the generated schema extended with app rules.
+**Example:** The Storefront expense form builds on the shared Zod-backed form creator, with no form library of its own. Its fields validate against the generated schema extended with app rules.
 
 **Checked by:** `pnpm eslint` reports `@litespec/use-shared-form-creator` for a form element in a route, screen, or module component whose file imports no shared form creator.
 
@@ -141,7 +141,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** Generated artifacts give every reader one source for types, validation, and cache keys. A hand copy beside the export drifts from the contract on the next change. Exports beside the client keep the generated client, its schemas, and its keys in one place.
 
-**Example:** The Claimwick API package exports generated Zod schemas and query options beside its client, so the expense list and the expense page share one list key.
+**Example:** The Storefront API package exports generated Zod schemas and query options beside its client, so the expense list and the expense page share one list key.
 
 **Reviewed for:** Does the product API package export generated Zod schemas and query options and keys? Check the package exports and the generated files.
 
@@ -157,7 +157,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** A hand-written mirror states the contract twice, and the copy drifts from the published shape. Manual keys split the cache so a prefetch misses its readback. Unchecked cast wrappers hide that drift behind a type assertion. Generated reads keep one contract across forms, loads, and pages.
 
-**Example:** The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key, with no copied request type or hand-written key.
+**Example:** The Storefront expense list validates its filter form against the generated schema and reads back the generated list key, with no copied request type or hand-written key.
 
 **Checked by:** `pnpm eslint` reports `@litespec/no-manual-query-keys` for a hand-written query key array in a route, screen, or module file, and `litespec check` reports `cache-invalidation-missing` (level S) for a frontend command slice that omits invalidation for a query its generated `invalidates` list names.
 
@@ -173,7 +173,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** Scattered dictionaries force each author to guess which home holds a sentence, and each extra home holds another copy of the same fill and fallback rules. One flat file per locale gives each sentence one home, keeps every file short enough to review, and lets the key check compare the same file across locales. The split stays available for a locale past 200 keys, where one file stops staying reviewable.
 
-**Example:** The Claimwick web frontend holds `src/lib/app/i18n/en.ts` and `src/lib/app/i18n/nl.ts` beside `reader-words.svelte.ts`, and the expense form reads its required-field sentence from the reader's locale file.
+**Example:** The Storefront web frontend holds `src/lib/app/i18n/en.ts` and `src/lib/app/i18n/nl.ts` beside `reader-words.svelte.ts`, and the expense form reads its required-field sentence from the reader's locale file.
 
 **Reviewed for:** Does every dictionary live as a flat `<locale>.ts` file under `src/lib/app/i18n/` beside `reader-words.svelte.ts`, with a `<locale>/<area>.ts` split only past 200 keys? Check the frame tree and the copy call sites.
 
@@ -189,7 +189,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** A module-level mutable value outlives the request that set it under server rendering. The next request reads the previous request's value, which leaks one reader's data to another. Context scoping keeps each tree on its own value for the life of its request.
 
-**Example:** The Claimwick expense record lookup stores the active record name in context for its tree, so two open record pages keep separate values.
+**Example:** The Storefront expense record lookup stores the active record name in context for its tree, so two open record pages keep separate values.
 
 **Reviewed for:** Does any module-level `$state` hold shared mutable state? Check the module and frame sources for state outside context.
 
@@ -205,7 +205,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** Store reads and store conversions split server state across two reactivity models. Each synced copy adds a place where the value goes stale. App state getters expose the same value through runes, so each component reads one model.
 
-**Example:** The Claimwick expense console reads the current address through `$app/state` with a runes getter, with no store subscription in the component.
+**Example:** The Storefront expense console reads the current address through `$app/state` with a runes getter, with no store subscription in the component.
 
 **Checked by:** `pnpm eslint` reports `@litespec/no-legacy-svelte-stores` for an import from `svelte/store` or `$app/stores`.
 
@@ -221,7 +221,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** A syncing block copies one value into another on every change, and each copy adds a render where the pair disagrees. Derivation states the relation once, so the value follows its sources without a copy step. Blocks stay for actions outside what derivation states, such as writes after a value settles.
 
-**Example:** The Claimwick expense list derives its filtered rows with `$derived` from the cached entries and the filter value, with no syncing block between them.
+**Example:** The Storefront expense list derives its filtered rows with `$derived` from the cached entries and the filter value, with no syncing block between them.
 
 **Checked by:** `pnpm eslint` reports `@litespec/no-state-sync-effect` for an `$effect` whose whole body assigns one value into a `$state` variable instead of deriving it.
 
@@ -237,7 +237,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** An implicit page address read lets a global badge follow the wrong view, and a filter axis missing from the key lets one view render another view rows. A total rebuilt client side drifts from the server figure, while the query key and the server projection keep one source for the cache and the figure.
 
-**Example:** The Claimwick expense list passes view, search, from, and to into `listExpensesQueryOptions({ view, search, from, to })` with each value in the query key, and its contact detail reads open items and role straight from the server counterparty projection.
+**Example:** The Storefront expense list passes view, search, from, and to into `listOrdersQueryOptions({ view, search, from, to })` with each value in the query key, and its contact detail reads open items and role straight from the server counterparty projection.
 
 **Reviewed for:** Does any query factory read page address or window location, omit a filter axis from its query key, or recompute a total, balance, open item set, or role the server already projects? Check the query and view modules.
 
@@ -253,7 +253,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** A server page holds only the rows the server sent, so slicing it client side counts the page instead of the result set and hides every later row behind a wrong total. A held dataset has the opposite shape: its client query derives honest filtered, sorted, and paged rows from rows already present, and asking it for a next server page names a page that does not exist.
 
-**Example:** The Claimwick expense list pages on the server, keying its query by view, search, from, and to and binding its pagination to the matched total the server returns, while a small held lookup list pages through `createClientTableQuery` over the rows already loaded, with no load-more props on either side mixed in.
+**Example:** The Storefront expense list pages on the server, keying its query by view, search, from, and to and binding its pagination to the matched total the server returns, while a small held lookup list pages through `createClientTableQuery` over the rows already loaded, with no load-more props on either side mixed in.
 
 **Reviewed for:** Does any screen slice a server page client side and present the slice as the total, pass `hasMore` to a client table query, fetch a whole server list to page it locally, or sort a server page locally while claiming server order? Check the list screens and their query modules.
 
@@ -269,7 +269,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** A load that rejects replaces the whole page with the error surface, which has no retry, no frame and no state of the screen. A caught rejection leaves the cache empty, and the page reads the same query, draws its error state with the trace identifier and offers Try again.
 
-**Example:** The Claimwick expense list load calls `queryClient.query({ queryKey: options.queryKey, queryFn: options.queryFn }).catch(noop)` and returns `{}`, so a failed list read draws the list's error state with its retry command.
+**Example:** The Storefront expense list load calls `queryClient.query({ queryKey: options.queryKey, queryFn: options.queryFn }).catch(noop)` and returns `{}`, so a failed list read draws the list's error state with its retry command.
 
 **Checked by:** `litespec check` reports `prefetch-uncaught` (level S) for a frontend `+page.ts` prefetch call that omits rejection handling.
 
@@ -285,7 +285,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** Hand-written query option wrappers, manual invalidation lists, and duplicated search-parameter parsers drift from use-case inputs, refusal codes, and OpenAPI types whenever the backend contract changes. Generated slices keep query keys, mutation invalidations, exhaustive refusal switches, audience headers, and `searchParameters` defaults synchronized with the records for every screen. A screen that cannot read through its generated slices sets aside this provision through a waiver or a decision record that names the provision, the reason, and the scope, instead of carrying a value that turns generation off.
 
-**Example:** Claimwick's expense list route reads `listExpensesQueryOptions` and `expenseListPermissions` from `src/lib/screens/expense-list/queries.generated.ts` and receives parsed `searchParameters` from its generated `+page.ts` loader.
+**Example:** Storefront's expense list route reads `listOrdersQueryOptions` and `ordersPermissions` from `src/lib/screens/orders/queries.generated.ts` and receives parsed `searchParameters` from its generated `+page.ts` loader.
 
 **Checked by:** `litespec check` reports `sync-drift` (level S) when generated screen slice or loader files are missing or edited away from `litespec sync` output, and `pnpm eslint` reports `@litespec/route-permission-gate` when a route does not pass `{screenBase}Permissions` from `queries.generated.ts` to its permission gate.
 
@@ -301,7 +301,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** Hand-written form states reimplement Zod parsing, route parameter seeding, mutation error mapping, and `leadsTo` href building differently on every screen. Generated runes controllers share one `@tanstack/svelte-form` and `z{Pascal}Body` pipeline, map server RFC 7807 field errors onto fields via `applyFieldProblems`, and keep `leadsToHref()` synchronized with target route parameters.
 
-**Example:** Claimwick's new-expense form calls `createSubmitExpenseForm(queryClient, { extendSchema, applyFieldProblems })` from `src/lib/screens/expense-new/forms.generated.svelte.ts` to add client description trimming on top of `zSubmitExpenseBody` and navigate with `leadsToHref()` after submission.
+**Example:** Storefront's new-expense form calls `createPlaceOrderForm(queryClient, { extendSchema, applyFieldProblems })` from `src/lib/screens/new-order/forms.generated.svelte.ts` to add client description trimming on top of `zPlaceOrderBody` and navigate with `leadsToHref()` after submission.
 
 **Checked by:** `pnpm eslint` reports `@litespec/use-shared-form-creator` for unvalidated `createForm` calls outside `./forms.generated.svelte.ts`, and `litespec check` reports `sync-drift` (level S) when `forms.generated.svelte.ts` diverges from `litespec sync` output.
 
@@ -317,7 +317,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** An import of one locale file freezes every screen in that language for readers of the other languages. One reader entry point gives every route the reader's language, so each label follows a language change with no route edit.
 
-**Example:** The Claimwick expense list reads `const words = readerWords();` and derives `words.current.screens["expense-list"]`, so a Dutch reader sees the list in Dutch and an English reader sees it in English.
+**Example:** The Storefront expense list reads `const words = readerWords();` and derives `words.current.screens["orders"]`, so a Dutch reader sees the list in Dutch and an English reader sees it in English.
 
 **Reviewed for:** Does every scaffolded route read its screen through `readerWords` with no locale file import? Check the route imports under `src/routes`.
 
@@ -333,7 +333,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** When each module invents its own exports, a generated route imports names that no page states. Names from the use case carry the intent through every layer, so each module answers the same imports in the same shape.
 
-**Example:** The Claimwick spending entry point exports `listExpensesQueryOptions`, `toListExpensesRows` with type `ListExpensesRow`, `toListExpensesRecord` with type `ListExpensesRecord`, and the `ReceiptMark` cell component the expense list renders in its receipt column, so the expense list and the expense record read their rows, their record, and their receipt cell from one naming rule.
+**Example:** The Storefront ordering entry point exports `listOrdersQueryOptions`, `toListOrdersRows` with type `ListOrdersRow`, `toListOrdersRecord` with type `ListOrdersRecord`, and the `ReceiptMark` cell component the expense list renders in its receipt column, so the expense list and the expense record read their rows, their record, and their receipt cell from one naming rule.
 
 **Reviewed for:** Does each scaffolded route import only the stated helpers and the named cell components from the module entry point? Check the route imports under `src/routes`.
 
@@ -349,7 +349,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Rationale:** A heuristic that creates every unsupplied identifier hides a missing value behind a random one, so a call needing an existing record sends a new identifier instead of failing. Reading the key states which value the caller creates fresh, so each created value is the retry key and each other missing value fails loud.
 
-**Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant's account from the spending module helper that also reads the expense, so a retried attach carries the same receipt. The library desk session holds the branch the librarian chose, so a generated renew-loan route leaves the branch to the module helper.
+**Example:** The Storefront expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant's account from the ordering module helper that also reads the expense, so a retried attach carries the same receipt. The library desk session holds the branch the librarian chose, so a generated renew-loan route leaves the branch to the module helper.
 
 **Reviewed for:** Does each scaffolded route create only key inputs and fail loud on other unsupplied inputs? Check the route command calls under `src/routes`.
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="300" viewBox="0 0 720 300" role="img" aria-labelledby="frontend-use-case-path-title frontend-use-case-path-desc" font-family="Geist, ui-sans-serif, system-ui, sans-serif">
   <title id="frontend-use-case-path-title">The backend use-case path beside its frontend mirror</title>
-  <desc id="frontend-use-case-path-desc">Three backend segments, Spending, Expenses, and ListExpenses, each with an arrow to its frontend spelling: spending, expenses, and list-expenses. The backend path is Modules/Claimwick.Spending/Application/Expenses/ListExpenses and the frontend path is modules/spending/expenses/list-expenses; the Application layer segment carries no frontend spelling.</desc>
+  <desc id="frontend-use-case-path-desc">Three backend segments, Ordering, Orders, and ListOrders, each with an arrow to its frontend spelling: ordering, orders, and list-orders. The backend path is Modules/Ordering/Storefront.Ordering/Application/Orders/ListOrders and the frontend path is modules/ordering/orders/list-orders; the Application layer segment carries no frontend spelling.</desc>
   <defs>
     <marker id="frontend-use-case-path-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 10 5 0 10z" style="fill: var(--muted-fg, #77706a)" />
@@ -8,7 +8,7 @@
   </defs>
 
   <g style="fill: var(--muted-fg, #77706a)" font-size="12">
-    <text x="30" y="24">Backend: Modules/Claimwick.Spending (PascalCase)</text>
+    <text x="30" y="24">Backend: Modules/Ordering/Storefront.Ordering (PascalCase)</text>
     <text x="410" y="24">Frontend: modules (kebab-case)</text>
     <text x="345" y="58" text-anchor="middle">module</text>
     <text x="345" y="133" text-anchor="middle">aggregate</text>
@@ -32,12 +32,12 @@
   </g>
 
   <g style="fill: var(--fg, #19151c)" font-size="14" font-weight="600" text-anchor="middle">
-    <text x="170" y="89">Spending</text>
-    <text x="170" y="164">Expenses</text>
-    <text x="170" y="239">ListExpenses</text>
-    <text x="550" y="89">spending</text>
-    <text x="550" y="164">expenses</text>
-    <text x="550" y="239">list-expenses</text>
+    <text x="170" y="89">Ordering</text>
+    <text x="170" y="164">Orders</text>
+    <text x="170" y="239">ListOrders</text>
+    <text x="550" y="89">ordering</text>
+    <text x="550" y="164">orders</text>
+    <text x="550" y="239">list-orders</text>
   </g>
   <text x="360" y="284" text-anchor="middle" font-size="12" style="fill: var(--muted-fg, #77706a)">An arrow maps one backend segment to its frontend spelling.</text>
 </svg>

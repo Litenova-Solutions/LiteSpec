@@ -332,9 +332,9 @@
 			value: (row: ExpenseRow) => csvValue(row, column.id)
 		}));
 		const csv = serializeCsv(query.filteredRows, specs);
-		const downloaded = downloadCsv('claimwick-expenses.csv', csv);
+		const downloaded = downloadCsv('storefront-orders.csv', csv);
 		exportStatus = downloaded
-			? 'Exported the filtered expenses to claimwick-expenses.csv.'
+			? 'Exported the filtered rows to storefront-orders.csv.'
 			: 'Export did not start in this browser.';
 	}
 

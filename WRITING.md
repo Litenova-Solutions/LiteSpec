@@ -2,7 +2,7 @@
 
 This card states how LiteSpec itself is written: plainspoken technical prose from one developer to a capable colleague who is new to the topic.
 
-It covers every page under `docs/`, the site under `apps/site/`, the READMEs, the templates, the Claimwick example, and the messages the tools print. Consumer record formatting follows [Record Formats](docs/reference/record-formats.md).
+It covers every page under `docs/`, the site under `apps/site/`, the READMEs, the templates, the Storefront example, and the messages the tools print. Consumer record formatting follows [Record Formats](docs/reference/record-formats.md).
 
 ## Who This Card Serves
 
@@ -12,14 +12,14 @@ You help that reader understand something or finish a task. You do not try to ma
 
 ## The Eight Rules
 
-1. **Lead with the answer.** Start with the task, the decision, or the fact, then give the reason and one concrete Claimwick example.
+1. **Lead with the answer.** Start with the task, the decision, or the fact, then give the reason and one concrete Storefront example.
 2. **Write for the cold reader.** Name who the page concerns and what is at stake in the first lines, before any pointer to another page.
 3. **Name the actor and the act.** Put the doer first, in the active voice and the present tense, with ordinary technical verbs.
 4. **Use literal domain words.** Use the glossary term for each concept, define a new term where it first appears, and avoid figures of speech.
 5. **State what the reader can check.** Give the observable behavior, the exact path, command, or value, and the limit, instead of praise for the feature.
 6. **Keep one idea in each paragraph.** Hold two to four sentences per paragraph, keep each paragraph on one line in Markdown, and use a list only for truly parallel items.
 7. **Keep normative strength intact.** Never soften a requirement into advice, never harden advice into a requirement, and never drop a condition when you shorten a sentence.
-8. **Show one Claimwick example per rule.** Place the example beside the rule it clarifies, using names and figures from the cast or from a cited record.
+8. **Show one Storefront example per rule.** Place the example beside the rule it clarifies, using names and figures from the cast or from a cited record.
 
 ## Replace Stilted Phrasing
 
@@ -50,33 +50,33 @@ Pick the replacement that fits the sentence: `references`, `uses`, and `depends 
 
 Before (stilted, 12 lines):
 
-> The approval chain gains a home in the spending module and refuses other folders.
-> It seamlessly unlocks the power of accountable reimbursement and instantly routes each claim.
-> The homes of records hold the values the policy speaks, and names no late claim.
+> The refund workflow gains a home in the ordering module and refuses other folders.
+> It seamlessly unlocks the power of accountable commerce and instantly routes each order.
+> The homes of records hold the values the policy speaks, and names no stale order.
 > This robust and comprehensive solution ensures alignment between intent and implementation.
 > It is not just fast; it is effortless. Not slow. Not manual. Just streamlined.
-> In today's rapidly evolving landscape, approvers effortlessly spot every late expense.
-> The module provides visibility into the facilitation of the creation of reminders.
+> In today's rapidly evolving landscape, clerks effortlessly spot every unconfirmed order.
+> The module provides visibility into the facilitation of the creation of refunds.
 > Without these rules, every team invents its own structure from scratch.
-> Let's dive in: the chain performs validation of each receipt thresholdPolicy check.
+> Let's dive in: the workflow performs validation of each refund capPolicy check.
 > It matters because the figures must be correct and the process must be sound.
-> This page explains the parts, layers, tools, and conventions that make up approvals.
+> This page explains the parts, layers, tools, and conventions that make up ordering.
 > A team rarely adopts a whole standard on day one, and a big-bang switch stalls real work.
 
 After (plainspoken, 10 lines):
 
-> An approver clears each Claimwick expense within five business days of submission.
-> The approval chain lives in the spending module, beside the use case that runs it.
+> A fulfillment clerk confirms each Storefront order before shipping or issuing a refund.
+> The refund rule lives in the ordering module, beside the order aggregate that enforces it.
 > `litespec sync --scaffold` writes one slice per use case; `litespec sync` copies record data into generated constants.
-> A claim above EUR 25 carries a receipt; without one, the submit step is refused with `receipt-missing`.
-> The approver sees each waiting claim with the number of business days it has waited.
-> A reminder goes out after three business days of waiting, and states the claim and the next step.
-> Only the spending module reads the policy threshold; other modules ask it through its public query.
+> An order placed at EUR 100.00 net with 21% VAT captures EUR 121.00 gross; any refund above the remaining gross balance is refused with `order-refund-exceeds-total`.
+> The clerk sees each order with its net subtotal, VAT, gross total, and cumulative refunded amount.
+> A partial refund keeps the order confirmed until cumulative refunds equal the captured gross total.
+> Only the ordering module reads `OrderingOptions`; other modules ask it through its public query.
 > Start with Intent and Behavior, then add Implementation and Proof when the team is ready.
 > You write the rule once in C# and YAML; the generated reference and the site restate it from there.
-> This page states where approval rules live, what each rule requires, and one Claimwick example.
+> This page states where ordering rules live, what each rule requires, and one Storefront example.
 
-The second version keeps every condition (five days, EUR 25, three days, one file per use case) and drops the praise, the slogans, and the figures of speech.
+The second version keeps every condition (EUR 100.00 net, 21% VAT, EUR 121.00 gross, one file per use case) and drops the praise, the slogans, and the figures of speech.
 
 ## Full Rewrite Workflow
 

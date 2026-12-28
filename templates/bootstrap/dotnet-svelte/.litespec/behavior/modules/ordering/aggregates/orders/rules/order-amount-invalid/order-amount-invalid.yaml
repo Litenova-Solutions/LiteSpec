@@ -1,0 +1,10 @@
+type: rule
+id: rule/order.order-amount-invalid
+title: Order Amount Invalid
+kind: invariant
+statement: Every order subtotal and refund amount must be strictly greater than zero.
+governs:
+- aggregate/ordering.order
+- use-case/ordering.place-order
+- use-case/ordering.refund-order
+refusal: refusal/ordering.order-amount-invalid

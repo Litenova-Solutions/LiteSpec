@@ -39,7 +39,7 @@
         IL2091: the compilation the semantic backend reader builds reaches five generic
         annotation warnings inside Roslyn itself (pooled delegate callbacks and the lazy
         initializer), which no caller can annotate away. The native and framework builds
-        report identical findings on Claimwick in both reader modes and on a larger project
+        report identical findings on Storefront in both reader modes and on a larger project
         in semantic mode, so the warnings mark no behavior the CLI uses.
     -->
     <PropertyGroup>

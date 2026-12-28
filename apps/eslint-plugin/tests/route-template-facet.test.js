@@ -14,8 +14,8 @@ const svelte = {
 };
 
 const contract = `export const screens = {
-  "screen/claimwick-app.expense-list": {
-    id: "screen/claimwick-app.expense-list",
+  "screen/storefront-web.expense-list": {
+    id: "screen/storefront-web.expense-list",
     route: "/expenses",
     template: "ListPage",
     href: (): string => "/expenses",
@@ -40,20 +40,20 @@ describe("route-template facet suffix", () => {
     ruleTester.run("route-template", routeTemplate, {
       valid: [
         {
-          code: `${markOf("screen/claimwick-app.expense-list#list")}<ListPage title="Expenses" />`,
+          code: `${markOf("screen/storefront-web.expense-list#list")}<ListPage title="Expenses" />`,
           filename: expenses,
           languageOptions: svelte,
         },
       ],
       invalid: [
         {
-          code: `${markOf("screen/claimwick-app.unknown#foo")}<p>Unknown</p>`,
+          code: `${markOf("screen/storefront-web.unknown#foo")}<p>Unknown</p>`,
           filename: path.join(root, "src", "routes", "unknown", "+page.svelte"),
           languageOptions: svelte,
           errors: [
             {
               messageId: "missingScreenEntry",
-              data: { route: "unknown", screen: "screen/claimwick-app.unknown" },
+              data: { route: "unknown", screen: "screen/storefront-web.unknown" },
             },
           ],
         },

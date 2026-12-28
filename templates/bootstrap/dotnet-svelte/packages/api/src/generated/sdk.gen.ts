@@ -1,10 +1,11 @@
 import type {
-  ApproveExpenseClaimResponse,
-  DraftExpenseClaimRequest,
-  DraftExpenseClaimResponse,
-  ListExpenseClaimsResponseItem,
+  ConfirmOrderResponse,
+  ListOrdersResponseItem,
+  PlaceOrderRequest,
+  PlaceOrderResponse,
   ProblemDetails,
-  SubmitExpenseClaimResponse,
+  RefundOrderRequest,
+  RefundOrderResponse,
 } from './types.gen.js';
 
 export type ApiResult<T> =
@@ -31,34 +32,36 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<ApiResul
   return { ok: false, problem };
 }
 
-export function listExpenseClaims(baseUrl = ''): Promise<ApiResult<ListExpenseClaimsResponseItem[]>> {
-  return requestJson<ListExpenseClaimsResponseItem[]>(`${baseUrl}/api/spending/claims`);
+export function listOrders(baseUrl = ''): Promise<ApiResult<ListOrdersResponseItem[]>> {
+  return requestJson<ListOrdersResponseItem[]>(`${baseUrl}/api/ordering/orders`);
 }
 
-export function draftExpenseClaim(
-  body: DraftExpenseClaimRequest,
+export function placeOrder(
+  body: PlaceOrderRequest,
   baseUrl = '',
-): Promise<ApiResult<DraftExpenseClaimResponse>> {
-  return requestJson<DraftExpenseClaimResponse>(`${baseUrl}/api/spending/claims`, {
+): Promise<ApiResult<PlaceOrderResponse>> {
+  return requestJson<PlaceOrderResponse>(`${baseUrl}/api/ordering/orders`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
 }
 
-export function submitExpenseClaim(
-  claimId: string,
+export function confirmOrder(
+  orderId: string,
   baseUrl = '',
-): Promise<ApiResult<SubmitExpenseClaimResponse>> {
-  return requestJson<SubmitExpenseClaimResponse>(`${baseUrl}/api/spending/claims/${claimId}/submit`, {
+): Promise<ApiResult<ConfirmOrderResponse>> {
+  return requestJson<ConfirmOrderResponse>(`${baseUrl}/api/ordering/orders/${orderId}/confirm`, {
     method: 'POST',
   });
 }
 
-export function approveExpenseClaim(
-  claimId: string,
+export function refundOrder(
+  orderId: string,
+  body: RefundOrderRequest,
   baseUrl = '',
-): Promise<ApiResult<ApproveExpenseClaimResponse>> {
-  return requestJson<ApproveExpenseClaimResponse>(`${baseUrl}/api/spending/claims/${claimId}/approve`, {
+): Promise<ApiResult<RefundOrderResponse>> {
+  return requestJson<RefundOrderResponse>(`${baseUrl}/api/ordering/orders/${orderId}/refund`, {
     method: 'POST',
+    body: JSON.stringify(body),
   });
 }

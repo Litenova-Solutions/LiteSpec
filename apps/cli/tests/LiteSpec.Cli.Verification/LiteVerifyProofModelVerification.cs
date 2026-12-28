@@ -18,12 +18,12 @@ public sealed class LiteVerifyProofModelVerification
             var resultsDir = Path.Combine(root, "TestResults");
             Directory.CreateDirectory(resultsDir);
             File.WriteAllText(
-                Path.Combine(resultsDir, "spending.liteverify.json"),
+                Path.Combine(resultsDir, "ordering.liteverify.json"),
                 """
                 {
                   "schemaVersion": 1,
                   "generatedAtUtc": "2026-12-28T10:15:00.0000000Z",
-                  "assembly": "Claimwick.Spending.Verification",
+                  "assembly": "Storefront.Ordering.Verification",
                   "summary": {
                     "total": 2,
                     "passed": 1,
@@ -34,13 +34,13 @@ public sealed class LiteVerifyProofModelVerification
                   },
                   "results": [
                     {
-                      "id": "Claimwick.Spending.Verification.Theorems.VatTheorems.VatIsNonNegative",
+                      "id": "Storefront.Ordering.Verification.Theorems.OrderMathTheorems.VatIsNonNegative",
                       "displayName": "VatIsNonNegative",
                       "kind": "Theorem",
-                      "tags": ["proves:rule/spending/vat-rounding"],
-                      "assembly": "Claimwick.Spending.Verification",
-                      "namespace": "Claimwick.Spending.Verification.Theorems",
-                      "typeName": "VatTheorems",
+                      "tags": ["proves:rule/order.vat-and-total-calculation"],
+                      "assembly": "Storefront.Ordering.Verification",
+                      "namespace": "Storefront.Ordering.Verification.Theorems",
+                      "typeName": "OrderMathTheorems",
                       "methodName": "VatIsNonNegative",
                       "isolationMode": "None",
                       "fixtureType": null,
@@ -54,16 +54,16 @@ public sealed class LiteVerifyProofModelVerification
                       "shrinkSteps": 0,
                       "traceLines": [],
                       "counterexample": null,
-                      "location": { "file": "VatTheorems.cs", "line": 12 }
+                      "location": { "file": "OrderMathTheorems.cs", "line": 12 }
                     },
                     {
-                      "id": "Claimwick.Spending.Verification.Properties.VatProperties.VatMatchesFormula",
+                      "id": "Storefront.Ordering.Verification.Properties.OrderMathProperties.VatMatchesFormula",
                       "displayName": "VatMatchesFormula",
                       "kind": "Property",
-                      "tags": ["proves:rule/spending/vat-rounding"],
-                      "assembly": "Claimwick.Spending.Verification",
-                      "namespace": "Claimwick.Spending.Verification.Properties",
-                      "typeName": "VatProperties",
+                      "tags": ["proves:rule/order.vat-and-total-calculation"],
+                      "assembly": "Storefront.Ordering.Verification",
+                      "namespace": "Storefront.Ordering.Verification.Properties",
+                      "typeName": "OrderMathProperties",
                       "methodName": "VatMatchesFormula",
                       "isolationMode": "None",
                       "fixtureType": null,
@@ -77,7 +77,7 @@ public sealed class LiteVerifyProofModelVerification
                       "shrinkSteps": 4,
                       "traceLines": [],
                       "counterexample": { "amount": "100" },
-                      "location": { "file": "VatProperties.cs", "line": 22 }
+                      "location": { "file": "OrderMathProperties.cs", "line": 22 }
                     }
                   ]
                 }
@@ -92,11 +92,11 @@ public sealed class LiteVerifyProofModelVerification
             Expect.That(run.Passed).IsEqualTo(1);
             Expect.That(run.Failed).IsEqualTo(1);
             Expect.That(run.Date).IsEqualTo("2026-12-28");
-            Expect.That(run.OutcomeByMethod["Claimwick.Spending.Verification.Theorems.VatTheorems.VatIsNonNegative"]).IsEqualTo("Passed");
-            Expect.That(run.OutcomeByMethod["Claimwick.Spending.Verification.Properties.VatProperties.VatMatchesFormula"]).IsEqualTo("Failed");
-            Expect.That(run.OutcomeByScenario["rule/spending/vat-rounding"]).IsEqualTo("Failed");
+            Expect.That(run.OutcomeByMethod["Storefront.Ordering.Verification.Theorems.OrderMathTheorems.VatIsNonNegative"]).IsEqualTo("Passed");
+            Expect.That(run.OutcomeByMethod["Storefront.Ordering.Verification.Properties.OrderMathProperties.VatMatchesFormula"]).IsEqualTo("Failed");
+            Expect.That(run.OutcomeByScenario["rule/order.vat-and-total-calculation"]).IsEqualTo("Failed");
 
-            var propRecord = run.LiteVerifyByMethod["Claimwick.Spending.Verification.Properties.VatProperties.VatMatchesFormula"];
+            var propRecord = run.LiteVerifyByMethod["Storefront.Ordering.Verification.Properties.OrderMathProperties.VatMatchesFormula"];
             Expect.That(propRecord.Kind).IsEqualTo("Property");
             Expect.That(propRecord.Runs).IsEqualTo(200);
             Expect.That(propRecord.Outcome).IsEqualTo("Falsified");
@@ -156,7 +156,7 @@ public sealed class LiteVerifyProofModelVerification
             """
             schemaVersion: 2
             project:
-              name: Claimwick
+              name: Storefront
             size: small
             shape: server
             stacks:
@@ -170,10 +170,10 @@ public sealed class LiteVerifyProofModelVerification
     private static string CreateContractWorkspace(bool strongProofs)
     {
         var root = Path.Combine(Path.GetTempPath(), $"litespec-fit-{Guid.NewGuid():N}");
-        var moduleDir = Path.Combine(root, ".litespec", "behavior", "modules", "spending");
+        var moduleDir = Path.Combine(root, ".litespec", "behavior", "modules", "ordering");
         var rulesDir = Path.Combine(moduleDir, "rules");
         var aggDir = Path.Combine(moduleDir, "aggregates");
-        var testsDir = Path.Combine(root, "apps", "api", "Modules", "Spending", "Claimwick.Spending.Verification");
+        var testsDir = Path.Combine(root, "apps", "api", "Modules", "Ordering", "Storefront.Ordering.Verification");
 
         Directory.CreateDirectory(rulesDir);
         Directory.CreateDirectory(aggDir);
@@ -184,7 +184,7 @@ public sealed class LiteVerifyProofModelVerification
             """
             schemaVersion: 2
             project:
-              name: Claimwick
+              name: Storefront
             size: small
             shape: server
             stacks:
@@ -197,7 +197,7 @@ public sealed class LiteVerifyProofModelVerification
               docs: .litespec
               behaviorDocs: .litespec/behavior
               testRoots:
-              - apps/api/Modules/Spending/Claimwick.Spending.Verification
+              - apps/api/Modules/Ordering/Storefront.Ordering.Verification
               testResults: TestResults
             """);
 
@@ -205,114 +205,114 @@ public sealed class LiteVerifyProofModelVerification
             Path.Combine(moduleDir, "module.yaml"),
             """
             type: module
-            id: module/spending
-            title: Spending
-            summary: Tracks employee expense claims.
+            id: module/ordering
+            title: Ordering
+            summary: Tracks customer orders, VAT totals, and capped refunds.
             """);
 
         File.WriteAllText(
-            Path.Combine(aggDir, "expense-claim.yaml"),
+            Path.Combine(aggDir, "order.yaml"),
             """
             type: aggregate
-            id: aggregate/spending.expense-claim
-            title: Expense Claim
-            summary: Tracks one expense claim lifecycle.
+            id: aggregate/ordering.order
+            title: Order
+            summary: Tracks one customer order lifecycle.
             states:
             - name: Draft
-              meaning: Prepared claim.
-            - name: Submitted
-              meaning: Submitted claim.
-            - name: Approved
-              meaning: Approved claim.
+              meaning: Placed order awaiting confirmation.
+            - name: Confirmed
+              meaning: Confirmed order eligible for refunds.
+            - name: Refunded
+              meaning: Fully refunded order.
             """);
 
         File.WriteAllText(
-            Path.Combine(rulesDir, "total-calculation.yaml"),
+            Path.Combine(rulesDir, "vat-calculation.yaml"),
             """
             type: rule
-            id: rule/expense-claim.total-calculation
-            title: Total Calculation
+            id: rule/order.vat-calculation
+            title: VAT Calculation
             kind: calculation
-            statement: Claim total equals the sum of its line amounts.
+            statement: Order gross total equals subtotal plus half-up VAT.
             governs:
-            - aggregate/spending.expense-claim
+            - aggregate/ordering.order
             """);
 
         File.WriteAllText(
-            Path.Combine(rulesDir, "no-double-approval.yaml"),
+            Path.Combine(rulesDir, "no-over-refund.yaml"),
             """
             type: rule
-            id: rule/expense-claim.no-double-approval
-            title: No Double Approval
+            id: rule/order.no-over-refund
+            title: No Over Refund
             kind: atomicity
-            statement: Concurrent approvals leave exactly one approved decision.
+            statement: Concurrent refunds never exceed the order gross total.
             governs:
-            - aggregate/spending.expense-claim
+            - aggregate/ordering.order
             """);
 
         File.WriteAllText(
-            Path.Combine(rulesDir, "positive-balance.yaml"),
+            Path.Combine(rulesDir, "positive-gross-total.yaml"),
             """
             type: rule
-            id: rule/expense-claim.positive-balance
-            title: Positive Balance
+            id: rule/order.positive-gross-total
+            title: Positive Gross Total
             kind: invariant
-            statement: Approved claims always carry a positive amount.
+            statement: Confirmed orders always carry a strictly positive gross total.
             governs:
-            - aggregate/spending.expense-claim
+            - aggregate/ordering.order
             """);
 
         var testCode = strongProofs
             ? """
-              namespace Claimwick.Spending.Verification;
+              namespace Storefront.Ordering.Verification;
 
-              public sealed class SpendingProofs
+              public sealed class OrderingProofs
               {
-                  /// <proves>rule/expense-claim.total-calculation</proves>
+                  /// <proves>rule/order.vat-calculation</proves>
                   [Theorem]
-                  public static void TotalCalculationTheorem() => SmtSolver.Prove(() => true);
+                  public static void VatCalculationTheorem() => SmtSolver.Prove(() => true);
 
-                  /// <proves>rule/expense-claim.total-calculation</proves>
+                  /// <proves>rule/order.vat-calculation</proves>
                   [Property(Cases = 200)]
-                  public static void TotalCalculationProperty(int amount) => Expect.That(ExpenseClaim.Calculate(amount)).IsEqualTo(amount);
+                  public static void VatCalculationProperty(int amount) => Expect.That(Order.Calculate(amount)).IsEqualTo(amount);
 
-                  /// <proves>rule/expense-claim.no-double-approval</proves>
+                  /// <proves>rule/order.no-over-refund</proves>
                   [Test]
-                  [UseFixture<SpendingDbFixture>(Isolation = IsolationMode.ClonedDatabase)]
-                  public static async Task ConcurrentApprovalRaceAsync(SpendingDbFixture db)
+                  [UseFixture<OrderingDbFixture>(Isolation = IsolationMode.ClonedDatabase)]
+                  public static async Task ConcurrentRefundRaceAsync(OrderingDbFixture db)
                   {
-                      var results = await Verify.RaceAsync(2, _ => db.ApproveAsync());
+                      var results = await Verify.RaceAsync(2, _ => db.RefundAsync());
                       Expect.That(results.Count).IsEqualTo(2);
                   }
 
-                  /// <proves>rule/expense-claim.positive-balance</proves>
+                  /// <proves>rule/order.positive-gross-total</proves>
                   [Simulation(Runs = 100)]
-                  public static async Task PositiveBalanceSimulationAsync()
+                  public static async Task PositiveGrossTotalSimulationAsync()
                   {
-                      await StateMachine.For(() => new ExpenseClaim()).RunAsync();
+                      await StateMachine.For(() => new Order()).RunAsync();
                   }
               }
               """
             : """
-              namespace Claimwick.Spending.Verification;
+              namespace Storefront.Ordering.Verification;
 
-              public sealed class WeakSpendingProofs
+              public sealed class WeakOrderingProofs
               {
-                  /// <proves>rule/expense-claim.total-calculation</proves>
+                  /// <proves>rule/order.vat-calculation</proves>
                   [Test]
-                  public static void TotalCalculationExample() => Expect.That(ExpenseClaim.Calculate(10)).IsEqualTo(10);
+                  public static void VatCalculationExample() => Expect.That(Order.Calculate(10)).IsEqualTo(10);
 
-                  /// <proves>rule/expense-claim.no-double-approval</proves>
+                  /// <proves>rule/order.no-over-refund</proves>
                   [Test]
-                  public static void SequentialApprovalExample() => Expect.That(ExpenseClaim.ApproveOnce()).IsTrue();
+                  public static void SequentialRefundExample() => Expect.That(Order.RefundOnce()).IsTrue();
 
-                  /// <proves>rule/expense-claim.positive-balance</proves>
+                  /// <proves>rule/order.positive-gross-total</proves>
                   [Test]
-                  public static void SingleBalanceExample() => Expect.That(ExpenseClaim.ApprovedAmount()).IsEqualTo(100);
+                  public static void SingleGrossTotalExample() => Expect.That(Order.GrossAmount()).IsEqualTo(100);
               }
               """;
 
-        File.WriteAllText(Path.Combine(testsDir, "SpendingProofs.cs"), testCode);
+        File.WriteAllText(Path.Combine(testsDir, "OrderingProofs.cs"), testCode);
         return root;
     }
 }

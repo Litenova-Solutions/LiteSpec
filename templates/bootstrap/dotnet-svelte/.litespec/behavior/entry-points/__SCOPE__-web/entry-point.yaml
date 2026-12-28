@@ -1,19 +1,10 @@
 type: entry-point
 id: entry-point/__SCOPE__-web
 title: __PROJECT__ Web
-summary: Browser workspace for drafting, submitting, and approving expense claims.
+summary: Browser workspace for placing orders, confirming drafts, and issuing capped partial or full refunds.
 kind: browser
+audience:
+- actor/customer
+- actor/operator
 authentication:
 - session
-audience:
-- actor/employee
-- actor/approver
-anonymous: redirect-auth
-voice: __PROJECT__ addresses employees and approvers plainly and names the next action on every screen.
-navigation:
-- name: Spending
-  items:
-  - label: Expense Claims
-    screen: screen/__SCOPE__-web.expense-claims
-  - label: New Claim
-    screen: screen/__SCOPE__-web.new-expense-claim

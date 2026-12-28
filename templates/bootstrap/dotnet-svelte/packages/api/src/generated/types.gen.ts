@@ -1,36 +1,45 @@
-export interface DraftExpenseClaimRequest {
-  title: string;
-  amount: number;
+export interface PlaceOrderRequest {
+  reference: string;
+  subtotal: number;
   currencyCode?: string;
-  receiptReference?: string | null;
 }
 
-export interface DraftExpenseClaimResponse {
-  claimId: string;
-  title: string;
+export interface PlaceOrderResponse {
+  orderId: string;
+  reference: string;
+  vatAmount: number;
+  grossTotal: number;
   state: string;
 }
 
-export interface SubmitExpenseClaimResponse {
-  claimId: string;
+export interface ConfirmOrderResponse {
+  orderId: string;
   state: string;
-  submittedAt: string;
+  confirmedAt: string;
 }
 
-export interface ApproveExpenseClaimResponse {
-  claimId: string;
-  state: string;
-  approvedAt: string;
-}
-
-export interface ListExpenseClaimsResponseItem {
-  claimId: string;
-  title: string;
+export interface RefundOrderRequest {
   amount: number;
-  currency: string;
-  receiptReference: string;
+}
+
+export interface RefundOrderResponse {
+  orderId: string;
   state: string;
-  draftedAt: string;
+  refundedAmount: number;
+  remainingRefundable: number;
+  refundedAt: string;
+}
+
+export interface ListOrdersResponseItem {
+  orderId: string;
+  reference: string;
+  subtotal: number;
+  vatAmount: number;
+  grossTotal: number;
+  refundedAmount: number;
+  currency: string;
+  state: string;
+  placedAt: string;
 }
 
 export interface ProblemDetails {

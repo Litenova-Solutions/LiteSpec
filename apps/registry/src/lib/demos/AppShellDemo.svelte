@@ -36,10 +36,10 @@
 		stress
 			? [
 					'Registry App: Complete Workspace and Library Services',
-					'Claimwick Expenses: Quarterly Submissions',
+					'Storefront Orders: Quarterly Summary',
 					'Library: Members and Loans'
 				]
-			: ['Registry App', 'Claimwick Expenses', 'Library']
+			: ['Registry App', 'Storefront Orders', 'Library']
 	);
 
 	const currentWorkspace = $derived(workspaceNames[workspaceIndex] ?? workspaceNames[0]);

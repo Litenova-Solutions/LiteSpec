@@ -72,7 +72,7 @@
 
 	const labels = $derived(dutch ? labelsNl : labelsEn);
 
-	// Library events and Claimwick reimbursement dates: all-day and multi-day items, several items on one day, a timed item with no end, and a timed item that ends at midnight.
+	// Library events and Storefront fulfillment dates: all-day and multi-day items, several items on one day, a timed item with no end, and a timed item that ends at midnight.
 	const items = $derived<CalendarItem[]>([
 		{
 			id: 'lib-reading',

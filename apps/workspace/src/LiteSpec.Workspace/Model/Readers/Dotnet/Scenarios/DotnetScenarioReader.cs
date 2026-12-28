@@ -19,7 +19,7 @@ namespace LiteSpec.Cli.Model.Readers.Dotnet.Scenarios;
 /// </summary>
 sealed class DotnetScenarioReader : IScenarioReader
 {
-    /// <summary>Returns true when a test root belongs to <paramref name="onlyModule" /> (for example <c>Claimwick.Billing.Verification</c>).</summary>
+    /// <summary>Returns true when a test root belongs to <paramref name="onlyModule" /> (for example <c>Storefront.Ordering.Verification</c>).</summary>
     /// <param name="root">The test root directory path.</param>
     /// <param name="onlyModule">The target module name.</param>
     /// <returns>True when the test root matches <paramref name="onlyModule" />; otherwise false.</returns>

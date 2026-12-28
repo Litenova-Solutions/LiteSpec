@@ -11,7 +11,7 @@ const svelte = {
 };
 
 const mark = `<script module lang="ts">
-  export const litespec = { implements: "screen/claimwick-app.expense-list" } as const;
+  export const litespec = { implements: "screen/storefront-web.expense-list" } as const;
 </script>
 
 `;

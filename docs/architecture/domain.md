@@ -8,26 +8,29 @@ Organize Domain by aggregate and Ubiquitous Language concept, never by technical
 
 ```text
 Domain/
-  ExpenseClaims/
-    ExpenseClaim.cs                 # AggregateRoot<ExpenseClaimId>
-    IExpenseClaimRepository.cs      # Single aggregate repository interface
-    ReceiptReference.cs             # Single-file IValueObject beside the root
-    ExpenseClaimLines/              # Multi-file polymorphic union or child entity concept
-      ExpenseClaimLine.cs
-      ExpenseClaimMileageLine.cs
-      ExpenseClaimReceiptLine.cs
+  Orders/
+    Order.cs                       # AggregateRoot<OrderId>
+    IOrderRepository.cs            # Single aggregate repository interface
+    OrderReference.cs              # Single-file IValueObject beside the root
+    OrderTotals.cs                 # Single-file IValueObject beside the root
+    OrderLines/                    # Multi-file polymorphic union or child entity concept
+      OrderLine.cs
+      OrderPhysicalLine.cs
+      OrderDigitalLine.cs
     States/
-      ExpenseClaimState.cs          # Abstract IDomainState union
-      ExpenseClaimDraftState.cs     # Sealed case
-      ExpenseClaimSubmittedState.cs # Sealed case
-      ExpenseClaimApprovedState.cs  # Sealed case
+      OrderState.cs                # Abstract IDomainState union
+      OrderDraftState.cs           # Sealed case
+      OrderConfirmedState.cs       # Sealed case
+      OrderRefundedState.cs        # Sealed case
     Events/
-      ExpenseClaimSubmittedDomainEvent.cs
+      OrderPlacedDomainEvent.cs
+      OrderConfirmedDomainEvent.cs
+      OrderRefundedDomainEvent.cs
     Exceptions/
-      ExpenseClaimNotDraftDomainException.cs
-      ExpenseClaimReceiptMissingDomainException.cs
-  ApprovalPolicy/                   # Module-shared concept used by 2+ aggregates
-    ApprovalPeriod.cs
+      OrderNotFoundDomainException.cs
+      OrderRefundExceedsTotalDomainException.cs
+  Tax/                             # Module-shared concept used by 2+ aggregates
+    TaxPeriod.cs
 ```
 
 Never create `ValueObjects/`, `Values/`, or `Entities/` folders (`LS2103`). Prefix every aggregate-owned type with its root name (`LS1022`). Keep shared Kernel contracts (`AggregateRoot<T>`, `Entity<T>`, `IDomainEvent`, `DomainException`, `Money`) declared once in the Kernel assembly (`LS1026`).

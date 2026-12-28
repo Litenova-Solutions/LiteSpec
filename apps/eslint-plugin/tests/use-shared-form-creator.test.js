@@ -15,17 +15,17 @@ describe("use-shared-form-creator", () => {
     ruleTester.run("use-shared-form-creator", useSharedFormCreator, {
       valid: [
         {
-          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@claimwick/api/zod";\nconst form = createExpenseForm(zCreateExpenseRequest);</script><form method="post"><input name="note" /></form>`,
+          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@storefront/api/zod";\nconst form = createExpenseForm(zCreateExpenseRequest);</script><form method="post"><input name="note" /></form>`,
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
         },
         {
-          code: `<script lang="ts">import { superForm } from "#lib/app/form.ts";\nimport { CreateExpenseSchema } from "@claimwick/api/schemas";\nconst form = superForm(data.form, { validators: zod4(CreateExpenseSchema) });</script><form method="post"><input name="note" /></form>`,
+          code: `<script lang="ts">import { superForm } from "#lib/app/form.ts";\nimport { CreateExpenseSchema } from "@storefront/api/schemas";\nconst form = superForm(data.form, { validators: zod4(CreateExpenseSchema) });</script><form method="post"><input name="note" /></form>`,
           filename: "src/lib/screens/expense-record/view.svelte",
           languageOptions: svelte,
         },
         {
-          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@claimwick/api/zod";\nconst schema = zCreateExpenseRequest.extend({ note: zCreateExpenseRequest.shape.note.min(1) });\nconst form = createExpenseForm(schema);</script><form method="post"><Button onclick={() => submitMutation.mutate(form.values)}>Save</Button></form>`,
+          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@storefront/api/zod";\nconst schema = zCreateExpenseRequest.extend({ note: zCreateExpenseRequest.shape.note.min(1) });\nconst form = createExpenseForm(schema);</script><form method="post"><Button onclick={() => submitMutation.mutate(form.values)}>Save</Button></form>`,
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
         },
@@ -66,13 +66,13 @@ describe("use-shared-form-creator", () => {
           errors: [{ messageId: "missingFormSchema" }],
         },
         {
-          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@claimwick/api/zod";</script><form method="post"><input name="note" /></form>`,
+          code: `<script lang="ts">import { createExpenseForm } from "#lib/app/form.ts";\nimport { zCreateExpenseRequest } from "@storefront/api/zod";</script><form method="post"><input name="note" /></form>`,
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
           errors: [{ messageId: "missingFormSchema" }],
         },
         {
-          code: `<script lang="ts">import { z } from "zod";\nimport { zCreateExpenseRequest } from "@claimwick/api/zod";\nimport { createExpenseForm } from "#lib/app/form.ts";\nconst localSchema = z.object({ note: z.string() });\nconst form = createExpenseForm(localSchema);</script><form method="post"><input name="note" /></form>`,
+          code: `<script lang="ts">import { z } from "zod";\nimport { zCreateExpenseRequest } from "@storefront/api/zod";\nimport { createExpenseForm } from "#lib/app/form.ts";\nconst localSchema = z.object({ note: z.string() });\nconst form = createExpenseForm(localSchema);</script><form method="post"><input name="note" /></form>`,
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
           errors: [{ messageId: "missingFormSchema" }],
@@ -84,7 +84,7 @@ describe("use-shared-form-creator", () => {
           errors: [{ messageId: "missingFormSchema" }],
         },
         {
-          code: `<script lang="ts">import type { CreateExpense } from "@claimwick/api/zod";\nimport { createExpenseForm } from "#lib/app/form.ts";\nconst form = createExpenseForm();</script><form method="post"><input name="note" /></form>`,
+          code: `<script lang="ts">import type { CreateExpense } from "@storefront/api/zod";\nimport { createExpenseForm } from "#lib/app/form.ts";\nconst form = createExpenseForm();</script><form method="post"><input name="note" /></form>`,
           filename: "src/routes/expenses/+page.svelte",
           languageOptions: svelte,
           errors: [{ messageId: "missingFormSchema" }],
@@ -140,12 +140,12 @@ describe("use-shared-form-creator", () => {
     ruleTester.run("use-shared-form-creator", useSharedFormCreator, {
       valid: [
         {
-          code: `import { createForm } from "@tanstack/svelte-form";\nimport { zSubmitExpenseBody } from "@claimwick/api/zod";\nexport const form = createForm({ schema: zSubmitExpenseBody });`,
+          code: `import { createForm } from "@tanstack/svelte-form";\nimport { zSubmitExpenseBody } from "@storefront/api/zod";\nexport const form = createForm({ schema: zSubmitExpenseBody });`,
           filename: "src/lib/screens/submit-expense/form.svelte.ts",
           languageOptions: typescript,
         },
         {
-          code: `import { createForm } from "@tanstack/svelte-form";\nimport { zSubmitExpenseBody } from "@claimwick/api/zod";\nconst schema = zSubmitExpenseBody.extend({ note: zSubmitExpenseBody.shape.note.min(1) });\nexport const form = createForm({ schema });`,
+          code: `import { createForm } from "@tanstack/svelte-form";\nimport { zSubmitExpenseBody } from "@storefront/api/zod";\nconst schema = zSubmitExpenseBody.extend({ note: zSubmitExpenseBody.shape.note.min(1) });\nexport const form = createForm({ schema });`,
           filename: "src/lib/modules/spending/submit-expense/form.svelte.ts",
           languageOptions: typescript,
         },

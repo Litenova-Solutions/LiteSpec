@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "__PROJECT__ web app for drafting, submitting, and approving employee expense claims.",
+  "description": "__PROJECT__ web app for placing, confirming, and refunding customer orders.",
   "packageManager": "pnpm@11.28.5",
   "imports": {
     "#lib/*": "./src/lib/*"

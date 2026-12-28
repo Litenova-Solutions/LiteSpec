@@ -14,8 +14,8 @@ const svelte = {
 };
 
 const contract = `export const screens = {
-  "screen/claimwick-app.expense-list": {
-    id: "screen/claimwick-app.expense-list",
+  "screen/storefront-web.expense-list": {
+    id: "screen/storefront-web.expense-list",
     route: "/expenses",
     template: "ListPage",
     permissions: ["permission/list-expenses"] as const,
@@ -40,21 +40,21 @@ describe("route-permission-gate facet suffix", () => {
     ruleTester.run("route-permission-gate", routePermissionGate, {
       valid: [
         {
-          code: `${markOf("screen/claimwick-app.expense-list#x")}<script>const allowed = hasPermission("permission/list-expenses");</script>{#if allowed}<ListPage />{/if}`,
+          code: `${markOf("screen/storefront-web.expense-list#x")}<script>const allowed = hasPermission("permission/list-expenses");</script>{#if allowed}<ListPage />{/if}`,
           filename: expenses,
           languageOptions: svelte,
         },
       ],
       invalid: [
         {
-          code: `${markOf("screen/claimwick-app.expense-list#x")}<ListPage title="Expenses" />`,
+          code: `${markOf("screen/storefront-web.expense-list#x")}<ListPage title="Expenses" />`,
           filename: expenses,
           languageOptions: svelte,
           errors: [
             {
               messageId: "missingPermissionGate",
               data: {
-                screen: "screen/claimwick-app.expense-list",
+                screen: "screen/storefront-web.expense-list",
                 permissions: "permission/list-expenses",
               },
             },

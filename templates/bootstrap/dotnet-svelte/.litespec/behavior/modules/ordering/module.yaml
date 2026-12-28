@@ -1,0 +1,13 @@
+type: module
+id: module/ordering
+title: Ordering
+summary: >-
+  Governs customer order placement with half-up VAT calculation, confirmation,
+  listing, and cumulative capped partial or full refunds.
+dependsOn: []
+covers:
+- Placing customer orders with exact half-up VAT and gross totals.
+- Confirming drafted orders for fulfillment and listing orders newest first.
+- Enforcing cumulative partial and full refund caps at the order gross total.
+excludes:
+- Card payment capture and bank payout transfers belong to external payment providers.

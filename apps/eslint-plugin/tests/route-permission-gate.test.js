@@ -17,14 +17,14 @@ const svelte = {
 // its permissions line inside the entry. The home entry names no
 // permission; the expense list entry names two.
 const contract = `export const screens = {
-  "screen/claimwick-app.home": {
-    id: "screen/claimwick-app.home",
+  "screen/storefront-web.home": {
+    id: "screen/storefront-web.home",
     route: "/",
     template: "HomePage",
     permissions: [] as const,
   },
-  "screen/claimwick-app.expense-list": {
-    id: "screen/claimwick-app.expense-list",
+  "screen/storefront-web.expense-list": {
+    id: "screen/storefront-web.expense-list",
     route: "/expenses",
     template: "ListPage",
     permissions: ["permission/list-expenses", "permission/request-expense"] as const,
@@ -69,8 +69,8 @@ function markOf(screen) {
   return `<script module lang="ts">\n  export const litespec = { implements: "${screen}" } as const satisfies LiteSpecMark;\n</script>\n\n`;
 }
 
-const expenseList = "screen/claimwick-app.expense-list";
-const home = "screen/claimwick-app.home";
+const expenseList = "screen/storefront-web.expense-list";
+const home = "screen/storefront-web.home";
 
 describe("route-permission-gate", () => {
   it("refuses an ungated or partially gated route whose screen names permissions", () => {
@@ -363,34 +363,34 @@ describe("route-permission-gate screen contract permissions", () => {
     ruleTester.run("route-permission-gate", routePermissionGate, {
       valid: [
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/storefront-web.expense-list"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
         },
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\nconst allowed = hasAllPermissions(session, contract.permissions);</script>{#if allowed}<ListPage />{/if}`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/storefront-web.expense-list"];\nconst allowed = hasAllPermissions(session, contract.permissions);</script>{#if allowed}<ListPage />{/if}`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
         },
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens as appScreens } from "$lib/app/screen-contracts.generated";\nconst { permissions } = appScreens["screen/claimwick-app.expense-list"];\nconst allowed = permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens as appScreens } from "$lib/app/screen-contracts.generated";\nconst { permissions } = appScreens["screen/storefront-web.expense-list"];\nconst allowed = permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
         },
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\nfor (const perm of contract.permissions) { hasPermission(perm); }</script><ListPage />`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/storefront-web.expense-list"];\nfor (const perm of contract.permissions) { hasPermission(perm); }</script><ListPage />`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
         },
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";</script>{#if screens["screen/claimwick-app.expense-list"].permissions.every((perm) => hasPermission(perm))}<ListPage />{/if}`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";</script>{#if screens["screen/storefront-web.expense-list"].permissions.every((perm) => hasPermission(perm))}<ListPage />{/if}`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
         },
       ],
       invalid: [
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];</script><ListPage title={contract.route} />`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/storefront-web.expense-list"];</script><ListPage title={contract.route} />`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
           errors: [
@@ -404,7 +404,7 @@ describe("route-permission-gate screen contract permissions", () => {
           ],
         },
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\ncontract.permissions.forEach(() => {});</script><ListPage />`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/storefront-web.expense-list"];\ncontract.permissions.forEach(() => {});</script><ListPage />`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
           errors: [
@@ -418,7 +418,7 @@ describe("route-permission-gate screen contract permissions", () => {
           ],
         },
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/claimwick-app.home"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/screen-contracts.generated.ts";\nconst contract = screens["screen/storefront-web.home"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
           errors: [
@@ -432,7 +432,7 @@ describe("route-permission-gate screen contract permissions", () => {
           ],
         },
         {
-          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/i18n/en/screens/index.ts";\nconst contract = screens["screen/claimwick-app.expense-list"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
+          code: `${markOf(expenseList)}<script lang="ts">import { screens } from "#lib/app/i18n/en/screens/index.ts";\nconst contract = screens["screen/storefront-web.expense-list"];\nconst allowed = contract.permissions.every((perm) => hasPermission(perm));</script>{#if allowed}<ListPage />{/if}`,
           filename: pageOf(withContract, "expenses"),
           languageOptions: svelte,
           errors: [

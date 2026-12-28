@@ -18,8 +18,8 @@ litespec init --preset records --size small --root ../consumer --name shop
 `litespec record rename <old> <new> [--move] [--root <path>]` renames one record identifier across the repository and rewrites every citation atomically.
 
 ```bash
-litespec record new use-case spending.submit-expense-claim --kind command --root ../consumer
-litespec record rename use-case/spending.submit-expense use-case/spending.submit-expense-claim --root ../consumer
+litespec record new use-case ordering.refund-order --kind command --root ../consumer
+litespec record rename use-case/ordering.refund use-case/ordering.refund-order --root ../consumer
 ```
 
 ## Query Records and Edges
@@ -29,9 +29,9 @@ litespec record rename use-case/spending.submit-expense use-case/spending.submit
 `litespec record edges [--module <module>]` prints cross-module and external-system dependency edges derived from the records.
 
 ```bash
-litespec record query use-case/spending.submit-expense-claim
-litespec record query --search "receipt threshold"
-litespec record query --list use-case --module spending
+litespec record query use-case/ordering.refund-order
+litespec record query --search "refund cap"
+litespec record query --list use-case --module ordering
 litespec record edges
 ```
 
@@ -40,7 +40,7 @@ litespec record edges
 `litespec record rules <path | record-id | rule-id> [--all] [--full]` resolves the owning architecture guide (`docs/architecture/*.md`), design skill, project conventions, live waivers, and active compiled Roslyn and CLI rules. Pass `--since <ref>` to summarize governing guides across changed files.
 
 ```bash
-litespec record rules apps/api/Modules/Spending/Claimwick.Spending/Application/ExpenseClaims/SubmitExpenseClaim/SubmitExpenseClaimCommandHandler.cs
+litespec record rules apps/api/Modules/Ordering/Storefront.Ordering/Application/Orders/RefundOrder/RefundOrderCommandHandler.cs
 ```
 
 ## Explain Any Executable Rule
@@ -68,7 +68,7 @@ The five tools are `litespec_task_packet(target, format?)`, `litespec_check(path
 `litespec daemon start|status|stop [--root <consumer>] [--module <module>]` manages a background workspace daemon over `.litespec/.serve.sock` so repeated `litespec check` calls answer from memory in under 150 ms.
 
 ```bash
-litespec daemon start --module spending
+litespec daemon start --module ordering
 litespec daemon status
 litespec daemon stop
 ```
@@ -80,7 +80,7 @@ litespec daemon stop
 ```bash
 litespec sync --root ../consumer
 litespec sync --check
-litespec sync --scaffold use-case/spending.submit-expense-claim --root ../consumer
+litespec sync --scaffold use-case/ordering.refund-order --root ../consumer
 ```
 
 ## Check the Closed-World Gate
@@ -89,7 +89,7 @@ litespec sync --scaffold use-case/spending.submit-expense-claim --root ../consum
 
 ```bash
 litespec check --since origin/main
-litespec check --module spending
+litespec check --module ordering
 litespec check --review --since HEAD~1
 ```
 

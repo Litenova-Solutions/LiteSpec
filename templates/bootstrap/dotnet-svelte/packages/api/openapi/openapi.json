@@ -1,24 +1,24 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Spending API",
+    "title": "Ordering API",
     "version": "1.0.0"
   },
   "paths": {
-    "/api/spending/claims": {
+    "/api/ordering/orders": {
       "get": {
-        "tags": ["Spending"],
-        "summary": "Streams all expense claims ordered newest first.",
-        "operationId": "ListExpenseClaims",
+        "tags": ["Ordering"],
+        "summary": "Streams all customer orders ordered newest first.",
+        "operationId": "ListOrders",
         "responses": {
           "200": {
-            "description": "Expense claims list.",
+            "description": "Customer orders list.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/ListExpenseClaimsResponseItem"
+                    "$ref": "#/components/schemas/ListOrdersResponseItem"
                   }
                 }
               }
@@ -27,26 +27,26 @@
         }
       },
       "post": {
-        "tags": ["Spending"],
-        "summary": "Drafts a new employee expense claim.",
-        "operationId": "DraftExpenseClaim",
+        "tags": ["Ordering"],
+        "summary": "Places a new customer order and calculates VAT totals.",
+        "operationId": "PlaceOrder",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DraftExpenseClaimRequest"
+                "$ref": "#/components/schemas/PlaceOrderRequest"
               }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "Drafted expense claim.",
+            "description": "Placed customer order.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DraftExpenseClaimResponse"
+                  "$ref": "#/components/schemas/PlaceOrderResponse"
                 }
               }
             }
@@ -54,14 +54,14 @@
         }
       }
     },
-    "/api/spending/claims/{claimId}/submit": {
+    "/api/ordering/orders/{orderId}/confirm": {
       "post": {
-        "tags": ["Spending"],
-        "summary": "Submits a drafted expense claim after checking the receipt threshold.",
-        "operationId": "SubmitExpenseClaim",
+        "tags": ["Ordering"],
+        "summary": "Confirms a drafted customer order for fulfillment.",
+        "operationId": "ConfirmOrder",
         "parameters": [
           {
-            "name": "claimId",
+            "name": "orderId",
             "in": "path",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
@@ -69,11 +69,11 @@
         ],
         "responses": {
           "200": {
-            "description": "Submitted expense claim.",
+            "description": "Confirmed customer order.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SubmitExpenseClaimResponse"
+                  "$ref": "#/components/schemas/ConfirmOrderResponse"
                 }
               }
             }
@@ -81,26 +81,36 @@
         }
       }
     },
-    "/api/spending/claims/{claimId}/approve": {
+    "/api/ordering/orders/{orderId}/refund": {
       "post": {
-        "tags": ["Spending"],
-        "summary": "Approves a submitted expense claim.",
-        "operationId": "ApproveExpenseClaim",
+        "tags": ["Ordering"],
+        "summary": "Issues a partial or full refund capped at the order gross total.",
+        "operationId": "RefundOrder",
         "parameters": [
           {
-            "name": "claimId",
+            "name": "orderId",
             "in": "path",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundOrderRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Approved expense claim.",
+            "description": "Updated customer order refund totals.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApproveExpenseClaimResponse"
+                  "$ref": "#/components/schemas/RefundOrderResponse"
                 }
               }
             }
@@ -111,54 +121,76 @@
   },
   "components": {
     "schemas": {
-      "DraftExpenseClaimRequest": {
+      "PlaceOrderRequest": {
         "type": "object",
-        "required": ["title", "amount"],
+        "required": ["reference", "subtotal"],
         "properties": {
-          "title": { "type": "string" },
-          "amount": { "type": "number" },
-          "currencyCode": { "type": "string", "default": "EUR" },
-          "receiptReference": { "type": ["string", "null"] }
+          "reference": { "type": "string" },
+          "subtotal": { "type": "number" },
+          "currencyCode": { "type": "string", "default": "EUR" }
         }
       },
-      "DraftExpenseClaimResponse": {
+      "PlaceOrderResponse": {
         "type": "object",
-        "required": ["claimId", "title", "state"],
+        "required": ["orderId", "reference", "vatAmount", "grossTotal", "state"],
         "properties": {
-          "claimId": { "type": "string", "format": "uuid" },
-          "title": { "type": "string" },
+          "orderId": { "type": "string", "format": "uuid" },
+          "reference": { "type": "string" },
+          "vatAmount": { "type": "number" },
+          "grossTotal": { "type": "number" },
           "state": { "type": "string" }
         }
       },
-      "SubmitExpenseClaimResponse": {
+      "ConfirmOrderResponse": {
         "type": "object",
-        "required": ["claimId", "state", "submittedAt"],
+        "required": ["orderId", "state", "confirmedAt"],
         "properties": {
-          "claimId": { "type": "string", "format": "uuid" },
+          "orderId": { "type": "string", "format": "uuid" },
           "state": { "type": "string" },
-          "submittedAt": { "type": "string", "format": "date-time" }
+          "confirmedAt": { "type": "string", "format": "date-time" }
         }
       },
-      "ApproveExpenseClaimResponse": {
+      "RefundOrderRequest": {
         "type": "object",
-        "required": ["claimId", "state", "approvedAt"],
+        "required": ["amount"],
         "properties": {
-          "claimId": { "type": "string", "format": "uuid" },
-          "state": { "type": "string" },
-          "approvedAt": { "type": "string", "format": "date-time" }
+          "amount": { "type": "number" }
         }
       },
-      "ListExpenseClaimsResponseItem": {
+      "RefundOrderResponse": {
         "type": "object",
-        "required": ["claimId", "title", "amount", "currency", "receiptReference", "state", "draftedAt"],
+        "required": ["orderId", "state", "refundedAmount", "remainingRefundable", "refundedAt"],
         "properties": {
-          "claimId": { "type": "string", "format": "uuid" },
-          "title": { "type": "string" },
-          "amount": { "type": "number" },
+          "orderId": { "type": "string", "format": "uuid" },
+          "state": { "type": "string" },
+          "refundedAmount": { "type": "number" },
+          "remainingRefundable": { "type": "number" },
+          "refundedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ListOrdersResponseItem": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "reference",
+          "subtotal",
+          "vatAmount",
+          "grossTotal",
+          "refundedAmount",
+          "currency",
+          "state",
+          "placedAt"
+        ],
+        "properties": {
+          "orderId": { "type": "string", "format": "uuid" },
+          "reference": { "type": "string" },
+          "subtotal": { "type": "number" },
+          "vatAmount": { "type": "number" },
+          "grossTotal": { "type": "number" },
+          "refundedAmount": { "type": "number" },
           "currency": { "type": "string" },
-          "receiptReference": { "type": "string" },
           "state": { "type": "string" },
-          "draftedAt": { "type": "string", "format": "date-time" }
+          "placedAt": { "type": "string", "format": "date-time" }
         }
       }
     }

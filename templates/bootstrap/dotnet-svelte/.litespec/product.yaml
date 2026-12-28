@@ -2,12 +2,12 @@ type: product
 id: product/__SCOPE__
 title: __PROJECT__
 summary: >-
-  Manages employee expense claims from draft through receipt enforcement and
-  manager approval.
+  Manages customer orders from placement and half-up VAT calculation through
+  confirmation and capped partial or full refunds.
 boundary: >-
-  Owns expense claim drafting, submission, receipt threshold enforcement, and
-  approval decisions; leaves payroll disbursement and bank settlement to
-  external finance systems.
+  Owns order placement, VAT total calculation, confirmation, and cumulative
+  refund cap enforcement; leaves card capture and bank settlement to external
+  payment providers.
 users:
-- actor/employee
-- actor/approver
+- actor/customer
+- actor/operator

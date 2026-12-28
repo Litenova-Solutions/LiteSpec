@@ -15,7 +15,7 @@ The starter and the UI Registry Preview carry the same 44 upstream primitives, p
 
 ### How the Theme Reaches the Page
 
-The application stylesheet defines the light and dark OKLCH palette with one inline theme mapping beside mode-watcher, and every primitive reads those values. One stylesheet gives the brand one home, so no route or component names a raw color, radius, or font. The Claimwick console defines its light and dark values once in its application stylesheet, and every route reads the same values through the primitives.
+The application stylesheet defines the light and dark OKLCH palette with one inline theme mapping beside mode-watcher, and every primitive reads those values. One stylesheet gives the brand one home, so no route or component names a raw color, radius, or font. The Storefront console defines its light and dark values once in its application stylesheet, and every route reads the same values through the primitives.
 
 ### Which UI Registry Items LiteSpec Ships
 
@@ -128,7 +128,7 @@ Thirty-three helper modules and one type module sit beside the items. Each is in
 
 Eleven page templates draw a page each from the screen contract and the typed data a route passes: ListPage, DetailPage, HomePage, FormPage, WizardPage, SettingsPage, WorkbenchPage, ReportPage, AuthPage, OutcomePage and LandingPage. A route fills a template's inputs instead of hand-drawing the page frame again, and a page that no template fits composes PageFrame with the layout primitives.
 
-A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Claimwick console shows on its record and list routes.
+A rename-only alias around a primitive never lands here: Alert, Card, Sheet, and semantic description lists compose directly from installed primitives, as the Storefront console shows on its record and list routes.
 
 ### How the Token Block Sets Spacing, Type, and Touch Size
 
@@ -140,7 +140,7 @@ A product sets its colors, radii, and font beside the block and leaves the block
 
 Stack, Cluster, Grid, Split, and Section arrange content inside a template region, and each takes its gaps only from the spacing roles. Stack lays children in one column, Cluster wraps a row of controls or chips, Grid fits equal items to a minimum width with no fixed column count, Split puts an aside beside the main region and stacks it below a container width of 32 rem, and Section draws a titled group whose heading level follows its nesting depth from `h2` to `h6`.
 
-A page that fits no template is a `custom` page built from the frame and these five. A Claimwick expense list built this way places its status filter chips in a Cluster and its summary figures in a Grid, and its route sets no gap class of its own.
+A page that fits no template is a `custom` page built from the frame and these five. A Storefront expense list built this way places its status filter chips in a Cluster and its summary figures in a Grid, and its route sets no gap class of its own.
 
 ### How a UI Registry Item States Its Usage
 
@@ -178,7 +178,7 @@ items:
 
 ### How UI Registry Items Adapt to Their Container
 
-Every reusable UI Registry item puts `@container` on its outer wrapper and switches its layout from the container width, so the same item stacks in a narrow panel and spreads in a full page. An item switches a mobile single-column stack at `@md:` (448px) or `@lg:` (512px) and never at `@sm:` (384px), because a phone-width panel still needs the stacked form. The Claimwick expense table keeps its identifier, amount, and state columns visible in a narrow container and brings secondary columns back at `@md:` and `@lg:`, so the saved route markup does not change when the panel around it changes.
+Every reusable UI Registry item puts `@container` on its outer wrapper and switches its layout from the container width, so the same item stacks in a narrow panel and spreads in a full page. An item switches a mobile single-column stack at `@md:` (448px) or `@lg:` (512px) and never at `@sm:` (384px), because a phone-width panel still needs the stacked form. The Storefront expense table keeps its identifier, amount, and state columns visible in a narrow container and brings secondary columns back at `@md:` and `@lg:`, so the saved route markup does not change when the panel around it changes.
 
 ### How UI Registry Items Keep Overflow Inside Their Wrappers
 
@@ -186,7 +186,7 @@ An item that scrolls sideways pairs `overflow-x-auto` with `overflow-y-hidden`, 
 
 ### Which Control Names a Panel and Which Names a Toggle
 
-A trigger that governs its own panel is a tab: the tabs list carries `variant="line"` and each trigger owns one `Tabs.Content` panel, as a tabbed queue does. A selection that only filters a list or switches one view has no panel, so it renders as toggle buttons with `aria-pressed` inside a `role="group"`, never as panel-less `role="tab"` elements. The Claimwick expense list filters through pressed toggle buttons, while a screen whose sections each fill a panel uses real tabs.
+A trigger that governs its own panel is a tab: the tabs list carries `variant="line"` and each trigger owns one `Tabs.Content` panel, as a tabbed queue does. A selection that only filters a list or switches one view has no panel, so it renders as toggle buttons with `aria-pressed` inside a `role="group"`, never as panel-less `role="tab"` elements. The Storefront expense list filters through pressed toggle buttons, while a screen whose sections each fill a panel uses real tabs.
 
 ### How Progress Reports Completion
 
@@ -194,7 +194,7 @@ Determinate progress renders through the stock `Progress` primitive with a clamp
 
 ### How Routes Meet the Frame and UI Registry Items
 
-A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list renders `ListPage`, which composes PageFrame with DataTable and TableToolbar, and the route reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
+A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Storefront expense list renders `ListPage`, which composes PageFrame with DataTable and TableToolbar, and the route reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
 
 ### How Generated CRUD Screen Shells Compose Page Templates
 
@@ -251,15 +251,15 @@ A list, detail, form, or other page is drawn by one page template, and a route f
 
 The list template, `ListPage`, draws its regions in order: the header with the page's one command zone, the toolbar with the filters and the count, the results, the bulk bar when one is given, and the pager. A route passes the screen contract, the labels, the rows, and the state. The template reads the column kind to choose the cell: money is exact text in the pattern the entry point names, a moment is written in the entry point's moment pattern, and a status is a status badge toned by the route's labels.
 
-A table states its moment zone once above the rows when every row shares one offset, and the Claimwick expense list shows `Times in UTC+01:00` over its submission column.
+A table states its moment zone once above the rows when every row shares one offset, and the Storefront expense list shows `Times in UTC+01:00` over its submission column.
 
 The template draws the state token it is given, and marks its root `data-state` with that token, so a reader and the route health sweep see the same state. A forced state in the address, `litespec-state=<token>`, takes the place of the given state in the browser, so the sweep reaches a state the data does not produce. A template honors only the states it draws: a forced state it does not draw is ignored. Each command in the header carries `data-command` with its use case id, and the one primary command is the filled button.
 
 ### How Page Templates Forward Guard States and Commands
 
-Eight page templates draw through `PageFrame` and forward its guard states: `DetailPage`, `FormPage`, `HomePage`, `ListPage`, `ReportPage`, `SettingsPage`, `WizardPage`, and `WorkbenchPage` pass `signedOut` and `noBusiness` to the frame unchanged, take the guard title, description and action from the drawn state's label copy, and let a route override them through `guardTitle`, `guardDescription`, `guardActionHref`, and `guardActionLabel`, with the back link as the default action. The Claimwick expense list passes its signed-out copy and a sign-in address, so a signed-out reader sees the sign-in action instead of a back link to the list.
+Eight page templates draw through `PageFrame` and forward its guard states: `DetailPage`, `FormPage`, `HomePage`, `ListPage`, `ReportPage`, `SettingsPage`, `WizardPage`, and `WorkbenchPage` pass `signedOut` and `noBusiness` to the frame unchanged, take the guard title, description and action from the drawn state's label copy, and let a route override them through `guardTitle`, `guardDescription`, `guardActionHref`, and `guardActionLabel`, with the back link as the default action. The Storefront expense list passes its signed-out copy and a sign-in address, so a signed-out reader sees the sign-in action instead of a back link to the list.
 
-`PageFrame` counts the header commands of its actions region by their `data-command` markers, not by every button and link, so a control with no marker stays out of the count and a command drawn through a template counts by the marker it carries. Past its command cap of four, the frame writes a warning in development only and draws the page as given, so no production page fails to render over a header with too many commands. The Claimwick expense list draws its one primary command with `data-command="use-case/spending.submit-expense"`, which the count reads as one.
+`PageFrame` counts the header commands of its actions region by their `data-command` markers, not by every button and link, so a control with no marker stays out of the count and a command drawn through a template counts by the marker it carries. Past its command cap of four, the frame writes a warning in development only and draws the page as given, so no production page fails to render over a header with too many commands. The Storefront expense list draws its one primary command with `data-command="use-case/ordering.place-order"`, which the count reads as one.
 
 A form screen whose contract lists `forms` draws one submitted command at a time: `commandId` names the entry whose fields the page draws and whose id the submit carries as `data-command`, and without it the template draws the contract `form` or the first `forms` entry. A wizard step names its own submitted command the same way through the step's `commandId`, and the final wizard command carries the last step's command. In the library's place-a-hold wizard, the last step submits the hold command its `commandId` names among the contract forms.
 
@@ -269,7 +269,7 @@ A form screen whose contract lists `forms` draws one submitted command at a time
 
 ### How Table and Toolbar Items Show Counts and Pages
 
-`DataTable` caps its scroll region through `maxHeight`, distinguishes an empty table with no data from one with no match through `emptyMode` and offers the clear-filters action through `onClearFilters` in the second case, prints the route's `countText` under the table, and draws a route `selectionBar` snippet with the selected ids and a clear action while rows are selected. The Claimwick expense list passes its `countText` for the shown rows and clears its filters from the no-match empty state.
+`DataTable` caps its scroll region through `maxHeight`, distinguishes an empty table with no data from one with no match through `emptyMode` and offers the clear-filters action through `onClearFilters` in the second case, prints the route's `countText` under the table, and draws a route `selectionBar` snippet with the selected ids and a clear action while rows are selected. The Storefront expense list passes its `countText` for the shown rows and clears its filters from the no-match empty state.
 
 The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `PaginationBar` files with it. A facet popover searches by default past eight options and follows `searchable` when a route sets it. Applied chips collapse past `maxVisibleNarrow` chips at a narrow width, three by default. The pagination bar draws a page jump past twenty pages when `showPageJump` is set, and the toolbar draws a route `chips` snippet for the applied filters and badges its secondary filters control with `activeSecondaryCount`.
 
@@ -295,7 +295,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Verbatim output merges cleanly on each upstream release, while a wrapper multiplies upgrade cost and hides intent, so review tells drift from design only when local changes stay small. The `minmax(0,1fr)` track lets a long card action shrink inside the header grid instead of widening it, and the `chart-tooltip` return lets the primitive compile under `noUncheckedIndexedAccess`. The registry command's own substitutions (path aliases, icon imports and style classes) are not edits. The manifest records the named edit beside `uiBaseline`, and no tool reads that record.
 
-**Example:** The Claimwick console installs sidebar, card, button, table, dialog, and sonner from the registry and composes them in hand-written routes, so an upstream release lands without reconciling a fork beyond the two named edits.
+**Example:** The Storefront console installs sidebar, card, button, table, dialog, and sonner from the registry and composes them in hand-written routes, so an upstream release lands without reconciling a fork beyond the two named edits.
 
 **Reviewed for:** Does each installed primitive match its registry source except for the two named edits, and does the tree hold no wrapper package between routes and the registry output? Check the component tree beside the manifest `uiBaseline`.
 
@@ -311,7 +311,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** One stylesheet gives the brand one home while primitives read its variables, so a second source cannot split the look and review finds every color in one file. WCAG 1.4.11 asks for 3:1 contrast on the visual boundary of a control, so an input without that border is hard to find.
 
-**Example:** The Claimwick console defines its light and dark OKLCH values with one inline theme mapping in its application stylesheet, and every route reads the same values through the primitives, including the input border.
+**Example:** The Storefront console defines its light and dark OKLCH values with one inline theme mapping in its application stylesheet, and every route reads the same values through the primitives, including the input border.
 
 **Reviewed for:** Do all colors and theme values, including the input border token, come from the application stylesheet, and does that border reach 3:1 against its background in light and dark? Check the stylesheet and the route sources.
 
@@ -327,7 +327,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A literal in route or component code splits the brand into two sources, and each split hides which value the reader sees until someone compares files by hand.
 
-**Example:** A Claimwick route takes its warning tone from the stylesheet variables through the badge variant instead of writing a literal beside the markup.
+**Example:** A Storefront route takes its warning tone from the stylesheet variables through the badge variant instead of writing a literal beside the markup.
 
 **Checked by:** `pnpm eslint` fails on any raw color literal outside the application stylesheet.
 
@@ -343,7 +343,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The template draws the heading, the commands, the states and the layout of its archetype, so a route holds only the words, the data and the commands of its screen, and every screen of one archetype looks and behaves alike. The mapping from archetype to template lives in the contract, and typed contracts fail the build when an identifier or permission drifts, so the record stays the source of truth and the route stays plain code.
 
-**Example:** The Claimwick expense list renders `ListPage` with its columns, filters, rows and commands and reads `screen-contracts.generated.ts` for its route, offers, permissions and template, so a renamed use case fails the build at the route and a route that renders `DetailPage` instead fails lint.
+**Example:** The Storefront expense list renders `ListPage` with its columns, filters, rows and commands and reads `screen-contracts.generated.ts` for its route, offers, permissions and template, so a renamed use case fails the build at the route and a route that renders `DetailPage` instead fails lint.
 
 **Checked by:** `pnpm eslint` fails a route that renders another page template than the one its generated screen contract names, and fails a `+page.svelte` with no `litespec` screen mark or no contract entry for its screen when a generated screen contract file exists, through `@litespec/route-template`.
 
@@ -359,7 +359,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A rename adds an import hop with no behavior while each copy drifts from the primitive it shadows, so the tree fills with aliases that read as API while upstream fixes pass them by.
 
-**Example:** The Claimwick console composes Alert, Card, and Sheet directly from installed primitives instead of adding aliases such as Callout or StatCard, and it reserves UI Registry items for stateful pieces such as ConfirmDialog and DataTable.
+**Example:** The Storefront console composes Alert, Card, and Sheet directly from installed primitives instead of adding aliases such as Callout or StatCard, and it reserves UI Registry items for stateful pieces such as ConfirmDialog and DataTable.
 
 **Reviewed for:** Does every UI Registry item own state or a cross-screen invariant with no rename-only alias in the tree? Check the UI Registry item folder beside the installed primitives.
 
@@ -375,7 +375,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Copied source stays editable beside the routes it serves while the UI Registry stays a starting point, so a team adapts an item without waiting on a package release and later improvements arrive as a fresh copy.
 
-**Example:** The Claimwick console copies the page frame source from the UI Registry and adjusts its header copy in its own tree, so the shared starting point stays clean and the product keeps its own words.
+**Example:** The Storefront console copies the page frame source from the UI Registry and adjusts its header copy in its own tree, so the shared starting point stays clean and the product keeps its own words.
 
 **Reviewed for:** Does reused UI Registry item source live in the app tree as owned code with no package dependency on the UI Registry, with each written file recorded in `.litespec/ui-registry.lock.yaml`? Check the UI Registry item folder, the package manifest, and the lock file.
 
@@ -391,7 +391,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A route that reaches past its boundary couples its address to files that move with another module, so the next module edit breaks the route while entry points keep each public surface in one place the route reads.
 
-**Example:** A Claimwick expense route imports its table and filter from owned UI Registry items, its query options from the spending entry point, its labels from the language dictionary, and its contract from the generated file, with nothing else crossing the boundary.
+**Example:** A Storefront expense route imports its table and filter from owned UI Registry items, its query options from the ordering entry point, its labels from the language dictionary, and its contract from the generated file, with nothing else crossing the boundary.
 
 **Checked by:** `pnpm eslint` fails on any route import outside the stated boundary, including a dynamic `import()` with a static source, through `@litespec/route-imports`.
 
@@ -407,7 +407,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so starting with stock defaults keeps every screen consistent and upgradeable. A user job or a UX reference that stock defaults cannot meet takes the change to Tailwind tokens, layout composition, or a shared UI Registry block in the same change instead of a weaker screen.
 
-**Example:** When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 `@custom-variant` rules in `app.css` and composes stock primitives directly instead of adding a `<style>` block or a custom filter wrapper. When no stock composition meets a Claimwick user job, the developer upgrades the shared UI Registry item with Tailwind tokens and layout composition and keeps zero `<style>` blocks, zero raw colors, and zero thin wrappers.
+**Example:** When a Storefront switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 `@custom-variant` rules in `app.css` and composes stock primitives directly instead of adding a `<style>` block or a custom filter wrapper. When no stock composition meets a Storefront user job, the developer upgrades the shared UI Registry item with Tailwind tokens and layout composition and keeps zero `<style>` blocks, zero raw colors, and zero thin wrappers.
 
 **Reviewed for:** Did the change start with stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens, introduce custom CSS or wrapper props only where a user job or a UX reference required layout composition, Tailwind tokens, or a shared UI Registry item, and keep zero `<style>` blocks, zero raw colors, and zero thin wrappers? Check the route, UI Registry item, and stylesheet diff.
 
@@ -423,7 +423,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Switching the outer page container between centered narrow and wide widths shifts the page heading horizontally on every navigation and tempts authors into custom layout hacks, while one stable shell frame keeps navigation calm and predictable.
 
-**Example:** In the Claimwick console, every in-shell route shares one left-aligned `max-w-frame` frame (80 rem), and the standalone submit-expense form caps only its inner body at `max-w-form-body` (40 rem) while the page heading stays pinned to the same left edge as the expense list.
+**Example:** In the Storefront console, every in-shell route shares one left-aligned `max-w-frame` frame (80 rem), and the standalone submit-expense form caps only its inner body at `max-w-form-body` (40 rem) while the page heading stays pinned to the same left edge as the expense list.
 
 **Reviewed for:** Do all in-shell routes share one stable left-aligned container width and header alignment, with standalone forms capping only their inner body or card? Check `PageFrame` and the standalone form routes.
 
@@ -439,7 +439,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Two solid buttons in one view leave the reader to guess which command is the happy path, and a destructive button styled like the happy path reads as safe. One primary action names the next step, and destructive styling keeps danger visible.
 
-**Example:** The Claimwick expense list keeps one primary New expense action in the page header. Its table shows Edit and Delete as two inline icon buttons, as `decide-row-actions-per-table` sets for two actions. Delete confirms through ConfirmDialog with `variant="destructive"`, because a deleted expense cannot be restored, so the red button reads as danger and not as save. A removal that can be restored offers Undo instead of a confirm.
+**Example:** The Storefront expense list keeps one primary New expense action in the page header. Its table shows Edit and Delete as two inline icon buttons, as `decide-row-actions-per-table` sets for two actions. Delete confirms through ConfirmDialog with `variant="destructive"`, because a deleted expense cannot be restored, so the red button reads as danger and not as save. A removal that can be restored offers Undo instead of a confirm.
 
 **Reviewed for:** Does any screen view render more than one `variant="default"` button outside dialogs and row actions, a destructive confirmation without `variant="destructive"`, or a restorable removal that confirms instead of offering Undo? Check the route sources and the ConfirmDialog callers.
 
@@ -455,7 +455,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A workbench that opens on an empty mode asks for an extra click on every row. Defaults that follow the row keep the frequent path short.
 
-**Example:** The Claimwick reconciliation workbench reads the rule suggestion on the selected line and opens Record directly when no open item fits.
+**Example:** The Storefront reconciliation workbench reads the rule suggestion on the selected line and opens Record directly when no open item fits.
 
 **Reviewed for:** Does any workbench open on a mode with no actionable target for the selected row? Check the workbench state modules.
 
@@ -471,7 +471,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A mode control on empty data offers a choice that changes nothing, so the reader must find out that the control is empty by trying it.
 
-**Example:** The Claimwick reconciliation workbench renders a full width Empty card, with no mode controls, when the open count is zero.
+**Example:** The Storefront reconciliation workbench renders a full width Empty card, with no mode controls, when the open count is zero.
 
 **Reviewed for:** Does any workbench leave its mode controls visible when its data holds no actionable row? Check the workbench route and its state module.
 
@@ -487,7 +487,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A search or chat control that ignores its input teaches the reader not to trust the product. Every shipped control answers its query or is removed.
 
-**Example:** The Claimwick command palette filters the pages and actions it lists as the reader types.
+**Example:** The Storefront command palette filters the pages and actions it lists as the reader types.
 
 **Reviewed for:** Does any search or assistant input in a workbench show results that ignore its query? Check the palette and companion components.
 
@@ -503,7 +503,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A reader on a narrow screen still needs the row name, its amount, and its state to act, so those columns are the last ones a table hides.
 
-**Example:** The Claimwick expense table keeps Description, Amount, and Status visible at phone width, hides Category and Date until md, and declares Amount as a `money` column.
+**Example:** The Storefront expense table keeps Description, Amount, and Status visible at phone width, hides Category and Date until md, and declares Amount as a `money` column.
 
 **Reviewed for:** Does any table hide its identifier, amount, or state at 390px? Check the table column definitions and the DataTable callers.
 
@@ -519,7 +519,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A pagination control inside the scroll container sits off screen on the first page, so the reader must scroll the table to find the next page.
 
-**Example:** The Claimwick expense table renders Show more in a footer below the scroll container.
+**Example:** The Storefront expense table renders Show more in a footer below the scroll container.
 
 **Reviewed for:** Does any DataTable place its pagination or load-more control inside its scroll container? Check the DataTable callers and the footer slot.
 
@@ -535,7 +535,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A custom first cell that drops the row link strands the row, because the reader has no link to open the record.
 
-**Example:** In the Claimwick expense table, a first cell that renders a custom description still opens the expense when the row link is followed.
+**Example:** In the Storefront expense table, a first cell that renders a custom description still opens the expense when the row link is followed.
 
 **Reviewed for:** Does a custom first cell in any DataTable drop the row link? Check the column definitions and the row link callers.
 
@@ -551,7 +551,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A destructive action styled like the happy path reads as safe, and a single action has no menu label to signal it.
 
-**Example:** A Claimwick expense row whose only action is Delete renders it with `variant="destructive"`.
+**Example:** A Storefront expense row whose only action is Delete renders it with `variant="destructive"`.
 
 **Reviewed for:** Does a destructive single row action render with the default variant? Check the DataTable row action definitions.
 
@@ -567,7 +567,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The kind fixes alignment, numerals, truncation, sort, and totals, so a column cannot set its numeric behavior through a separate flag that disagrees with its data.
 
-**Example:** The Claimwick expense table declares Amount as `kind: 'money'`, so it aligns its figures, sorts numerically, and sums exactly without a sort expression.
+**Example:** The Storefront expense table declares Amount as `kind: 'money'`, so it aligns its figures, sorts numerically, and sums exactly without a sort expression.
 
 **Reviewed for:** Does each DataTable column declare one kind taken from the record field type? Check the column definitions beside the record's field types.
 
@@ -583,7 +583,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A float sum drifts by fractions of a cent across rows, so the total can differ from the rows the reader can see.
 
-**Example:** The Claimwick expense table's Amount total adds the decimal amounts of the rows it shows, so the total matches those rows exactly.
+**Example:** The Storefront expense table's Amount total adds the decimal amounts of the rows it shows, so the total matches those rows exactly.
 
 **Reviewed for:** Does any DataTable total add money as a JavaScript number? Check the functions passed to `summaryValue` and `groupSubtotal`.
 
@@ -599,7 +599,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A row that grows when a control appears is taller than its neighbors, so the list scans unevenly.
 
-**Example:** The Claimwick expense table keeps one row height in each density preset, whether or not a row's select control is shown.
+**Example:** The Storefront expense table keeps one row height in each density preset, whether or not a row's select control is shown.
 
 **Reviewed for:** Does a DataTable row change height when a select or expand control appears? Check the row height classes by density in the DataTable source.
 
@@ -615,7 +615,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A screen reader that announces an identifier gives no way to tell rows apart, while the readable text names the record the reader is acting on.
 
-**Example:** The Claimwick expense table names each row's checkbox by the expense description, not by its database identifier.
+**Example:** The Storefront expense table names each row's checkbox by the expense description, not by its database identifier.
 
 **Reviewed for:** Does a row select control take its name from an internal identifier? Check the `selectRowLabel` callers and the row label helper.
 
@@ -631,7 +631,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Help stacked in the work area pushes the task down the page and reads as content, while a disclosure trigger with no detail teaches the reader that help is empty. Help beside the heading or the field stays available without covering the task.
 
-**Example:** The Claimwick expense record shows its rule explanation in one Accordion item in the header area, and the reconciliation workbench uses a Popover help icon in the decision card header. The rule explainer renders its ghost trigger only when formula lines, source, note, or children exist.
+**Example:** The Storefront expense record shows its rule explanation in one Accordion item in the header area, and the reconciliation workbench uses a Popover help icon in the decision card header. The rule explainer renders its ghost trigger only when formula lines, source, note, or children exist.
 
 **Reviewed for:** Does any workbench, dialog, or form stack help cards or explainer boxes in its body, or render a disclosure trigger with no detail content? Check the workbench and explainer components.
 
@@ -647,7 +647,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A UI Registry item copied into pages of different widths reads its own container, so the same markup stacks in a sidebar panel and spreads in a full page. Switching at `@sm:` unfolds the item at a phone-width panel where the stacked form is still the readable one, and viewport breakpoints cannot tell the two placements apart.
 
-**Example:** The Claimwick expense table puts `@container` on its outer wrapper, keeps Description, Amount, and Status visible in a narrow container, and brings secondary columns back at `@md:` and `@lg:`.
+**Example:** The Storefront expense table puts `@container` on its outer wrapper, keeps Description, Amount, and Status visible in a narrow container, and brings secondary columns back at `@md:` and `@lg:`.
 
 **Checked by:** `pnpm eslint` fails on an `@sm:` container variant in a UI Registry item through `@litespec/no-sm-container-in-blocks`.
 
@@ -663,7 +663,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Unpaired horizontal scrolling lets vertical overflow, focus rings, and popovers leak onto the page around the item. A named focusable scroll region stays reachable by keyboard, and a wrapped toolbar keeps every control visible without a sideways scroll.
 
-**Example:** The Claimwick expense table scroll container pairs its horizontal scrolling with hidden vertical overflow, and its filter chips wrap onto a second line instead of scrolling off the edge.
+**Example:** The Storefront expense table scroll container pairs its horizontal scrolling with hidden vertical overflow, and its filter chips wrap onto a second line instead of scrolling off the edge.
 
 **Checked by:** `pnpm eslint` fails on `overflow-x-auto` without `overflow-y-hidden` on the same element and without `role="region"` with `tabindex="0"` in a UI Registry item through `@litespec/no-unpaired-overflow-x`.
 
@@ -679,7 +679,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The primitive announces the same value it draws, so a reader who cannot see the bar hears the same completion figure. A hand-drawn width announces nothing, and an unclamped value can draw past the end of its track when the counts behind it change. A share bar is a data bar and not progress, so the rule does not reach it.
 
-**Example:** The Claimwick expense readiness checklist renders its completion through the stock `Progress` primitive, deriving its percent from the completed and total counts it receives and clamping the result from 0 to 100.
+**Example:** The Storefront expense readiness checklist renders its completion through the stock `Progress` primitive, deriving its percent from the completed and total counts it receives and clamping the result from 0 to 100.
 
 **Reviewed for:** Does any UI Registry item draw determinate progress with an inline width style, an unclamped value, or no accessible label? Check the progress call sites in the UI Registry item folder, and leave out data bars such as the share bars of BreakdownList.
 
@@ -695,7 +695,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The template region knows the page width, the heading, and the states around the item, so a frame drawn inside the item doubles the border and the padding. A scroll container needs its own border, sticky header, and focus ring, and an overlay needs its own surface, so the item that owns one draws them.
 
-**Example:** The Claimwick expense table draws the border, sticky header, and inset focus ring of its own scroll region, while the list page template draws the frame around the toolbar and the table.
+**Example:** The Storefront expense table draws the border, sticky header, and inset focus ring of its own scroll region, while the list page template draws the frame around the toolbar and the table.
 
 **Checked by:** `pnpm eslint` fails on a frame on the root of a UI Registry item whose usage contract says `ownsChrome` is false (a border, a shadow, a ring, or a card background on a rounded root) through `@litespec/block-chrome`, scoped to `src/lib/components/blocks/**` and `registry/blocks/**`.
 
@@ -711,7 +711,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A fixed width or an outer margin keeps the item from following the container it sits in, so the same item cannot fill a phone panel and a full page.
 
-**Example:** The Claimwick expense table's root is an `@container` element that takes the full width of the list template's region.
+**Example:** The Storefront expense table's root is an `@container` element that takes the full width of the list template's region.
 
 **Checked by:** `pnpm eslint` fails on an outer margin, `mx-auto`, or a fixed width on the root of a UI Registry item through `@litespec/no-block-outer-margin`, scoped to `src/lib/components/blocks/**` and `registry/blocks/**`.
 
@@ -727,7 +727,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** An item option that picks a layout lets each route draw a different page from the same data. An option that carries data or a state, such as a status, a count, or the loading state, is allowed, because the route supplies the content and the item draws it.
 
-**Example:** PageFrame has no width option, so the Claimwick expense list cannot narrow its own frame, while its `state` option carries the loading, empty, and error states.
+**Example:** PageFrame has no width option, so the Storefront expense list cannot narrow its own frame, while its `state` option carries the loading, empty, and error states.
 
 **Reviewed for:** Does any item prop choose the anatomy, width, or column count of its output? Check each prop in the item's props type beside its demo.
 
@@ -743,7 +743,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A logical class follows the text direction, so the start and end sides stay correct when the text direction changes, while a physical class stays fixed to the left or right edge.
 
-**Example:** The Claimwick expense table's Amount column aligns its figures with `text-end`.
+**Example:** The Storefront expense table's Amount column aligns its figures with `text-end`.
 
 **Checked by:** `pnpm --dir apps/registry lint` fails on a physical direction class in a UI Registry item through `@litespec/logical-direction`.
 
@@ -759,7 +759,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** When each author sets gaps and widths by hand, two pages built from the same items drift apart by a few pixels and no check can say which one is wrong. The primitives take a closed set of props, so the rhythm of a page is the same wherever the page is built.
 
-**Example:** The Claimwick expense list stacks its toolbar and table in a Stack at the `section` gap, and the route passes no gap, margin, or width class.
+**Example:** The Storefront expense list stacks its toolbar and table in a Stack at the `section` gap, and the route passes no gap, margin, or width class.
 
 **Reviewed for:** Does a region set its own gap, margin, padding, or width instead of using a primitive? Check each template region and each `custom` route.
 
@@ -775,7 +775,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Those choices belong to the template regions, the layout primitives, and the items, which draw them the same way on every page. A route that sets them redraws the page, and the next route draws it differently. Arrangement classes such as `flex`, `grid`, and `items-center` stay open, because they choose no size.
 
-**Example:** The Claimwick expense list route renders the list template and passes its columns and rows, so its markup carries no `mt-4`, `gap-3`, or `text-lg`.
+**Example:** The Storefront expense list route renders the list template and passes its columns and rows, so its markup carries no `mt-4`, `gap-3`, or `text-lg`.
 
 **Checked by:** `pnpm lint` reports `@litespec/route-layout-vocabulary` for each such class token or inline style in `src/routes/**/*.svelte`, with the class token, its category, and the template region or primitive that draws it.
 
@@ -791,7 +791,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The roles and the touch rule give every product the same rhythm and the same target sizes, and a product that edits them separates its pages from every item that reads them. Brand colors, radii, and the font sit beside the block, so a product keeps its look.
 
-**Example:** The Claimwick console stylesheet holds the starter's block untouched and sets its own palette and font above it.
+**Example:** The Storefront console stylesheet holds the starter's block untouched and sets its own palette and font above it.
 
 **Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` when the starter stylesheet or the UI Registry Preview stylesheet holds no token block, or when the two blocks differ.
 
@@ -807,7 +807,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A fingertip covers about 9 mm, and a smaller target is mis-tapped often enough to make a form feel broken. One rule in the base layer sets the size for the buttons, tabs, comboboxes, menu items, and inputs of every item and route, so no item repeats it and no route lowers it.
 
-**Example:** The `DataTable` row checkboxes in the Claimwick expense list sit in a 44 px label target at 390 px, and its filter buttons reach 44 px without a class on the route.
+**Example:** The `DataTable` row checkboxes in the Storefront expense list sit in a 44 px label target at 390 px, and its filter buttons reach 44 px without a class on the route.
 
 **Checked by:** `litespec verify --ui` reports `target-too-small` for an interactive element under 24 px, or under 44 px below 40 rem, and `pnpm --dir apps/registry test:stress` measures every UI Registry item at 390 px.
 
@@ -823,7 +823,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Text under 12 px is hard to read on a phone and fails more readers than any other single choice, and a closed set of roles keeps each size tied to its job. The smallest role, `badge`, is 12 px.
 
-**Example:** The Claimwick expense table sets its figures and labels in `body` at 14 px and its column hints in `meta` at 13 px.
+**Example:** The Storefront expense table sets its figures and labels in `body` at 14 px and its column hints in `meta` at 13 px.
 
 **Checked by:** `litespec verify --ui` reports `text-too-small` for visible text under 12 px, skipping text only a screen reader reads.
 
@@ -871,7 +871,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** `litespec sync`, `litespec sync --scaffold <id>`, the task packet and the route template rule each need the same answer to which template draws a screen. One field on the item holds it, so no tool keeps a copy that can drift, and an archetype with no template or with two leaves every tool to guess.
 
-**Example:** `litespec-list-page` carries `defaultTemplateFor: "list"` and `litespec-page-frame` carries `defaultTemplateFor: "custom"`, so `litespec sync` writes `template: "ListPage"` for the Claimwick expense list and `template: "PageFrame"` for a `custom` screen, reading both from the registry.
+**Example:** `litespec-list-page` carries `defaultTemplateFor: "list"` and `litespec-page-frame` carries `defaultTemplateFor: "custom"`, so `litespec sync` writes `template: "ListPage"` for the Storefront expense list and `template: "PageFrame"` for a `custom` screen, reading both from the registry.
 
 **Checked by:** `litespec-maintain validate` reports `SCHEMA_INVALID` for an archetype that no item names or that more than one item names, for a value outside the twelve archetypes, and for an item that names an archetype its own `archetypes` list leaves out, scoped to `registry/registry.json`.
 
@@ -887,9 +887,9 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A scaffold that writes an empty frame leaves each author to compose the page from parts, which is where layout drift starts. A scaffold that writes the template leaves only the data to fill. When a record cannot fill the template, such as a list whose query returns no row identity, the scaffold writes nothing and names the missing record fact, so the gap is fixed in the record and not hidden in the route.
 
-**Example:** Scaffolding `screen/claimwick-app.expense-list` writes `ListPage` with the six columns of the contract, the Submit Expense command, and `const rows: ListRow[] = [];` beside a comment naming `use-case/spending.list-expenses` as the query to read.
+**Example:** Scaffolding `screen/storefront-web.orders` writes `ListPage` with the six columns of the contract, the Submit Expense command, and `const rows: ListRow[] = [];` beside a comment naming `use-case/ordering.list-orders` as the query to read.
 
-**Reviewed for:** Scaffold each screen of Claimwick and of the library product in a copy, checking that each route renders the template its contract names, holds no placeholder paragraph, and passes `svelte-check`.
+**Reviewed for:** Scaffold each screen of Storefront and of the library product in a copy, checking that each route renders the template its contract names, holds no placeholder paragraph, and passes `svelte-check`.
 
 ### Pass the Page Contracts on Every Page Template
 
@@ -903,7 +903,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A keyboard or screen reader user meets the page as a sequence, so a second `h1`, a missing skip target, an unnamed landmark or a Tab stop behind another element breaks the page for them while every screenshot looks right. A page that opens with an error summary moves focus to it so the refusal is heard first, and the skip link stays reachable backwards from the summary.
 
-**Example:** The Claimwick sign-in page in its refused state opens with focus on the error summary, and Shift+Tab reaches the skip link, which Enter then moves into `main`; the same page in its ready state reaches the skip link on the first Tab.
+**Example:** The Storefront sign-in page in its refused state opens with focus on the error summary, and Shift+Tab reaches the skip link, which Enter then moves into `main`; the same page in its ready state reaches the skip link on the first Tab.
 
 **Checked by:** `pnpm --dir apps/registry test:pages` fails for a gallery page, state, width or theme that breaks a contract, over every page of the Pages gallery.
 
@@ -919,7 +919,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The route health checks measure the rendered page by region, such as the left edge of the first region and the gaps between regions, and an unmarked region is invisible to them. A name on the element lets a check tell a page region from a stock part inside an item.
 
-**Example:** Stack renders `data-region="stack"`, Section renders `data-region="section"`, and the Claimwick list template marks its toolbar and results regions.
+**Example:** Stack renders `data-region="stack"`, Section renders `data-region="section"`, and the Storefront list template marks its toolbar and results regions.
 
 **Reviewed for:** Does each template region and each primitive carry a `data-region` value that names it? Check the root element of each primitive in `registry/blocks` and each region of each template.
 
@@ -935,7 +935,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The route health sweep reaches a declared state by visiting the route with `litespec-state=<token>`, and it reads `data-state` to see which state the page drew. A template that ignores the address makes `state-missing` fail for every screen that uses it, and a template that marks a different value than it draws makes the marker lie.
 
-**Example:** The Claimwick expense list declares `first-use`, `no-results`, `loading`, and `error`. `ListPage` marks its root `data-state="first-use"` and draws no toolbar when the address carries `litespec-state=first-use`.
+**Example:** The Storefront expense list declares `first-use`, `no-results`, `loading`, and `error`. `ListPage` marks its root `data-state="first-use"` and draws no toolbar when the address carries `litespec-state=first-use`.
 
 **Checked by:** `litespec verify --ui` reports `state-missing` for each state a screen record declares that the page does not draw when visited with `litespec-state`, and a note when the page marks no state.
 
@@ -951,7 +951,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The route health sweep checks that every command a screen record offers has a visible control, and an identifier on the control is what ties the control to the record. One zone keeps the page from offering the same job in two places, and the single-primary rule has its own standard.
 
-**Example:** `ListPage` draws "New expense" in its header with `data-command="use-case/spending.submit-expense"`, and draws no other control for that use case.
+**Example:** `ListPage` draws "New expense" in its header with `data-command="use-case/ordering.place-order"`, and draws no other control for that use case.
 
 **Checked by:** `litespec verify --ui` reports `command-missing` for an offered command with no visible control marked with its use case, and `command-zone` for commands in more than one region.
 
@@ -967,7 +967,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The entry point chooses one writing of an amount and one of a moment so that every screen reads the same, and a float or a hand-built string drifts from it. Exact decimal text keeps a sum of amounts equal to the amounts that make it.
 
-**Example:** Claimwick's expense list writes `84.20` in USD as `USD 84.20` and a Tokyo-zone submission once in the table header, and its amount never passes through a JavaScript number.
+**Example:** Storefront's expense list writes `84.20` in USD as `USD 84.20` and a Tokyo-zone submission once in the table header, and its amount never passes through a JavaScript number.
 
 **Reviewed for:** Does each money or moment value reach the screen through `value-format` with the entry point's pattern, with no number conversion of an amount?
 
@@ -983,7 +983,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A person who submits with the keyboard or a screen reader cannot see which field failed unless the page tells them where to look. One summary that takes focus announces the problem once, and a link per error moves focus to the field to fix.
 
-**Example:** In Claimwick's new expense form, submitting an amount above the receipt threshold with no receipt moves focus to the summary "There is a problem with this expense", and its link focuses the Receipt field.
+**Example:** In Storefront's new expense form, submitting an amount above the receipt threshold with no receipt moves focus to the summary "There is a problem with this expense", and its link focuses the Receipt field.
 
 **Reviewed for:** Does the form show one error summary that takes focus after a refused submit, with one link per error that focuses its field? Open the template's error state and press the link.
 
@@ -999,7 +999,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A draft lost to a mistaken click costs the person the whole entry, and a question on an untouched form is noise. The question names what is lost and keeps Stay as the default.
 
-**Example:** In Claimwick's new expense form, typing a description and following the Back link opens a question that says the changes are lost, with Stay as the default. Following Back before typing leaves at once.
+**Example:** In Storefront's new expense form, typing a description and following the Back link opens a question that says the changes are lost, with Stay as the default. Following Back before typing leaves at once.
 
 **Reviewed for:** Does the form open a stay-or-leave question only after a field changed, and does a saved draft stop asking? Change a field, then leave through the back link and the browser's own navigation.
 
@@ -1015,7 +1015,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A settings page holds unrelated rules, and a person who changes one expects only that rule to change. A shared draft makes a refusal in one section discard or block the others.
 
-**Example:** In Claimwick's settings page, changing the receipt threshold and pressing Save threshold saves that section. A refusal of the threshold shows its sentence beside the amount and leaves the Approval reminders section as it was.
+**Example:** In Storefront's settings page, changing the receipt threshold and pressing Save threshold saves that section. A refusal of the threshold shows its sentence beside the amount and leaves the Approval reminders section as it was.
 
 **Reviewed for:** Does each section own its draft, error list and save state? Change two sections, save one, and check that the other keeps its unsaved draft.
 
@@ -1047,7 +1047,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A report is read for its totals, and a float sum that drifts by a cent loses the reader's trust in every other figure. Summing decimal text keeps the total equal to what the rows show.
 
-**Example:** The Claimwick reimbursed-expenses report lists 970.60 in USD at the foot of its amount column, the exact sum of its rows.
+**Example:** The Storefront reimbursed-expenses report lists 970.60 in USD at the foot of its amount column, the exact sum of its rows.
 
 **Checked by:** The unit tests of `value-format` and `table-helpers` sum decimal text for every currency in their cases, and the stress suite compares the drawn totals row with the sum of the rows of `litespec-report-page`.
 
@@ -1111,7 +1111,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A stored document is data from outside the product. An SVG or an HTML file embedded in a page can carry script, and a `javascript:` address runs one when it is followed, so the viewer lists what it draws and shows the rest as a file the reader opens or downloads.
 
-**Example:** Claimwick's expense record shows a receipt photo as an image and a scanned receipt as a PDF beside the facts, and draws a spreadsheet attachment as a file card with Open and Download.
+**Example:** Storefront's expense record shows a receipt photo as an image and a scanned receipt as a PDF beside the facts, and draws a spreadsheet attachment as a file card with Open and Download.
 
 **Reviewed for:** Does the item that draws a record's document pass its media type and address through `documentKindOf` and `isSafeDocumentUrl` of `document-viewer-helpers`, and does no route embed a document in an iframe or an unlisted type in an object? Check `DocumentViewer` and its unit tests.
 
@@ -1127,7 +1127,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Rounding a typed amount changes money without the person seeing it, and a number input or a float turns `0.1` and `0.2` into a sum that is not `0.3`. The refusal tells the person what the currency allows and leaves the amount they had.
 
-**Example:** In Claimwick's expense form a person who types `12.345` in a euro field gets the message that euros take two decimals, and the field keeps `12.30`, the amount it held.
+**Example:** In Storefront's expense form a person who types `12.345` in a euro field gets the message that euros take two decimals, and the field keeps `12.30`, the amount it held.
 
 **Reviewed for:** Does each amount field keep the typed text exact, with no `type="number"` and no rounding, and refuse a value with one decimal too many? `MoneyInput` parses through `parseMoneyText` of `money-input-helpers` on blur and on Enter, and the money control of `FormFields` checks the amount with `isMoneyExact` when the form is validated. Type an amount with one decimal too many and check the message.
 
@@ -1143,7 +1143,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A wall time such as `09:30` pins down no moment until a zone says which clock it reads, so a backend that receives it guesses the zone. An instant with its offset names the same moment for every reader, and the zone select shows the person which clock they chose.
 
-**Example:** In Claimwick a reminder set for 09:30 in Europe/Amsterdam binds `2026-12-14T09:30:00+01:00`, and a library event that starts at 09:00 in America/New_York binds `2026-01-15T09:00:00-05:00`.
+**Example:** In Storefront a reminder set for 09:30 in Europe/Amsterdam binds `2026-12-14T09:30:00+01:00`, and a library event that starts at 09:00 in America/New_York binds `2026-01-15T09:00:00-05:00`.
 
 **Reviewed for:** Does each date-time field bind an instant with its offset through `DateTimeInput`, with the zones the product lists, and send that text to the command? Type a time in two zones and compare the bound values.
 
@@ -1159,7 +1159,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** On the day the clocks go forward a wall time does not exist, and on the day they go back one wall time happens twice. Moving a skipped time or picking one of two instants changes the moment the person asked for without telling them.
 
-**Example:** In Claimwick, 02:30 in Europe/Amsterdam on 2026-03-29 is skipped, so the field leaves the bound value as it was and says to choose another time; 02:30 on 2026-10-25 happens twice, so the field offers the first and the second time with their offsets and binds only the one the person picks.
+**Example:** In Storefront, 02:30 in Europe/Amsterdam on 2026-03-29 is skipped, so the field leaves the bound value as it was and says to choose another time; 02:30 on 2026-10-25 happens twice, so the field offers the first and the second time with their offsets and binds only the one the person picks.
 
 **Reviewed for:** Does a date-time field use `DateTimeInput`, so the skipped and repeated wall times of the product's zones are handled? Type the two times above and check that the first is refused and the second asks which one.
 
@@ -1175,7 +1175,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Generating generic shells for bespoke workflows forces multi-line editors, reconciliation matchers, wizards, calendars, and offline scanners into rigid CRUD chrome. Generating shells for `list`, `detail`, `form`, and `settings` pages with verified template facts gives CRUD screens slot-composed Svelte 5 consistency without flattening domain-rich screens, and a recorded waiver keeps each exception visible instead of hiding it in a record value.
 
-**Example:** Claimwick's expense list composes `ListScreenShell.generated.svelte` with custom `cells` and `rowActions` snippets, while its flagged-expense review workbench, mileage wizard, and spending report compose `WorkbenchPage`, `WizardPage`, and `ReportPage` directly.
+**Example:** Storefront's expense list composes `ListScreenShell.generated.svelte` with custom `cells` and `rowActions` snippets, while its flagged-expense review workbench, mileage wizard, and ordering report compose `WorkbenchPage`, `WizardPage`, and `ReportPage` directly.
 
 **Checked by:** `litespec check` reports `sync-drift` (level S) when a generated shell serves a non-CRUD archetype, a non-`page` placement, or a screen missing required template facts, and `pnpm eslint` reports `@litespec/route-template` when a route omits the component matching its contract `template` or non-null `shell`.
 
@@ -1191,7 +1191,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A reader holding a printed page cannot press a command or follow a back link, so those controls add noise on paper. The heading and the content stay, because they are what the reader prints.
 
-**Example:** A printed Claimwick expense list keeps its rows and drops the Submit Expense command from its header.
+**Example:** A printed Storefront expense list keeps its rows and drops the Submit Expense command from its header.
 
 **Reviewed for:** Does printing a page template from the browser hide its back link, header actions and retry control while the heading and content stay? Print a detail page and a report page, then compare each with its screen.
 
@@ -1207,7 +1207,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** The record already states the type, so a route that picks its own control lets two forms in one product ask for the same value in two ways. The option counts match no published source, so this page states them in full.
 
-**Example:** Claimwick's submit expense form draws the description as a text input, the amount as a money field, and the receipt, a reference to a receipt record, as a combobox.
+**Example:** Storefront's submit expense form draws the description as a text input, the amount as a money field, and the receipt, a reference to a receipt record, as a combobox.
 
 **Reviewed for:** Does each form field use the control that `controlOf` returns for its type and option count, with no route choice? Compare the form's controls with its command inputs.
 
@@ -1223,7 +1223,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** An upload that fails after a long transfer wastes the person's time, and a refusal that clears the field loses a file that was fine. The GOV.UK file upload page states the accepted types and size in the hint, and `FileUpload` follows it and adds the check, which that page does not describe.
 
-**Example:** Claimwick's expense form states a PDF or an image of up to 5 MB, refuses a 12 MB photo before it uploads, and keeps the receipt that was already attached.
+**Example:** Storefront's expense form states a PDF or an image of up to 5 MB, refuses a 12 MB photo before it uploads, and keeps the receipt that was already attached.
 
 **Reviewed for:** Does the field run `validateFile` before any upload, show a refusal as the field's error, and keep the previous file? Choose a file of a refused type and one that is too large, and check both.
 
@@ -1239,7 +1239,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Activity is what happened, so an entry the reader can change stops being evidence. A `time` element gives assistive technology and the page's own scripts the instant without parsing the words around it.
 
-**Example:** Claimwick's expense record lists Submitted, Returned for a missing receipt and Approved with their times, and offers no way to remove one.
+**Example:** Storefront's expense record lists Submitted, Returned for a missing receipt and Approved with their times, and offers no way to remove one.
 
 **Reviewed for:** Does the activity use `Timeline`, with its entries in time order and no edit or delete control? Open the record and check the order and the time elements.
 
@@ -1255,7 +1255,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** `ImportMapper` holds the review while a required field has no column but counts and lists row errors without blocking, because some products accept a partial import. A product that does not accept one has to hold the commit itself, so a file with a bad row does not half-load.
 
-**Example:** An expense import in Claimwick would map the Dutch headers, show three rows with a date that does not exist, and refuse Import expenses with the number of rows to fix until the file is corrected and read again.
+**Example:** An expense import in Storefront would map the Dutch headers, show three rows with a date that does not exist, and refuse Import expenses with the number of rows to fix until the file is corrected and read again.
 
 **Reviewed for:** Does the commit of each import wizard wait on `onReadyChange` and on a review with zero row errors, and refuse with a reason otherwise? Load a file with one bad row and press the commit.
 
@@ -1275,7 +1275,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Inline icon buttons keep a short action set one tap away, and a menu from three keeps a busy row quiet. Deciding from the union of the rows means every row in a table shows the same control shape.
 
-**Example:** The Claimwick expense table shows Edit and Delete as two inline icon buttons, because its rows have two actions.
+**Example:** The Storefront expense table shows Edit and Delete as two inline icon buttons, because its rows have two actions.
 
 **Reviewed for:** Does a DataTable choose its row action control from the union of its rows' actions? Check `rowActionMode` in the table helpers and the DataTable callers.
 
@@ -1293,7 +1293,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A page with several sections would show one primary button for each of them, so the page would offer many main actions. Drawing the primary button only where there is something to save keeps one main action per changed section, and usually one on the page.
 
-**Example:** Claimwick's settings page opens with two outline Save buttons. After the threshold changes, only Save threshold turns primary.
+**Example:** Storefront's settings page opens with two outline Save buttons. After the threshold changes, only Save threshold turns primary.
 
 **Reviewed for:** Does a section's Save change from outline to primary when its section changes? Check `SettingsPage` and the route health sweep's `primary-action-count` finding on the page.
 
@@ -1311,7 +1311,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A demo that repeats a count in three places teaches the reader that the screen repeats it too, and two command zones leave the primary action unclear.
 
-**Example:** The Claimwick home page shows its pending expenses once, in the attention chips, and its one command zone is the page header.
+**Example:** The Storefront home page shows its pending expenses once, in the attention chips, and its one command zone is the page header.
 
 **Reviewed for:** Does each UI Registry Preview demo state each fact once and hold one command zone? Check the demo file under `apps/registry/src/lib/demos/`.
 
@@ -1329,6 +1329,6 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** Readers compare lengths along a common baseline faster and more exactly than angles or areas, and a chart that shows its numbers as text needs no colour to be read. The Nielsen Norman Group advises avoiding pie and donut charts most of the time (`https://www.nngroup.com/articles/dashboards-preattentive/`, article dated 2017-06-18, read 2026-12-13).
 
-**Example:** A Claimwick report of reimbursed totals draws the totals by category as bars with the euro amount at the end of each bar, the monthly totals as a time series, and the approval stages as a funnel.
+**Example:** A Storefront report of reimbursed totals draws the totals by category as bars with the euro amount at the end of each bar, the monthly totals as a time series, and the approval stages as a funnel.
 
 **Reviewed for:** Does each chart on a report or home screen use `TimeSeriesChart`, `FunnelChart`, `Sparkline` or a bar chart from `ChartCard`, with its numbers available as text? Search the routes for a pie or donut series.

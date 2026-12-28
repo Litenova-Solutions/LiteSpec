@@ -25,7 +25,7 @@ Every record lives in a single YAML file under `.litespec/` formatted at 88 colu
 
 ## Traceability Without Noise
 
-Records link upward by canonical identifier (`feature/spending.expense-claims`, `use-case/spending.submit-expense-claim`, `scenario/submit-expense-claim.receipt-missing`). Every link target is validated against the closed record graph (`link-broken`, `id-duplicate`, `record-placement`).
+Records link upward by canonical identifier (`feature/ordering.orders`, `use-case/ordering.refund-order`, `scenario/ordering.refund-order.rejects-over-refund`). Every link target is validated against the closed record graph (`link-broken`, `id-duplicate`, `record-placement`).
 
 Production code connects to Behavior records through deterministic names (aggregate roots, `*CommandHandler`, `*QueryHandler`, `*Endpoint`) and optional `<implements>` or `<proves>` marks where explicit disambiguation is needed (`mark-unknown`, `LS5011`).
 

@@ -7,7 +7,7 @@
 
 	const nl = $derived(locale === 'nl');
 
-	// The expense import of the Claimwick product: Dutch headers, a semicolon delimiter, and the fields of one expense line.
+	// The order import of the Storefront product: Dutch headers, a semicolon delimiter, and the fields of one order line.
 	const targets: TargetField[] = [
 		{ name: 'date', kind: 'date', required: true, aliases: ['Datum', 'Date'] },
 		{ name: 'description', kind: 'text', required: true, aliases: ['Omschrijving', 'Description'] },

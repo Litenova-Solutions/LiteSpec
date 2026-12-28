@@ -25,7 +25,7 @@ public sealed class RuleCodeFixAndFastPathVerification
     public static async Task LS2104_CodeFixDeclaresPublicSealedAndSectionNameAsync()
     {
         const string source = """
-            namespace Claimwick.Billing.Options;
+            namespace Storefront.Billing.Options;
 
             internal class BillingOptions
             {
@@ -33,7 +33,7 @@ public sealed class RuleCodeFixAndFastPathVerification
             }
             """;
 
-        const string path = "/repo/apps/api/Modules/Billing/Claimwick.Billing/Options/BillingOptions.cs";
+        const string path = "/repo/apps/api/Modules/Billing/Storefront.Billing/Options/BillingOptions.cs";
         var fixedText = await ApplyFirstCodeFixAsync(
             source,
             path,
@@ -56,7 +56,7 @@ public sealed class RuleCodeFixAndFastPathVerification
         const string source = """
             using System;
 
-            namespace Claimwick.Billing.Application.Plans.DraftPlan;
+            namespace Storefront.Billing.Application.Plans.DraftPlan;
 
             internal sealed class DraftPlanCommandHandler
             {
@@ -68,7 +68,7 @@ public sealed class RuleCodeFixAndFastPathVerification
             }
             """;
 
-        const string path = "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs";
+        const string path = "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs";
         var fixedText = await ApplyFirstCodeFixAsync(
             source,
             path,
@@ -90,7 +90,7 @@ public sealed class RuleCodeFixAndFastPathVerification
     public static async Task LS1011_CodeFixInsertsMultiLineSummaryScaffoldAsync()
     {
         const string source = """
-            namespace Claimwick.Billing.Domain.Invoices;
+            namespace Storefront.Billing.Domain.Invoices;
 
             public sealed class InvoiceNumber
             {
@@ -101,7 +101,7 @@ public sealed class RuleCodeFixAndFastPathVerification
             }
             """;
 
-        const string path = "/repo/apps/api/Modules/Billing/Claimwick.Billing/Domain/Invoices/InvoiceNumber.cs";
+        const string path = "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Invoices/InvoiceNumber.cs";
         var fixedText = await ApplyFirstCodeFixAsync(
             source,
             path,
@@ -137,7 +137,7 @@ public sealed class RuleCodeFixAndFastPathVerification
         const string directHandler = """
             using LiteBus.Events.Abstractions;
 
-            namespace Claimwick.Billing.Application.Plans.DraftPlan;
+            namespace Storefront.Billing.Application.Plans.DraftPlan;
 
             internal sealed class DraftPlanCommandHandler(IEventMediator events)
             {
@@ -148,7 +148,7 @@ public sealed class RuleCodeFixAndFastPathVerification
         const string aliasedHandler = """
             using Publisher = LiteBus.Events.Abstractions.IEventMediator;
 
-            namespace Claimwick.Billing.Application.Plans.ArchivePlan;
+            namespace Storefront.Billing.Application.Plans.ArchivePlan;
 
             internal sealed class ArchivePlanCommandHandler(Publisher events)
             {
@@ -159,14 +159,14 @@ public sealed class RuleCodeFixAndFastPathVerification
         var directDiags = await RunAnalyzersAsync(
             [
                 (contracts, "/repo/apps/api/Kernel/Contracts.cs"),
-                (directHandler, "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs"),
+                (directHandler, "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs"),
             ],
             new EventPublishedByUserCodeAnalyzer()).ConfigureAwait(false);
 
         var aliasedDiags = await RunAnalyzersAsync(
             [
                 (contracts, "/repo/apps/api/Kernel/Contracts.cs"),
-                (aliasedHandler, "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/ArchivePlan/ArchivePlanCommandHandler.cs"),
+                (aliasedHandler, "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/ArchivePlan/ArchivePlanCommandHandler.cs"),
             ],
             new EventPublishedByUserCodeAnalyzer()).ConfigureAwait(false);
 
@@ -180,13 +180,13 @@ public sealed class RuleCodeFixAndFastPathVerification
     public static async Task OptimizedAnalyzers_BoundaryChecksStillReportRealViolationsAsync()
     {
         const string infraType = """
-            namespace Claimwick.Billing.Infrastructure.Persistence;
+            namespace Storefront.Billing.Infrastructure.Persistence;
             internal sealed class BillingDocumentStore { }
             """;
 
         const string applicationLayerViolation = """
-            using Claimwick.Billing.Infrastructure.Persistence;
-            namespace Claimwick.Billing.Application.Plans.DraftPlan;
+            using Storefront.Billing.Infrastructure.Persistence;
+            namespace Storefront.Billing.Application.Plans.DraftPlan;
             internal sealed class DraftPlanCommandHandler
             {
                 internal BillingDocumentStore? Store { get; init; }
@@ -194,13 +194,13 @@ public sealed class RuleCodeFixAndFastPathVerification
             """;
 
         const string otherUseCase = """
-            namespace Claimwick.Billing.Application.Plans.ArchivePlan;
+            namespace Storefront.Billing.Application.Plans.ArchivePlan;
             internal sealed class ArchivePlanCommand { }
             """;
 
         const string useCaseViolation = """
-            using Claimwick.Billing.Application.Plans.ArchivePlan;
-            namespace Claimwick.Billing.Application.Plans.DraftPlan;
+            using Storefront.Billing.Application.Plans.ArchivePlan;
+            namespace Storefront.Billing.Application.Plans.DraftPlan;
             internal sealed class DraftPlanCommandHandler
             {
                 public ArchivePlanCommand Create() => new();
@@ -208,13 +208,13 @@ public sealed class RuleCodeFixAndFastPathVerification
             """;
 
         const string foreignModuleDomain = """
-            namespace Claimwick.Catalog.Domain.Events;
+            namespace Storefront.Catalog.Domain.Events;
             public sealed class EventRecord { }
             """;
 
         const string moduleViolation = """
-            using Claimwick.Catalog.Domain.Events;
-            namespace Claimwick.Billing.Application.Plans.DraftPlan;
+            using Storefront.Catalog.Domain.Events;
+            namespace Storefront.Billing.Application.Plans.DraftPlan;
             internal sealed class DraftPlanCommandHandler
             {
                 public EventRecord? Foreign { get; init; }
@@ -223,22 +223,22 @@ public sealed class RuleCodeFixAndFastPathVerification
 
         var layerDiags = await RunAnalyzersAsync(
             [
-                (infraType, "/repo/apps/api/Modules/Billing/Claimwick.Billing/Infrastructure/Persistence/BillingDocumentStore.cs"),
-                (applicationLayerViolation, "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs"),
+                (infraType, "/repo/apps/api/Modules/Billing/Storefront.Billing/Infrastructure/Persistence/BillingDocumentStore.cs"),
+                (applicationLayerViolation, "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs"),
             ],
             new LayerDirectionAnalyzer()).ConfigureAwait(false);
 
         var useCaseDiags = await RunAnalyzersAsync(
             [
-                (otherUseCase, "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/ArchivePlan/ArchivePlanCommand.cs"),
-                (useCaseViolation, "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs"),
+                (otherUseCase, "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/ArchivePlan/ArchivePlanCommand.cs"),
+                (useCaseViolation, "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs"),
             ],
             new UseCaseIsolationAnalyzer()).ConfigureAwait(false);
 
         var moduleDiags = await RunAnalyzersAsync(
             [
-                (foreignModuleDomain, "/repo/apps/api/Modules/Catalog/Claimwick.Catalog/Domain/Events/EventRecord.cs"),
-                (moduleViolation, "/repo/apps/api/Modules/Billing/Claimwick.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs"),
+                (foreignModuleDomain, "/repo/apps/api/Modules/Catalog/Storefront.Catalog/Domain/Events/EventRecord.cs"),
+                (moduleViolation, "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/DraftPlan/DraftPlanCommandHandler.cs"),
             ],
             new ModuleBoundaryAnalyzer()).ConfigureAwait(false);
 
@@ -262,7 +262,7 @@ public sealed class RuleCodeFixAndFastPathVerification
         var projectId = ProjectId.CreateNewId();
         var documentId = DocumentId.CreateNewId(projectId);
         var solution = workspace.CurrentSolution
-            .AddProject(projectId, "Claimwick.Billing", "Claimwick.Billing", LanguageNames.CSharp)
+            .AddProject(projectId, "Storefront.Billing", "Storefront.Billing", LanguageNames.CSharp)
             .AddMetadataReferences(projectId, MetadataReferences())
             .AddDocument(documentId, Path.GetFileName(path), SourceText.From(source), filePath: path);
         var document = solution.GetDocument(documentId)!;
@@ -292,7 +292,7 @@ public sealed class RuleCodeFixAndFastPathVerification
     {
         var trees = files.Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.Path)).ToArray();
         var compilation = CSharpCompilation.Create(
-            "Claimwick.Billing",
+            "Storefront.Billing",
             trees,
             MetadataReferences(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

@@ -11,4 +11,4 @@ measure: Routes showing clipped content at 320 CSS pixels
 target: Zero routes
 check: route-suite
 basedOn:
-  - goal/timely-reimbursement
+  - goal/accurate-order-fulfillment

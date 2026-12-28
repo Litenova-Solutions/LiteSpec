@@ -13,13 +13,13 @@ public sealed class ModelContractVerification
     [Test]
     public static void VerificationAssembliesResolveToTestLayer()
     {
-        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Claimwick.Billing.Verification")).IsEqualTo(ArchitectureLayer.Test);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Storefront.Ordering.Verification")).IsEqualTo(ArchitectureLayer.Test);
         Expect.That(ArchitectureLayerResolver.FromAssemblyName("LiteSpec.Cli.Verification")).IsEqualTo(ArchitectureLayer.Test);
         Expect.That(ArchitectureLayerResolver.FromAssemblyName("Shop.Verification")).IsEqualTo(ArchitectureLayer.Test);
-        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Claimwick.WebApi")).IsEqualTo(ArchitectureLayer.WebApi);
-        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Claimwick.Worker")).IsEqualTo(ArchitectureLayer.Worker);
-        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Claimwick.Billing")).IsEqualTo(ArchitectureLayer.None);
-        Expect.That(ArchitectureLayerResolver.FolderLayer("/repo/apps/api/Modules/Billing/Claimwick.Billing/Options/BillingOptions.cs"))
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Storefront.WebApi")).IsEqualTo(ArchitectureLayer.WebApi);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Storefront.Worker")).IsEqualTo(ArchitectureLayer.Worker);
+        Expect.That(ArchitectureLayerResolver.FromAssemblyName("Storefront.Ordering")).IsEqualTo(ArchitectureLayer.None);
+        Expect.That(ArchitectureLayerResolver.FolderLayer("/repo/apps/api/Modules/Ordering/Storefront.Ordering/Options/OrderingOptions.cs"))
             .IsEqualTo(ArchitectureLayer.Infrastructure);
     }
 

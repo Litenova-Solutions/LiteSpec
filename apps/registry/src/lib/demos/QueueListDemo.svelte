@@ -202,7 +202,7 @@
 	<QueueList
 		title="Expense approvals"
 		headingLevel={3}
-		description="Claimwick expense reports and receipts waiting for a decision."
+		description="Storefront orders and refund requests waiting for review."
 		headerBadge="Due Friday"
 		sectionsLabel="Approval sections"
 		sections={[

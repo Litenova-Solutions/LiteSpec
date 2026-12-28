@@ -1,0 +1,28 @@
+type: flow
+id: flow/place-confirm-and-refund-order
+title: Place, Confirm, and Refund Order
+summary: A customer places an order with VAT calculation, and an operator confirms it and issues a capped partial or full refund.
+actor: actor/customer
+serves:
+- goal/accurate-order-fulfillment
+startedWhen: A customer opens __PROJECT__ Web to place a new order.
+finishedWhen: An operator confirms the order and records any partial or full refund within the gross total cap.
+steps:
+- id: step/place-confirm-and-refund-order.place-order
+  title: Place Order
+  statement: The customer places an order with reference and net subtotal, calculating half-up VAT and gross total.
+  actor: actor/customer
+- id: step/place-confirm-and-refund-order.confirm-order
+  title: Confirm Order
+  statement: The operator confirms the drafted order for fulfillment.
+  actor: actor/operator
+- id: step/place-confirm-and-refund-order.review-orders
+  title: Review Orders
+  statement: The customer or operator opens the orders list to inspect totals, state, and remaining refundable balance.
+  actor: actor/operator
+- id: step/place-confirm-and-refund-order.refund-order
+  title: Refund Order
+  statement: The operator issues a partial or full refund capped at the order's remaining refundable gross total.
+  actor: actor/operator
+  carries:
+  - requirement/order-fulfillment.refund-capped-at-total

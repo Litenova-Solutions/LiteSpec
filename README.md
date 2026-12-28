@@ -40,10 +40,10 @@ dotnet tool install LiteSpec.Cli --version 7.0.0
 dotnet litespec --version
 ```
 
-Initialize a workspace with the Claimwick-patterned starter:
+Initialize a workspace with the Storefront starter:
 
 ```bash
-litespec init --preset dotnet-svelte --size small --bootstrap --name Claimwick
+litespec init --preset dotnet-svelte --size small --bootstrap --name Storefront
 litespec sync
 litespec check
 litespec verify
@@ -95,7 +95,7 @@ Read the full documentation at [litespec.dev/7.0.0](https://litespec.dev/7.0.0/)
 | `apps/eslint-plugin/` | `@litespec/eslint-plugin` for Svelte 5 and TanStack Query enforcement. |
 | `apps/registry/` and `registry/` | Copy-in Svelte UI Registry manifest, blocks, and interactive Preview app. |
 | `apps/site/` | Astro documentation website and interactive Rules Explorer (`litespec.dev`). |
-| `templates/` | Runnable Claimwick starter (`templates/bootstrap/dotnet-svelte/`), consumer templates, presets, and skills. |
+| `templates/` | Runnable Storefront starter (`templates/bootstrap/dotnet-svelte/`), consumer templates, presets, and skills. |
 
 ## Contributing and License
 

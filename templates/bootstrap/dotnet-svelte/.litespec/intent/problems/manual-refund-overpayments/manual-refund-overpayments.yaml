@@ -1,0 +1,24 @@
+type: problem
+id: problem/manual-refund-overpayments
+title: Manual Refund Overpayments
+summary: Manual spreadsheet refund tracking allows partial refunds to exceed the captured order total.
+statement: >-
+  When partial refunds are tracked outside the order lifecycle, concurrent or
+  repeated support refunds exceed the captured gross total and VAT figures drift
+  between checkout and accounting.
+affects:
+- actor/customer
+- actor/operator
+evidence:
+- claim: Two support agents issuing partial refunds against the same order can over-refund when no cumulative cap is enforced.
+  source: Operations Q1 refund reconciliation
+  readOn: "2026-06-01"
+  kind: reported
+failureCases:
+- An operator issues a EUR 80.00 refund and a second refund of EUR 50.00 on a EUR 121.00 gross order, over-refunding by EUR 9.00.
+- Checkout rounds VAT differently from accounting exports, producing penny mismatches.
+workaround: Operators check spreadsheet notes before triggering manual gateway refunds.
+cost: Weekly accounting reconciliation and unrecoverable refund overpayments.
+resolutionCriteria:
+- Order VAT is calculated once using half-up minor-unit rounding at placement time.
+- Any refund exceeding the order's remaining refundable gross balance is refused with ordering.order-refund-exceeds-total.

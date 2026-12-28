@@ -297,7 +297,7 @@ internal static class AggregatePartParityCheck
     }
 
     /// <summary>One aggregate root element: its class and the folder its file sits in.</summary>
-    /// <param name="Class">The root type name, such as ExpenseClaim.</param>
+    /// <param name="Class">The root type name, such as Order.</param>
     /// <param name="Folder">The folder holding the root file.</param>
     private sealed record RootFact(string Class, string Folder);
 
@@ -309,7 +309,7 @@ internal static class AggregatePartParityCheck
 
     /// <summary>One part type found in Domain code.</summary>
     /// <param name="IsEntity">Whether the type is a class implementing an identity part.</param>
-    /// <param name="Name">The type name, such as ExpenseClaimTitle.</param>
+    /// <param name="Name">The type name, such as OrderReference.</param>
     /// <param name="BaseTypeName">Optional base class or record name for polymorphic union cases.</param>
     /// <param name="File">The absolute file path of the type declaration.</param>
     /// <param name="Line">The 1-based line of the type name.</param>

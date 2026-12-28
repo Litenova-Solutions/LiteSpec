@@ -1,0 +1,7 @@
+type: role
+id: role/operator
+title: Operator
+summary: Allows an operator to read orders, confirm drafts, and issue capped refunds.
+scope: ordering
+excludes:
+- Does not settle bank payouts directly.

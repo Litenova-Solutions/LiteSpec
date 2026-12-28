@@ -6,7 +6,7 @@
 
 	let { stress = false }: DemoProps = $props();
 
-	// Demo data: the expense record of the Claimwick read query, which returns the id, the description and the state.
+	// Demo data: the order record of the Storefront read query, which returns the id, the description and the state.
 	const expenses: DetailRecord[] = [
 		{ expenseId: 'EXP-1042', description: 'Client lunch, Lisbon', state: 'submitted' },
 		{ expenseId: 'EXP-1043', description: 'Train to Porto', state: 'approved' },

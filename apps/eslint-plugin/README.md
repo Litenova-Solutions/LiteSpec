@@ -57,14 +57,14 @@ its own content. A finding is an error. A route composes a template and passes i
 content; the template or a layout primitive (Stack, Cluster, Grid, Split,
 Section) sets the spacing and the width.
 
-Route vocabulary. A route in a Claimwick expense list sets its own gap:
+Route vocabulary. A route in a Storefront orders list sets its own gap:
 
 ```svelte
-<!-- src/routes/expenses/+page.svelte: refused -->
+<!-- src/routes/orders/+page.svelte: refused -->
 <div class="mt-4 space-y-2">...</div>
 
 <!-- the list template owns the rhythm, the route passes content -->
-<ListPage title="Expenses">...</ListPage>
+<ListPage title="Orders">...</ListPage>
 ```
 
 Route template. A route that implements a list screen renders `ListPage`. The
@@ -72,12 +72,12 @@ route marks its screen, and the template comes from the generated screen
 contract, so the rule needs no options:
 
 ```svelte
-<!-- src/routes/expenses/+page.svelte: refused unless the route renders ListPage -->
+<!-- src/routes/orders/+page.svelte: refused unless the route renders ListPage -->
 <script module lang="ts">
-  export const litespec = { implements: "screen/claimwick-app.expense-list" } as const satisfies LiteSpecMark;
+  export const litespec = { implements: "screen/storefront-web.orders" } as const satisfies LiteSpecMark;
 </script>
 
-<ListPage title="Expenses">...</ListPage>
+<ListPage title="Orders">...</ListPage>
 ```
 
 Outer margin. A UI Registry item keeps its root to its own content, so the

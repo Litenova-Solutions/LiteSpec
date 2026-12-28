@@ -1,7 +1,0 @@
-type: role
-id: role/submitter
-title: Submitter
-summary: Allows an employee to draft, submit, and view expense claims.
-scope: spending
-excludes:
-- Cannot approve submitted expense claims.

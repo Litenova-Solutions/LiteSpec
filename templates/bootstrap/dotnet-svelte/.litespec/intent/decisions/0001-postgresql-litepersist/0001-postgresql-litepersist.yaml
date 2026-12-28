@@ -1,7 +1,7 @@
 type: decision
 id: decision/0001-postgresql-litepersist
-title: Store Expense Claims in PostgreSQL with LitePersist
-summary: Use PostgreSQL 18 and LitePersist document maps for all Spending persistence.
+title: Store Orders in PostgreSQL with LitePersist
+summary: Use PostgreSQL 18 and LitePersist document maps for all Ordering persistence.
 kind: package
 context: >-
   __PROJECT__ needs durable transactional storage with indexed queries, unique

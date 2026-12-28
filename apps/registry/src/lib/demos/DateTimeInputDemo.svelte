@@ -59,7 +59,7 @@
 
 	const entryFormats = { moment: 'a-time-with-the-zone-on-every-value' } as const;
 
-	// The reminder send time of a Claimwick approval, set in Amsterdam.
+	// The dispatch cutoff time of a Storefront shipment, set in Amsterdam.
 	let reminderAt = $state<string | null>('2026-12-14T09:30:00+01:00');
 	let reminderZone = $state('Europe/Amsterdam');
 

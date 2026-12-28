@@ -8,7 +8,7 @@ __LITESPEC_RELEASE_METADATA__
 
 # Svelte Design Skill
 
-This skill designs Svelte routes in a LiteSpec frontend, using the spending module of Claimwick, the expense product, in every example.
+This skill designs Svelte routes in a LiteSpec frontend, using the ordering module of Storefront in every example.
 
 It is version-locked to the LiteSpec release that synced it into `.agents/skills/`. When the copy drifts, `litespec sync --check` reports it.
 
@@ -31,11 +31,11 @@ Every route imports its typed contract from `screen-contracts.generated.ts` and 
 
 A contract object binds the screen id, the route path, typed href builders for the route and for each `leadsTo` target, the offered use-case identifiers, and the required permission ids.
 
-The Claimwick expense list builds its row links and its compose link from the contract, so a renamed route parameter breaks `svelte-check` at compile time instead of at runtime:
+The Storefront orders list builds its row links and its compose link from the contract, so a renamed route parameter breaks `svelte-check` at compile time instead of at runtime:
 
 ```ts
 import { screens } from "#lib/app/screen-contracts.generated.ts";
-const href = screens["screen/claimwick.expense-detail"].href({ expenseId });
+const href = screens["screen/storefront-web.order-detail"].href({ orderId });
 ```
 
 A route never hard-codes a sibling path, never parses a route parameter by hand, and never guards a permission the contract does not name.
@@ -48,10 +48,10 @@ Every route renders through `PageFrame` from `lib/components/blocks/`, which own
 
 `PageFrame` handles `loading`, `empty`, `signedOut`, `noBusiness`, `forbidden`, `error` with trace id and retry, and `ready` so no route hand-rolls its own guards or duplicates header calls to action.
 
-The Claimwick expense detail passes one title, one description, at most four trailing actions, and one state flag, and the frame picks the branch:
+The Storefront order detail passes one title, one description, at most four trailing actions, and one state flag, and the frame picks the branch:
 
 ```svelte
-<PageFrame title={words.detailTitle} description={expense.title} actions={detailActions} state={pageState}>
+<PageFrame title={words.detailTitle} description={order.reference} actions={detailActions} state={pageState}>
   {#snippet children()}...{/snippet}
 </PageFrame>
 ```
@@ -62,11 +62,11 @@ A route keeps one `h1` per state, keeps empty states free of repeated header act
 
 Reads run through TanStack Query against the typed endpoint client, writes run through a mutation, structural input runs through a Zod schema, and Domain refusals map onto fields.
 
-The Claimwick submit-expense form declares its Zod shape once, posts through one mutation, and pins each refusal code beside the field it names instead of showing a bare toast:
+The Storefront place-order form declares its Zod shape once, posts through one mutation, and pins each refusal code beside the field it names instead of showing a bare toast:
 
 ```ts
-const form = createForm(expenseSchema, { submit: (values) => submitExpenseMutation.mutateAsync(values) });
-refusals.bindToFields(result.refusals, { title: "title", amount: "amount" });
+const form = createForm(orderSchema, { submit: (values) => placeOrderMutation.mutateAsync(values) });
+refusals.bindToFields(result.refusals, { reference: "reference", subtotal: "subtotal" });
 ```
 
 A query key names the module, the screen, and the filter values, and invalidation names the same key so lists refresh after each successful mutation.
@@ -77,12 +77,12 @@ Test every optional API field with `== null` so both `null` and `undefined` take
 
 Every visible string comes from the typed context under `lib/app/i18n/`, which holds frame keys, shared control keys for tables, pagination, dialogs, and filters, and one dictionary per screen.
 
-The Claimwick expense list reads its title, its table headers, and its empty call to action from the screen dictionary, and `en` and `nl` carry the same keys so the dictionary check passes:
+The Storefront orders list reads its title, its table headers, and its empty call to action from the screen dictionary, and `en` and `nl` carry the same keys so the dictionary check passes:
 
 ```ts
 import { readerWords } from "#lib/app/i18n/reader-words.svelte.ts";
 const words = readerWords();
-const screen = $derived(words.current.screens["expense-list"]);
+const screen = $derived(words.current.screens["orders"]);
 ```
 
 ```svelte
@@ -121,7 +121,7 @@ Every reusable block puts `@container` on its outer wrapper and switches at `@md
 
 Money renders right-aligned with `tabular-nums` in the neutral body color on every screen, as a pre-formatted amount string the caller formats in the reader's locale. Color never carries the figure meaning; an icon plus a `StatusBadge` label carries state.
 
-The Claimwick reimbursement report aligns every amount right, keeps figures neutral, and marks paid and refused with badges instead of tinted figures:
+The Storefront revenue report aligns every amount right, keeps figures neutral, and marks confirmed and refunded with badges instead of tinted figures:
 
 ```svelte
 <td class="text-right tabular-nums">{amountText}</td>
@@ -134,19 +134,19 @@ Row actions live in a trailing kebab `DropdownMenu` once a row holds two or more
 
 Design each screen with one clear next step, honest defaults, readable tables, help at the edge, clean inputs, localized selects, and explicit query keys.
 
-1. One primary action per view. Keep one `variant="default"` button outside dialogs and row menus; route row commands through the kebab menu and confirm destructive commands with `variant="destructive"`. The Claimwick expense list keeps one primary New expense action with Delete behind ConfirmDialog.
-2. Smart workbench defaults and honest controls. Open on the mode that can act on the selected row, hide mode controls when empty, and ship no search or chat control that ignores its query. The Claimwick reconciliation workbench opens Record directly when no open item fits and shows an Empty card when the open count is zero.
-3. Prioritized columns and outer pagination. Keep identifier, amount, and state visible at 390px, hide secondary columns until the `@md:` container breakpoint, place Show more below the scroll container, sort money by its column `kind`, which compares exact decimal text, keep `rowHref` on custom first cells, and honor `action.destructive`. The Claimwick expense table keeps Description, Amount, and Status visible at phone width.
-4. Help out of the work path. Keep permanent help cards and explainer boxes out of workbenches, dialogs, and forms; use a header Popover help icon, `Card.Description` or field hint, or one Accordion, and render each disclosure only with detail content. The Claimwick expense record shows its rule explanation in one Accordion item in the header area.
-5. No double wrapped inputs and no buttons in alert text. Render `MoneyInput`, `AccountField`, and `IbanField` with no outer `Field`, and put alert buttons in `Alert.Action`, not `Alert.Description`. The Claimwick credit form renders `MoneyInput` directly in the row.
-6. Localized selects for closed sets. Render each closed set enum through `Select` or `RadioGroup` with dictionary labels in the trigger and a muted placeholder when empty, not a free text `Input` or raw wire code. The Claimwick business form shows the matched Legal form label in the trigger.
-7. Explicit filter axes and server projections. Pass every filter axis into the query factory and the `queryKey`, read no page address inside the factory, and read open items, totals, balances, and roles from server projections. The Claimwick expense list keys `listExpensesQueryOptions` by view, search, from, and to.
+1. One primary action per view. Keep one `variant="default"` button outside dialogs and row menus; route row commands through the kebab menu and confirm destructive commands with `variant="destructive"`. The Storefront orders list keeps one primary Place Order action with Cancel behind ConfirmDialog.
+2. Smart workbench defaults and honest controls. Open on the mode that can act on the selected row, hide mode controls when empty, and ship no search or chat control that ignores its query. The Storefront fulfillment workbench opens Record directly when no open item fits and shows an Empty card when the open count is zero.
+3. Prioritized columns and outer pagination. Keep identifier, amount, and state visible at 390px, hide secondary columns until the `@md:` container breakpoint, place Show more below the scroll container, sort money by its column `kind`, which compares exact decimal text, keep `rowHref` on custom first cells, and honor `action.destructive`. The Storefront orders table keeps Reference, Gross Total, and Status visible at phone width.
+4. Help out of the work path. Keep permanent help cards and explainer boxes out of workbenches, dialogs, and forms; use a header Popover help icon, `Card.Description` or field hint, or one Accordion, and render each disclosure only with detail content. The Storefront order detail shows its VAT breakdown in one Accordion item in the header area.
+5. No double wrapped inputs and no buttons in alert text. Render `MoneyInput`, `AccountField`, and `IbanField` with no outer `Field`, and put alert buttons in `Alert.Action`, not `Alert.Description`. The Storefront refund form renders `MoneyInput` directly in the row.
+6. Localized selects for closed sets. Render each closed set enum through `Select` or `RadioGroup` with dictionary labels in the trigger and a muted placeholder when empty, not a free text `Input` or raw wire code. The Storefront store settings form shows the matched Tax Regime label in the trigger.
+7. Explicit filter axes and server projections. Pass every filter axis into the query factory and the `queryKey`, read no page address inside the factory, and read open items, totals, balances, and roles from server projections. The Storefront orders list keys `listOrdersQueryOptions` by view, search, from, and to.
 
 ## Start Each Route from Its Page Template
 
 Never start a route from a blank file. Run `litespec sync --scaffold screen/<id>`: it writes the route that renders the page template named in the screen's contract (`template` in `screen-contracts.generated.ts`), filled from the contract and the records it names. Then replace the empty data constants with the query, and leave the template to draw the page.
 
-The Claimwick expense list renders `ListPage`, the expense form renders `FormPage`, and sign-in renders `AuthPage`; each route holds the contract binding, the labels, the data and the commands, and no layout class. A `custom` screen renders `PageFrame` and arranges its regions with the layout primitives.
+The Storefront orders list renders `ListPage`, the place-order form renders `FormPage`, and sign-in renders `AuthPage`; each route holds the contract binding, the labels, the data and the commands, and no layout class. A `custom` screen renders `PageFrame` and arranges its regions with the layout primitives.
 
 When a template cannot express the screen, change the screen record or the template, not the route: an authorized redesign or a UX finding upgrades the shared UI Registry item in the same change, so every route that renders the template gains the fix. `@litespec/route-template` reports a route that renders another template than its contract names.
 
@@ -158,7 +158,7 @@ Do not fetch inside lifecycle hooks with hand-rolled state. BAD:
 
 ```ts
 let rows = [];
-onMount(async () => { rows = await fetch("/expenses").then((r) => r.json()); });
+onMount(async () => { rows = await fetch("/orders").then((r) => r.json()); });
 ```
 
 GOOD: read through TanStack Query keyed by module, screen, and filters so loading, error, retry, and invalidation behave the same on every route.
@@ -169,12 +169,12 @@ Do not surface a refused save as a bare toast. BAD:
 toast.error(result.message);
 ```
 
-GOOD: map each stable refusal code onto its field with the structured banner, as the Claimwick submit-expense form pins the empty-title refusal beside the title input.
+GOOD: map each stable refusal code onto its field with the structured banner, as the Storefront place-order form pins the invalid-reference refusal beside the reference input.
 
 Do not nest a card inside a card for visual grouping. BAD:
 
 ```svelte
-<Card><Card><CardTitle>Receipt</CardTitle></Card></Card>
+<Card><Card><CardTitle>Totals</CardTitle></Card></Card>
 ```
 
 GOOD: keep one card per surface and group inner sections with headers, separators, and definition lists so the nested-card query stays empty.
@@ -185,7 +185,7 @@ Do not add a route-level stylesheet or a raw color literal. BAD:
 <style>.total { color: #0a7d2c; }</style>
 ```
 
-GOOD: keep the palette in `app.css` and compose primitives with their props, so the Claimwick total stays neutral and right-aligned with `tabular-nums`.
+GOOD: keep the palette in `app.css` and compose primitives with their props, so the Storefront total stays neutral and right-aligned with `tabular-nums`.
 
 Do not wrap a primitive in a prop-bag alias. BAD:
 
@@ -193,8 +193,8 @@ Do not wrap a primitive in a prop-bag alias. BAD:
 <StatCard label="Total" value={total} />
 ```
 
-GOOD: compose the upstream primitive directly from `ui/*`, so the Claimwick total is a `Card` with a label and a neutral figure instead of a one-off wrapper.
+GOOD: compose the upstream primitive directly from `ui/*`, so the Storefront total is a `Card` with a label and a neutral figure instead of a one-off wrapper.
 
-Do not leave an orphaned module export after a route moves on. BAD: keeping `ExpensesTable`, `ExpensesFigures`, and `ExpenseSendDialog` exported from the module `index.ts` after the route switched to `DataTable` and `ConfirmDialog`.
+Do not leave an orphaned module export after a route moves on. BAD: keeping `OrdersTable`, `OrdersFigures`, and `OrderRefundDialog` exported from the module `index.ts` after the route switched to `DataTable` and `ConfirmDialog`.
 
 GOOD: delete each unused file and its `index.ts` line in the same change so `knip` passes with zero unused files and zero unused exports.

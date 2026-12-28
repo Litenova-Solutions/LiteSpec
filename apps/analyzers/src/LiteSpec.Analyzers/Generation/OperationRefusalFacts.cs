@@ -6,7 +6,7 @@ namespace LiteSpec.Analyzers.Generation;
 internal sealed class OperationRefusalFacts : IEquatable<OperationRefusalFacts>
 {
     /// <summary>Initializes a new instance of the <see cref="OperationRefusalFacts" /> class.</summary>
-    /// <param name="code">The stable refusal wire code, such as <c>spending.receipt-missing</c>.</param>
+    /// <param name="code">The stable refusal wire code, such as <c>ordering.order-refund-exceeds-total</c>.</param>
     /// <param name="status">The HTTP status code declared on the refusal entry, or 422 when none is declared.</param>
     /// <param name="category">The refusal category declared on the refusal entry, or <c>business</c> when none is declared.</param>
     public OperationRefusalFacts(string code, int status, string category)

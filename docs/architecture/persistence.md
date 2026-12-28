@@ -9,9 +9,9 @@ Place each aggregate's LitePersist map and thin repository together under `Infra
 ```text
 Infrastructure/
   Persistence/
-    ExpenseClaims/
-      ExpenseClaimDocumentMap.cs    # partial class : IDocumentMap<ExpenseClaim>
-      ExpenseClaimRepository.cs     # internal sealed class : IExpenseClaimRepository
+    Orders/
+      OrderDocumentMap.cs           # partial class : IDocumentMap<Order>
+      OrderRepository.cs            # internal sealed class : IOrderRepository
 ```
 
 ## LitePersist Map and Codec Rules

@@ -3764,7 +3764,7 @@ $defs:
         minimum: 100
         maximum: 599
       refusal:
-        description: The expected problem code, such as spending.receipt-missing. The response is a problem whose code equals this, or whose type ends with /<this>.
+        description: The expected problem code, such as ordering.order-refund-exceeds-total. The response is a problem whose code equals this, or whose type ends with /<this>.
         $ref: '#/$defs/nonEmptyString'
       fields:
         description: JSON Pointer checks on the response body.

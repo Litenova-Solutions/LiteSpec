@@ -175,9 +175,9 @@ public sealed class FactoryArchitectureVerification
     public static void CliRecordRulesResolvesArchitectureGuidesSkillsAndCompiledRules()
     {
         var tempDir = CreateTempConsumer();
-        var domainFile = Path.Combine(tempDir, "apps", "api", "Modules", "Spending", "Claimwick.Spending", "Domain", "ExpenseClaims", "ExpenseClaim.cs");
+        var domainFile = Path.Combine(tempDir, "apps", "api", "Modules", "Ordering", "Storefront.Ordering", "Domain", "Orders", "Order.cs");
         Directory.CreateDirectory(Path.GetDirectoryName(domainFile)!);
-        File.WriteAllText(domainFile, "namespace Claimwick.Spending.Domain.ExpenseClaims; internal sealed class ExpenseClaim { }");
+        File.WriteAllText(domainFile, "namespace Storefront.Ordering.Domain.Orders; internal sealed class Order { }");
 
         try
         {

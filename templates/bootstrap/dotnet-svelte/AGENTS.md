@@ -10,5 +10,5 @@ Start `dotnet litespec serve` once per session and call its MCP tools: `litespec
 ## Modules and Verification
 
 - Backend solution: `apps/api/__NAMESPACE__.slnx` (.NET 11, PostgreSQL 18, LitePersist, LiteBus 8.3+, LiteVerify).
-- Reference module: `apps/api/Modules/Spending/` (`__NAMESPACE__.Spending`, `__NAMESPACE__.Spending.Contracts`, `__NAMESPACE__.Spending.Verification`).
+- Reference module: `apps/api/Modules/Ordering/` (`__NAMESPACE__.Ordering`, `__NAMESPACE__.Ordering.Contracts`, `__NAMESPACE__.Ordering.Verification`).
 - Frontend app: `apps/web/` (Svelte 5, SvelteKit, Tailwind CSS v4, shadcn-svelte, `@__SCOPE__/api`).

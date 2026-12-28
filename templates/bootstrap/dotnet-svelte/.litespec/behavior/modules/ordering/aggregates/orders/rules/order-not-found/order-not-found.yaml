@@ -1,0 +1,10 @@
+type: rule
+id: rule/order.order-not-found
+title: Order Not Found
+kind: invariant
+statement: Any command targeting an existing order refuses with ordering.order-not-found when no order exists for the supplied identifier.
+governs:
+- aggregate/ordering.order
+- use-case/ordering.confirm-order
+- use-case/ordering.refund-order
+refusal: refusal/ordering.order-not-found

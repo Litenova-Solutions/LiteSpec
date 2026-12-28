@@ -8,7 +8,7 @@ namespace LiteSpec.Maintain.Validate.Repository;
 /// <summary>
 ///     Validates the single official bootstrap starter (<c>templates/bootstrap/dotnet-svelte/</c>):
 ///     <c>schemaVersion: 2</c> with <c>postgresql</c> and <c>litepersist</c>, modular
-///     <c>Modules/Spending/</c> layout with startup-validated <c>Options/</c> and a co-located
+///     <c>Modules/Ordering/</c> layout with startup-validated <c>Options/</c> and a co-located
 ///     LiteVerify verification project, an <c>AGENTS.md</c> under 60 lines with no duplicate agent
 ///     stubs, zero banned legacy packages, exact PascalCase OpenAPI <c>operationId</c> parity with
 ///     endpoint <c>WithName</c> calls, filled placeholders only, and package versions satisfying
@@ -230,7 +230,7 @@ internal sealed class BootstrapContractValidator
         }
     }
 
-    /// <summary>Checks the Spending module structure, Options/SectionName, and absence of forbidden technical buckets.</summary>
+    /// <summary>Checks the Ordering module structure, Options/SectionName, and absence of forbidden technical buckets.</summary>
     /// <param name="relative">Template path relative to repository root.</param>
     /// <param name="folder">Absolute template folder path.</param>
     private void CheckModuleLayout(string relative, string folder)
@@ -243,21 +243,21 @@ internal sealed class BootstrapContractValidator
             return;
         }
 
-        var spendingFolder = Path.Combine(modulesFolder, "Spending");
-        if (!Directory.Exists(spendingFolder))
+        var orderingFolder = Path.Combine(modulesFolder, "Ordering");
+        if (!Directory.Exists(orderingFolder))
         {
-            add(relative + "/apps/api/Modules/Spending", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the starter holds no Spending reference module");
+            add(relative + "/apps/api/Modules/Ordering", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "the starter holds no Ordering reference module");
             return;
         }
 
-        var optionsFile = Path.Combine(spendingFolder, "__NAMESPACE__.Spending", "Options", "SpendingOptions.cs");
+        var optionsFile = Path.Combine(orderingFolder, "__NAMESPACE__.Ordering", "Options", "OrderingOptions.cs");
         if (!File.Exists(optionsFile))
         {
-            add(relative + "/apps/api/Modules/Spending/__NAMESPACE__.Spending/Options/SpendingOptions.cs", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "Spending module is missing Options/SpendingOptions.cs");
+            add(relative + "/apps/api/Modules/Ordering/__NAMESPACE__.Ordering/Options/OrderingOptions.cs", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "Ordering module is missing Options/OrderingOptions.cs");
         }
         else if (!FileText.ReadText(optionsFile).Contains("public const string SectionName", StringComparison.Ordinal))
         {
-            add(FileText.Slash(PathText.Relative(Context.Root, optionsFile)), 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "SpendingOptions must declare public const string SectionName");
+            add(FileText.Slash(PathText.Relative(Context.Root, optionsFile)), 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "OrderingOptions must declare public const string SectionName");
         }
 
         foreach (var dir in Directory.GetDirectories(modulesFolder, "*", SearchOption.AllDirectories))
@@ -318,13 +318,13 @@ internal sealed class BootstrapContractValidator
             "apps",
             "api",
             "Modules",
-            "Spending",
-            "__NAMESPACE__.Spending.Verification",
-            "__NAMESPACE__.Spending.Verification.csproj.template");
+            "Ordering",
+            "__NAMESPACE__.Ordering.Verification",
+            "__NAMESPACE__.Ordering.Verification.csproj.template");
 
         if (!File.Exists(verificationProject))
         {
-            add(relative + "/apps/api/Modules/Spending/__NAMESPACE__.Spending.Verification", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "co-located LiteVerify verification project is missing");
+            add(relative + "/apps/api/Modules/Ordering/__NAMESPACE__.Ordering.Verification", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "co-located LiteVerify verification project is missing");
             return;
         }
 

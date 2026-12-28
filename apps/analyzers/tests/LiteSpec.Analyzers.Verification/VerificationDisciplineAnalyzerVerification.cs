@@ -48,22 +48,22 @@ public sealed class VerificationDisciplineAnalyzerVerification
     {
         const string badSource = """
             namespace Moq { public sealed class Mock<T> { } }
-            namespace Claimwick.Spending.Domain.Claims { public interface IExpenseClaimRepository { } }
-            namespace Claimwick.Spending.Verification
+            namespace Storefront.Ordering.Domain.Orders { public interface IOrderRepository { } }
+            namespace Storefront.Ordering.Verification
             {
                 using Moq;
-                using Claimwick.Spending.Domain.Claims;
+                using Storefront.Ordering.Domain.Orders;
 
-                internal sealed class InMemoryExpenseClaimRepository : IExpenseClaimRepository { }
+                internal sealed class InMemoryOrderRepository : IOrderRepository { }
                 public sealed class BadTest
                 {
-                    public void UsesMock() => _ = new Mock<IExpenseClaimRepository>();
+                    public void UsesMock() => _ = new Mock<IOrderRepository>();
                 }
             }
             """;
 
         const string goodSource = LiteVerifyStubs + """
-            namespace Claimwick.Spending.Verification
+            namespace Storefront.Ordering.Verification
             {
                 using LiteVerify.Abstractions.Assertions;
                 using LiteVerify.Abstractions.Attributes;
@@ -76,8 +76,8 @@ public sealed class VerificationDisciplineAnalyzerVerification
             }
             """;
 
-        var bad = await RunAnalyzerAsync("Claimwick.Spending.Verification", badSource, new MockOrFakeInVerificationAnalyzer()).ConfigureAwait(false);
-        var good = await RunAnalyzerAsync("Claimwick.Spending.Verification", goodSource, new MockOrFakeInVerificationAnalyzer()).ConfigureAwait(false);
+        var bad = await RunAnalyzerAsync("Storefront.Ordering.Verification", badSource, new MockOrFakeInVerificationAnalyzer()).ConfigureAwait(false);
+        var good = await RunAnalyzerAsync("Storefront.Ordering.Verification", goodSource, new MockOrFakeInVerificationAnalyzer()).ConfigureAwait(false);
 
         Expect.That(bad.Count(d => d.Id == "LS4002") >= 2).IsTrue();
         Expect.That(good.Count(d => d.Id == "LS4002")).IsEqualTo(0);
@@ -89,33 +89,33 @@ public sealed class VerificationDisciplineAnalyzerVerification
     public static async Task LS4003_FlagsShadowModelSimulationAndUnpairedTheoremAsync()
     {
         var productionRef = CompileReference(
-            "Claimwick.Spending",
+            "Storefront.Ordering",
             """
-            namespace Claimwick.Spending.Domain.Claims
+            namespace Storefront.Ordering.Domain.Orders
             {
-                public sealed class ExpenseClaim
+                public sealed class Order
                 {
                     public int AmountCents { get; private set; }
-                    public static ExpenseClaim Draft(int amountCents) => new() { AmountCents = amountCents };
+                    public static Order Place(int amountCents) => new() { AmountCents = amountCents };
                 }
             }
             """);
 
         const string shadowOnlySource = LiteVerifyStubs + """
-            namespace Claimwick.Spending.Verification
+            namespace Storefront.Ordering.Verification
             {
                 using LiteVerify.Abstractions.Assertions;
                 using LiteVerify.Abstractions.Attributes;
                 using LiteVerify.Z3;
 
-                internal sealed class FakeClaimModel { public int Amount { get; set; } }
+                internal sealed class FakeOrderModel { public int Amount { get; set; } }
 
                 public sealed class ShadowTests
                 {
                     [Simulation]
                     public void SimulatesFakeOnly()
                     {
-                        var fake = new FakeClaimModel { Amount = 10 };
+                        var fake = new FakeOrderModel { Amount = 10 };
                         Expect.That(fake.Amount).IsEqualTo(10);
                     }
 
@@ -126,9 +126,9 @@ public sealed class VerificationDisciplineAnalyzerVerification
             """;
 
         const string realSource = LiteVerifyStubs + """
-            namespace Claimwick.Spending.Verification
+            namespace Storefront.Ordering.Verification
             {
-                using Claimwick.Spending.Domain.Claims;
+                using Storefront.Ordering.Domain.Orders;
                 using LiteVerify.Abstractions.Assertions;
                 using LiteVerify.Abstractions.Attributes;
                 using LiteVerify.Z3;
@@ -136,10 +136,10 @@ public sealed class VerificationDisciplineAnalyzerVerification
                 public sealed class RealTests
                 {
                     [Simulation]
-                    public void SimulatesRealClaim()
+                    public void SimulatesRealOrder()
                     {
-                        var claim = ExpenseClaim.Draft(500);
-                        Expect.That(claim.AmountCents).IsEqualTo(500);
+                        var order = Order.Place(500);
+                        Expect.That(order.AmountCents).IsEqualTo(500);
                     }
 
                     [Theorem]
@@ -148,15 +148,15 @@ public sealed class VerificationDisciplineAnalyzerVerification
                     [Property]
                     public void PairedProperty(int cents)
                     {
-                        var claim = ExpenseClaim.Draft(cents);
-                        Expect.That(claim.AmountCents).IsEqualTo(cents);
+                        var order = Order.Place(cents);
+                        Expect.That(order.AmountCents).IsEqualTo(cents);
                     }
                 }
             }
             """;
 
-        var bad = await RunAnalyzerAsync("Claimwick.Spending.Verification", shadowOnlySource, new ShadowModelProofAnalyzer(), [productionRef]).ConfigureAwait(false);
-        var good = await RunAnalyzerAsync("Claimwick.Spending.Verification", realSource, new ShadowModelProofAnalyzer(), [productionRef]).ConfigureAwait(false);
+        var bad = await RunAnalyzerAsync("Storefront.Ordering.Verification", shadowOnlySource, new ShadowModelProofAnalyzer(), [productionRef]).ConfigureAwait(false);
+        var good = await RunAnalyzerAsync("Storefront.Ordering.Verification", realSource, new ShadowModelProofAnalyzer(), [productionRef]).ConfigureAwait(false);
 
         Expect.That(bad.Count(d => d.Id == "LS4003")).IsEqualTo(2);
         Expect.That(good.Count(d => d.Id == "LS4003")).IsEqualTo(0);
@@ -172,7 +172,7 @@ public sealed class VerificationDisciplineAnalyzerVerification
             using System.Threading;
             using System.Threading.Tasks;
 
-            namespace Claimwick.Spending.Verification
+            namespace Storefront.Ordering.Verification
             {
                 using LiteVerify.Abstractions.Assertions;
                 using LiteVerify.Abstractions.Attributes;
@@ -194,7 +194,7 @@ public sealed class VerificationDisciplineAnalyzerVerification
         const string goodSource = LiteVerifyStubs + """
             using System;
 
-            namespace Claimwick.Spending.Verification
+            namespace Storefront.Ordering.Verification
             {
                 using LiteVerify.Abstractions.Assertions;
                 using LiteVerify.Abstractions.Attributes;
@@ -211,8 +211,8 @@ public sealed class VerificationDisciplineAnalyzerVerification
             }
             """;
 
-        var bad = await RunAnalyzerAsync("Claimwick.Spending.Verification", badSource, new VerificationDeterminismAnalyzer()).ConfigureAwait(false);
-        var good = await RunAnalyzerAsync("Claimwick.Spending.Verification", goodSource, new VerificationDeterminismAnalyzer()).ConfigureAwait(false);
+        var bad = await RunAnalyzerAsync("Storefront.Ordering.Verification", badSource, new VerificationDeterminismAnalyzer()).ConfigureAwait(false);
+        var good = await RunAnalyzerAsync("Storefront.Ordering.Verification", goodSource, new VerificationDeterminismAnalyzer()).ConfigureAwait(false);
 
         Expect.That(bad.Count(d => d.Id == "LS4004")).IsEqualTo(3);
         Expect.That(good.Count(d => d.Id == "LS4004")).IsEqualTo(0);
@@ -228,13 +228,13 @@ public sealed class VerificationDisciplineAnalyzerVerification
             {
                 public sealed class PostgreSqlBuilder { }
             }
-            namespace Claimwick.Spending.Verification
+            namespace Storefront.Ordering.Verification
             {
                 using LiteVerify.Abstractions.Attributes;
                 using LiteVerify.PostgreSql;
                 using Testcontainers.PostgreSql;
 
-                public sealed class SpendingTemplate : PostgresTemplate<string>
+                public sealed class OrderingTemplate : PostgresTemplate<string>
                 {
                     public PostgreSqlBuilder CreateAllowed() => new();
                 }
@@ -251,7 +251,7 @@ public sealed class VerificationDisciplineAnalyzerVerification
             }
             """;
 
-        var diagnostics = await RunAnalyzerAsync("Claimwick.Spending.Verification", source, new AdHocContainerInVerificationAnalyzer()).ConfigureAwait(false);
+        var diagnostics = await RunAnalyzerAsync("Storefront.Ordering.Verification", source, new AdHocContainerInVerificationAnalyzer()).ConfigureAwait(false);
         var ls4005 = diagnostics.Where(d => d.Id == "LS4005").ToList();
 
         Expect.That(ls4005.Count).IsEqualTo(1);
@@ -263,14 +263,14 @@ public sealed class VerificationDisciplineAnalyzerVerification
     public static async Task LS4007_FlagsExpectTautologiesAndNegatedRefusalsAsync()
     {
         const string source = LiteVerifyStubs + """
-            namespace Claimwick.Spending.Verification
+            namespace Storefront.Ordering.Verification
             {
                 using LiteVerify.Abstractions.Assertions;
                 using LiteVerify.Abstractions.Attributes;
 
-                internal static class SpendingRefusalCodes
+                internal static class OrderingRefusalCodes
                 {
-                    public const string ReceiptRequired = "spending.claim.receipt-required";
+                    public const string OrderRefundExceedsTotal = "ordering.order-refund-exceeds-total";
                 }
 
                 public sealed class RefusalTests
@@ -280,19 +280,19 @@ public sealed class VerificationDisciplineAnalyzerVerification
                     {
                         Expect.That(true).IsTrue();
                         Expect.That(code).IsEqualTo(code);
-                        Expect.That(code).IsNotEqualTo(SpendingRefusalCodes.ReceiptRequired);
+                        Expect.That(code).IsNotEqualTo(OrderingRefusalCodes.OrderRefundExceedsTotal);
                     }
 
                     [Test]
                     public void GoodAssertion(string code)
                     {
-                        Expect.That(code).IsEqualTo(SpendingRefusalCodes.ReceiptRequired);
+                        Expect.That(code).IsEqualTo(OrderingRefusalCodes.OrderRefundExceedsTotal);
                     }
                 }
             }
             """;
 
-        var diagnostics = await RunAnalyzerAsync("Claimwick.Spending.Verification", source, new TautologicalAssertionAnalyzer()).ConfigureAwait(false);
+        var diagnostics = await RunAnalyzerAsync("Storefront.Ordering.Verification", source, new TautologicalAssertionAnalyzer()).ConfigureAwait(false);
         var ls4007 = diagnostics.Where(d => d.Id == "LS4007").ToList();
 
         Expect.That(ls4007.Count).IsEqualTo(3);
@@ -319,7 +319,7 @@ public sealed class VerificationDisciplineAnalyzerVerification
         DiagnosticAnalyzer analyzer,
         IEnumerable<MetadataReference>? extraReferences = null)
     {
-        var tree = CSharpSyntaxTree.ParseText(source, path: $"/repo/apps/api/Modules/Spending/{assemblyName}/Tests.cs");
+        var tree = CSharpSyntaxTree.ParseText(source, path: $"/repo/apps/api/Modules/Ordering/{assemblyName}/Tests.cs");
         var references = extraReferences is null
             ? BaseReferences()
             : BaseReferences().Concat(extraReferences);
