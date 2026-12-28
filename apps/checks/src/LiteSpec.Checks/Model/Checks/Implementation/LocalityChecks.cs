@@ -838,7 +838,7 @@ internal static class LocalityChecks
         }
     }
 
-    /// <summary>Adds one edge per Contracts project reference to another module's Contracts project.</summary>
+    /// <summary>Adds one edge per module or Contracts project reference to another module's Contracts or module project.</summary>
     /// <param name="model">The loaded project model that holds every module record and the module roots.</param>
     /// <param name="graph">The module graph by module identifier, receiving each target.</param>
     /// <param name="edges">The edge labels by hop, receiving each label.</param>
@@ -849,21 +849,27 @@ internal static class LocalityChecks
     {
         foreach (var root in model.Config.ModulesRoots)
         {
-            if (!Readers.Dotnet.SourceRoots.IsContractsProject(root)
+            if (Readers.Dotnet.SourceRoots.IsSingleModulesProject(root)
                 || Readers.Dotnet.SourceRoots.ModuleNameOf(root) is not { Length: > 0 } owner
                 || ModuleIdOf(model, owner) is not { } from)
             {
                 continue;
             }
 
-            foreach (var referenced in ContractsReferences(root))
+            foreach (var project in ProjectFiles(root))
             {
-                if (ModuleIdOf(model, referenced) is not { } to)
+                foreach (var (target, _) in ProjectReferenceTargets(project))
                 {
-                    continue;
-                }
+                    if (Readers.Dotnet.SourceRoots.ModuleNameOf(target) is not { Length: > 0 } referenced
+                        || ModuleIdOf(model, referenced) is not { } to
+                        || to.Equals(from, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
 
-                AddEdge(graph, edges, from, to, $"'{from}' references the Contracts project of '{to}'");
+                    var leaf = Readers.Dotnet.SourceRoots.IsContractsProject(target) ? "the Contracts project" : "the module project";
+                    AddEdge(graph, edges, from, to, $"'{from}' references {leaf} of '{to}'");
+                }
             }
         }
     }
@@ -885,83 +891,6 @@ internal static class LocalityChecks
         }
 
         return null;
-    }
-
-    /// <summary>The modules whose Contracts project the Contracts project references.</summary>
-    /// <param name="contracts">The Contracts project root.</param>
-    /// <returns>Each owner module name of a referenced Contracts project, once.</returns>
-    private static HashSet<string> ContractsReferences(string contracts)
-    {
-        var referenced = new HashSet<string>(StringComparer.Ordinal);
-        List<string> projects;
-
-        try
-        {
-            if (!Directory.Exists(contracts))
-            {
-                return referenced;
-            }
-
-            projects = Directory.EnumerateFiles(contracts, "*.csproj", SearchOption.TopDirectoryOnly)
-                .Order(StringComparer.Ordinal)
-                .ToList();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return referenced;
-        }
-
-        foreach (var project in projects)
-        {
-            System.Xml.Linq.XDocument document;
-
-            try
-            {
-                document = System.Xml.Linq.XDocument.Load(project);
-            }
-            catch (Exception exception) when (exception is System.Xml.XmlException or IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            var folder = Path.GetDirectoryName(project) ?? project;
-
-            foreach (var element in document.Descendants())
-            {
-                if (!string.Equals(element.Name.LocalName, "ProjectReference", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                var include = element.Attribute("Include")?.Value;
-
-                if (include is not { Length: > 0 })
-                {
-                    continue;
-                }
-
-                string? target;
-
-                try
-                {
-                    target = Path.GetFileName(Path.GetDirectoryName(
-                        Path.GetFullPath(Path.Combine(folder, include.Replace('\\', Path.DirectorySeparatorChar)))));
-                }
-                catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-                {
-                    continue;
-                }
-
-                if (target is { Length: > 0 }
-                    && Readers.Dotnet.SourceRoots.IsContractsProject(Path.Combine(folder, target))
-                    && Readers.Dotnet.SourceRoots.ModuleNameOf(Path.Combine(folder, target)) is { Length: > 0 } module)
-                {
-                    referenced.Add(module);
-                }
-            }
-        }
-
-        return referenced;
     }
 
     /// <summary>Adds one edge per queries edge from a record in one module to a use case in another.</summary>

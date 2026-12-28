@@ -19,7 +19,7 @@ public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) =>
-        layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.Worker;
+        layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.ModuleApi || layer == ArchitectureLayer.Worker;
 
     /// <summary>
     ///     Registers the analysis actions for the implementation visibility analyzer rule with the
@@ -78,7 +78,7 @@ public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
 
         foreach (var contract in type.AllInterfaces)
         {
-            if (contract.Name is "IEndpoint" or "ICommandHandler" or "IQueryHandler" or "IEventHandler" or "IValidator")
+            if (contract.Name is "IEndpoint" or "ICommandHandler" or "IQueryHandler" or "IEventHandler" or "IAsyncMessageHandler" or "IStreamMessageHandler" or "IValidator")
             {
                 return true;
             }

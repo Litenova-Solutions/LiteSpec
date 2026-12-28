@@ -115,6 +115,7 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
 
         if (type.Name.EndsWith("Command", StringComparison.Ordinal)
             || type.Name.EndsWith("Query", StringComparison.Ordinal)
+            || type.Name.EndsWith("Operation", StringComparison.Ordinal)
             || IsMessageInput(type, compilation))
         {
             return true;
@@ -122,7 +123,8 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
 
         return isWebhook
             && (type.Name.EndsWith("CommandResult", StringComparison.Ordinal)
-                || type.Name.EndsWith("QueryResult", StringComparison.Ordinal));
+                || type.Name.EndsWith("QueryResult", StringComparison.Ordinal)
+                || type.Name.EndsWith("OperationResult", StringComparison.Ordinal));
     }
 
     /// <summary>Returns true when the type is declared in the <c>Inputs/</c> folder of a use case: a row its message carries.</summary>
@@ -252,19 +254,29 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
         var rest = normalized.Substring(module.Length + 1).Split('/');
         if (siblingContracts)
         {
-            return rest.Length >= 3 && IsContractsGroupFolder(rest[2])
+            if (rest.Length >= 3 && IsContractsGroupFolder(rest[2]))
+            {
+                return module + "/" + rest[0] + "/" + rest[1];
+            }
+
+            return rest.Length == 2 && !IsContractsAggregateSupportFolder(rest[1])
                 ? module + "/" + rest[0] + "/" + rest[1]
                 : null;
         }
 
         if (rest[0].Equals("Contracts", StringComparison.Ordinal))
         {
-            return rest.Length >= 4 && IsContractsGroupFolder(rest[3])
+            if (rest.Length >= 4 && IsContractsGroupFolder(rest[3]))
+            {
+                return module + "/" + rest[1] + "/" + rest[2];
+            }
+
+            return rest.Length == 3 && !IsContractsAggregateSupportFolder(rest[2])
                 ? module + "/" + rest[1] + "/" + rest[2]
                 : null;
         }
 
-        if (rest[0].Equals("WebApi", StringComparison.Ordinal))
+        if (rest[0].Equals("WebApi", StringComparison.Ordinal) || rest[0].Equals("ModuleApi", StringComparison.Ordinal))
         {
             if ((rest.Length >= 2 && IsSharedApplicationFolder(rest[1]))
                 || (rest.Length >= 3 && rest[2].Equals("Refusals", StringComparison.Ordinal)))
@@ -326,6 +338,15 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
     private static bool IsContractsGroupFolder(string segment) =>
         segment.Equals("Inputs", StringComparison.Ordinal)
         || segment.Equals("Outputs", StringComparison.Ordinal);
+
+    /// <summary>Returns true when a folder directly under a Contracts aggregate holds aggregate-wide data rather than a use case; otherwise false.</summary>
+    /// <param name="segment">The folder segment under inspection.</param>
+    /// <returns>True for Events, Identifiers, States, or On{Fact} folders; otherwise false.</returns>
+    private static bool IsContractsAggregateSupportFolder(string segment) =>
+        segment.Equals("Events", StringComparison.Ordinal)
+        || segment.Equals("Identifiers", StringComparison.Ordinal)
+        || segment.Equals("States", StringComparison.Ordinal)
+        || (segment.Length > 2 && segment.StartsWith("On", StringComparison.Ordinal) && char.IsUpper(segment[2]));
 
     /// <summary>Returns true when the folder groups the message parts of an Application use case folder; otherwise false.</summary>
     /// <param name="segment">The folder segment under inspection.</param>

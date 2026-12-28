@@ -41,7 +41,7 @@
       "sections": [
         "Flat Aggregate-First Vertical Slices",
         "Thin Orchestration and Anti-Cheat Guards",
-        "Module Boundaries and Contracts"
+        "Module Boundaries, \u0060ModuleApi/\u0060, and Contracts"
       ]
     },
     {

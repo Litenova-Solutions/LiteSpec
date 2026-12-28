@@ -72,7 +72,7 @@ public static class ArchitectureLayerResolver
 
         for (var index = 0; index + 2 < segments.Length; index++)
         {
-            if (segments[index] is "Application" or "WebApi" or "Infrastructure" or "Mcp")
+            if (segments[index] is "Application" or "WebApi" or "ModuleApi" or "Infrastructure" or "Mcp")
             {
                 return segments[segments.Length - 2];
             }
@@ -99,6 +99,7 @@ public static class ArchitectureLayerResolver
             case "READMODELS": return ArchitectureLayer.ReadModels;
             case "INFRASTRUCTURE": return ArchitectureLayer.Infrastructure;
             case "WEBAPI": return ArchitectureLayer.WebApi;
+            case "MODULEAPI": return ArchitectureLayer.ModuleApi;
             case "MCP": return ArchitectureLayer.Mcp;
             case "RULEBOOKSET": return ArchitectureLayer.RulebookSet;
             case "RULEBOOKS": return ArchitectureLayer.RulebookSet;
@@ -182,6 +183,7 @@ public static class ArchitectureLayerResolver
                 case "Infrastructure": return ArchitectureLayer.Infrastructure;
                 case "Options": return ArchitectureLayer.Infrastructure;
                 case "WebApi": return ArchitectureLayer.WebApi;
+                case "ModuleApi": return ArchitectureLayer.ModuleApi;
                 case "Mcp": return ArchitectureLayer.Mcp;
                 case "Rulebooks": return ArchitectureLayer.RulebookSet;
                 case "Contracts": return ArchitectureLayer.Application;
@@ -222,8 +224,14 @@ public static class ArchitectureLayerResolver
             return ArchitectureLayer.WebApi;
         }
 
+        if (name.EndsWith("OperationHandler", StringComparison.Ordinal))
+        {
+            return ArchitectureLayer.ModuleApi;
+        }
+
         if (name.EndsWith("Command", StringComparison.Ordinal)
             || name.EndsWith("Query", StringComparison.Ordinal)
+            || name.EndsWith("Operation", StringComparison.Ordinal)
             || name.EndsWith("Result", StringComparison.Ordinal)
             || name.EndsWith("Handler", StringComparison.Ordinal)
             || name.EndsWith("Validator", StringComparison.Ordinal)

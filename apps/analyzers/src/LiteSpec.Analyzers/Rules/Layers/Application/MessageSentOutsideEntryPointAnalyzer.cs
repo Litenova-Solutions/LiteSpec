@@ -20,7 +20,9 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
     private static readonly ImmutableHashSet<string> MediatorNames = ImmutableHashSet.Create(
         StringComparer.Ordinal,
         "ICommandMediator",
+        "ICommandBatchMediator",
         "IQueryMediator",
+        "IMessageMediator",
         "IEventMediator");
 
     /// <inheritdoc />
@@ -105,12 +107,14 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
     /// <returns>True when the holder's role may hold the mediator; otherwise false.</returns>
     private static bool MayHold(INamedTypeSymbol owner, string mediator)
     {
-        if (mediator.Equals("IQueryMediator", StringComparison.Ordinal))
+        if (mediator.Equals("IQueryMediator", StringComparison.Ordinal)
+            || mediator.Equals("IMessageMediator", StringComparison.Ordinal))
         {
             return IsHandler(owner) || TriggerTypes.IsReactionOrJob(owner) || IsOrchestrator(owner);
         }
 
-        if (mediator.Equals("ICommandMediator", StringComparison.Ordinal))
+        if (mediator.Equals("ICommandMediator", StringComparison.Ordinal)
+            || mediator.Equals("ICommandBatchMediator", StringComparison.Ordinal))
         {
             if (IsHandler(owner))
             {
@@ -154,12 +158,14 @@ public sealed class MessageSentOutsideEntryPointAnalyzer : LayerAnalyzer
     /// <returns>The reason clause naming the roles that may hold the mediator.</returns>
     private static string ReasonFor(string mediator)
     {
-        if (mediator.Equals("IQueryMediator", StringComparison.Ordinal))
+        if (mediator.Equals("IQueryMediator", StringComparison.Ordinal)
+            || mediator.Equals("IMessageMediator", StringComparison.Ordinal))
         {
             return "which only a handler, a reaction, a job, or a process orchestrator may hold";
         }
 
-        if (mediator.Equals("ICommandMediator", StringComparison.Ordinal))
+        if (mediator.Equals("ICommandMediator", StringComparison.Ordinal)
+            || mediator.Equals("ICommandBatchMediator", StringComparison.Ordinal))
         {
             return "which only a reaction, a job, or a process orchestrator may hold";
         }

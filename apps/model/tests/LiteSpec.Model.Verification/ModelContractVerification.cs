@@ -21,6 +21,13 @@ public sealed class ModelContractVerification
         Expect.That(ArchitectureLayerResolver.FromAssemblyName("Storefront.Ordering")).IsEqualTo(ArchitectureLayer.None);
         Expect.That(ArchitectureLayerResolver.FolderLayer("/repo/apps/api/Modules/Ordering/Storefront.Ordering/Options/OrderingOptions.cs"))
             .IsEqualTo(ArchitectureLayer.Infrastructure);
+        Expect.That(ArchitectureLayerResolver.FolderLayer("/repo/apps/api/Modules/Ordering/Storefront.Ordering/ModuleApi/Orders/ReadOrder/ReadOrderOperationHandler.cs"))
+            .IsEqualTo(ArchitectureLayer.ModuleApi);
+        Expect.That(ArchitectureLayerResolver.Parse("ModuleApi")).IsEqualTo(ArchitectureLayer.ModuleApi);
+        Expect.That(ArchitectureLayerResolver.UseCaseOf("/repo/apps/api/Modules/Ordering/Storefront.Ordering/ModuleApi/Orders/ReadOrder/ReadOrderOperationHandler.cs"))
+            .IsEqualTo("ReadOrder");
+        Expect.That(ArchitectureLayerResolver.RoleLayer("ReadOrderOperationHandler.cs"))
+            .IsEqualTo(ArchitectureLayer.ModuleApi);
     }
 
     /// <summary>Verifies that <see cref="KindReader"/> classifies every LiteVerify attribute kind as <see cref="CodeKind.Test"/>.</summary>

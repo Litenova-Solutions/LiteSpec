@@ -9,7 +9,7 @@ internal static class NamespacePlacement
     /// <summary>Namespace segments that state no placement: layers, the tool adapter layer, use case homes and part folders, plumbing, and record mirrors.</summary>
     internal static readonly HashSet<string> PlacelessSegments = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Abstractions", "Infrastructure", "WebApi", "Mcp", "Worker",
+        "Domain", "Application", "Abstractions", "Infrastructure", "WebApi", "ModuleApi", "Mcp", "Worker",
         "Persistence", "Endpoints", "Contracts", "Events", "Exceptions", "Ports",
         "UseCases", "Module", "Reactions", "Jobs", "Notifications", "ReadModels", "ReadModelMappings", "Settings", "Startup", "Composition", "Tests", "Test", "Acceptance", "Integration", "Unit",
         "Models", "Definitions", "Inputs", "Outputs", "Requests", "Responses", "Projections",

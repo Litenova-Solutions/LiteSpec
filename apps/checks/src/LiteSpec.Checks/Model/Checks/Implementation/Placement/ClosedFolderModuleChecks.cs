@@ -220,6 +220,10 @@ internal static partial class ClosedFolderChecks
                 {
                     CheckWebApiLevel(config, child, moduleName, aggregates, useCases, findings, model);
                 }
+                else if (string.Equals(name, "ModuleApi", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckModuleApiLevel(config, child, moduleName, aggregates, useCases, findings, model);
+                }
                 else if (string.Equals(name, "Mcp", StringComparison.OrdinalIgnoreCase))
                 {
                     CheckMcpLevel(config, child, moduleName, aggregates, useCases, findings, model);

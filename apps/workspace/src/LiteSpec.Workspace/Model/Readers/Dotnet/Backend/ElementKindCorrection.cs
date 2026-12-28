@@ -20,7 +20,7 @@ static class ElementKindCorrection
     private const string ModuleEventPrefix = "module-event/";
 
     /// <summary>The short project names of the outer layers that hold technical classes.</summary>
-    static readonly string[] OuterLayerProjects = ["Application", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Worker"];
+    static readonly string[] OuterLayerProjects = ["Application", "ReadModels", "Infrastructure", "WebApi", "ModuleApi", "Mcp", "Worker"];
 
     /// <summary>
     ///     Corrects the kinds the shared kind reader assigned from simple names, using the
@@ -123,7 +123,10 @@ static class ElementKindCorrection
         }
 
         if (ElementReader.IsClassLike(declared)
-            && (simpleBases.Contains("ICommandHandler") || simpleBases.Contains("IQueryHandler")))
+            && (simpleBases.Contains("ICommandHandler")
+                || simpleBases.Contains("IQueryHandler")
+                || (declared.Identifier.ValueText.EndsWith("OperationHandler", StringComparison.Ordinal)
+                    && (simpleBases.Contains("IAsyncMessageHandler") || simpleBases.Contains("IStreamMessageHandler")))))
         {
             return CodeKind.Handler;
         }

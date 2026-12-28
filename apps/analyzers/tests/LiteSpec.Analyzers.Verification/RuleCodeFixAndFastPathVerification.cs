@@ -4,6 +4,7 @@ using LiteSpec.Analyzers.Rules.Domain;
 using LiteSpec.Analyzers.Rules.Layers.Application;
 using LiteSpec.Analyzers.Rules.Layers.Architecture;
 using LiteSpec.Analyzers.Rules.Layers.Infrastructure;
+using LiteSpec.Analyzers.Rules.Layers.Naming;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
@@ -247,6 +248,247 @@ public sealed class RuleCodeFixAndFastPathVerification
         Expect.That(moduleDiags.Any(d => d.Id == "LS2020")).IsTrue();
     }
 
+    /// <summary>Verifies that <c>ModuleApi/</c> adapters and <c>*.Contracts</c> operations pass cleanly when cohesive and fail loud on boundary violations.</summary>
+    /// <returns>A task representing the asynchronous verification.</returns>
+    [Test]
+    public static async Task ModuleApiAndOperationContracts_EnforceCohesiveBoundaryRulesAsync()
+    {
+        const string liteBusStubs = """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Messaging.Abstractions
+            {
+                public interface IMessage { }
+                public interface IReadOnlyMessage : IMessage { }
+                public interface IProducesResult<out TResult> : IMessage { }
+                public interface IAsyncMessageHandler<in TMessage, TResult>
+                {
+                    Task<TResult> HandleAsync(TMessage message, CancellationToken cancellationToken = default);
+                }
+                public interface IMessageMediator { }
+            }
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<TResult> { }
+                public interface ICommandHandler<in TCommand, TResult> { }
+                public interface ICommandMediator
+                {
+                    Task<TResult> SendAsync<TResult>(ICommand<TResult> command, CancellationToken ct = default);
+                }
+            }
+            """;
+
+        const string billingReadOperation = """
+            using LiteBus.Messaging.Abstractions;
+            namespace Storefront.Billing.Contracts.Subscriptions.ReadEntitlements;
+            public sealed class ReadEntitlementsOperation : IReadOnlyMessage, IProducesResult<ReadEntitlementsOperationResult> { }
+            """;
+
+        const string billingReadResult = """
+            namespace Storefront.Billing.Contracts.Subscriptions.ReadEntitlements;
+            public sealed class ReadEntitlementsOperationResult { }
+            """;
+
+        const string billingWriteOperation = """
+            using LiteBus.Messaging.Abstractions;
+            namespace Storefront.Billing.Contracts.MonthlyUsages.RecordUsage;
+            public sealed class RecordUsageOperation : IProducesResult<RecordUsageOperationResult> { }
+            """;
+
+        const string billingWriteResult = """
+            namespace Storefront.Billing.Contracts.MonthlyUsages.RecordUsage;
+            public sealed class RecordUsageOperationResult { }
+            """;
+
+        const string internalCommand = """
+            using LiteBus.Commands.Abstractions;
+            namespace Storefront.Billing.Application.MonthlyUsages.RecordUsage;
+            internal sealed class RecordUsageCommand : ICommand<RecordUsageCommandResult> { }
+            internal sealed class RecordUsageCommandResult { }
+            """;
+
+        const string otherUseCaseCommand = """
+            using LiteBus.Commands.Abstractions;
+            namespace Storefront.Billing.Application.Plans.DraftPlan;
+            internal sealed class DraftPlanCommand : ICommand<DraftPlanCommandResult> { }
+            internal sealed class DraftPlanCommandResult { }
+            """;
+
+        const string validModuleApiHandler = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using LiteBus.Commands.Abstractions;
+            using LiteBus.Messaging.Abstractions;
+            using Storefront.Billing.Application.MonthlyUsages.RecordUsage;
+            using Storefront.Billing.Contracts.MonthlyUsages.RecordUsage;
+
+            namespace Storefront.Billing.ModuleApi.MonthlyUsages.RecordUsage;
+
+            internal sealed class RecordUsageOperationHandler(ICommandMediator commands)
+                : IAsyncMessageHandler<RecordUsageOperation, RecordUsageOperationResult>
+            {
+                public async Task<RecordUsageOperationResult> HandleAsync(
+                    RecordUsageOperation message,
+                    CancellationToken cancellationToken = default)
+                {
+                    var result = await commands.SendAsync(new RecordUsageCommand(), cancellationToken);
+                    _ = result;
+                    return new RecordUsageOperationResult();
+                }
+            }
+            """;
+
+        const string validCrossModuleReader = """
+            using LiteBus.Commands.Abstractions;
+            using LiteBus.Messaging.Abstractions;
+            using Storefront.Billing.Contracts.Subscriptions.ReadEntitlements;
+
+            namespace Storefront.Sales.Application.Orders.PlaceOrder;
+
+            internal sealed class PlaceOrderCommand : ICommand<PlaceOrderCommandResult> { }
+            internal sealed class PlaceOrderCommandResult { }
+
+            internal sealed class PlaceOrderCommandHandler(IMessageMediator mediator)
+                : ICommandHandler<PlaceOrderCommand, PlaceOrderCommandResult>
+            {
+                public ReadEntitlementsOperation Build()
+                {
+                    _ = mediator;
+                    return new ReadEntitlementsOperation();
+                }
+            }
+            """;
+
+        const string illegalCrossModuleWriter = """
+            using LiteBus.Commands.Abstractions;
+            using Storefront.Billing.Contracts.MonthlyUsages.RecordUsage;
+
+            namespace Storefront.Sales.Application.Orders.ConfirmOrder;
+
+            internal sealed class ConfirmOrderCommand : ICommand<ConfirmOrderCommandResult> { }
+            internal sealed class ConfirmOrderCommandResult { }
+
+            internal sealed class ConfirmOrderCommandHandler
+                : ICommandHandler<ConfirmOrderCommand, ConfirmOrderCommandResult>
+            {
+                public RecordUsageOperation Build() => new();
+            }
+            """;
+
+        const string illegalModuleApiViolation = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using LiteBus.Messaging.Abstractions;
+            using Storefront.Billing.Application.Plans.DraftPlan;
+            using Storefront.Billing.Contracts.MonthlyUsages.RecordUsage;
+
+            namespace Storefront.Billing.ModuleApi.MonthlyUsages.RecordUsage;
+
+            public class BadAdapter
+                : IAsyncMessageHandler<RecordUsageOperation, RecordUsageOperationResult>
+            {
+                public Task<RecordUsageOperationResult> HandleAsync(
+                    RecordUsageOperation message,
+                    CancellationToken cancellationToken = default)
+                {
+                    _ = new DraftPlanCommand();
+                    return Task.FromResult(new RecordUsageOperationResult());
+                }
+            }
+            """;
+
+        const string mismatchedOperationResult = """
+            using LiteBus.Messaging.Abstractions;
+            namespace Storefront.Billing.Contracts.Plans.LookupPlan;
+            public sealed class LookupPlanOperation : IReadOnlyMessage, IProducesResult<LookupPlanDto> { }
+            public sealed class LookupPlanDto { }
+            """;
+
+        DiagnosticAnalyzer[] validSuite =
+        [
+            new LayerDirectionAnalyzer(),
+            new UseCaseIsolationAnalyzer(),
+            new ImplementationVisibilityAnalyzer(),
+            new HandlerNamingAnalyzer(),
+            new ResultNamingAnalyzer(),
+            new MessageSentOutsideEntryPointAnalyzer(),
+            new ModuleVisibilityAnalyzer(),
+            new ArchitecturalSuffixAnalyzer(),
+            new ModuleContractsAnalyzer(),
+        ];
+
+        var validBillingDiags = await RunAnalyzersAsync(
+            [
+                (liteBusStubs, "/repo/apps/api/Kernel/LiteBusStubs.cs"),
+                (billingReadOperation, "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/Subscriptions/ReadEntitlements/ReadEntitlementsOperation.cs"),
+                (billingReadResult, "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/Subscriptions/ReadEntitlements/ReadEntitlementsOperationResult.cs"),
+                (billingWriteOperation, "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/MonthlyUsages/RecordUsage/RecordUsageOperation.cs"),
+                (billingWriteResult, "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/MonthlyUsages/RecordUsage/RecordUsageOperationResult.cs"),
+                (internalCommand, "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/MonthlyUsages/RecordUsage/RecordUsageCommand.cs"),
+                (validModuleApiHandler, "/repo/apps/api/Modules/Billing/Storefront.Billing/ModuleApi/MonthlyUsages/RecordUsage/RecordUsageOperationHandler.cs"),
+            ],
+            validSuite).ConfigureAwait(false);
+
+        Expect.That(validBillingDiags.Length).IsEqualTo(0);
+
+        // Compile LiteBus stubs and Billing.Contracts as separate assemblies to verify real cross-project Sales -> Billing.Contracts rules.
+        var liteBusCompilation = CSharpCompilation.Create(
+            "LiteBus.Abstractions",
+            [CSharpSyntaxTree.ParseText(liteBusStubs, path: "/repo/packages/LiteBus.Abstractions/Stubs.cs")],
+            MetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var liteBusRef = liteBusCompilation.ToMetadataReference();
+
+        var billingContractsCompilation = CSharpCompilation.Create(
+            "Storefront.Billing.Contracts",
+            [
+                CSharpSyntaxTree.ParseText(billingReadOperation, path: "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/Subscriptions/ReadEntitlements/ReadEntitlementsOperation.cs"),
+                CSharpSyntaxTree.ParseText(billingReadResult, path: "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/Subscriptions/ReadEntitlements/ReadEntitlementsOperationResult.cs"),
+                CSharpSyntaxTree.ParseText(billingWriteOperation, path: "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/MonthlyUsages/RecordUsage/RecordUsageOperation.cs"),
+                CSharpSyntaxTree.ParseText(billingWriteResult, path: "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/MonthlyUsages/RecordUsage/RecordUsageOperationResult.cs"),
+            ],
+            [.. MetadataReferences(), liteBusRef],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var validSalesDiags = await RunAnalyzersAsync(
+            [
+                (validCrossModuleReader, "/repo/apps/api/Modules/Sales/Storefront.Sales/Application/Orders/PlaceOrder/PlaceOrderCommandHandler.cs"),
+            ],
+            validSuite,
+            assemblyName: "Storefront.Sales",
+            extraReferences: [liteBusRef, billingContractsCompilation.ToMetadataReference()]).ConfigureAwait(false);
+
+        Expect.That(validSalesDiags.Length).IsEqualTo(0);
+
+        var illegalSalesDiags = await RunAnalyzersAsync(
+            [
+                (illegalCrossModuleWriter, "/repo/apps/api/Modules/Sales/Storefront.Sales/Application/Orders/ConfirmOrder/ConfirmOrderCommandHandler.cs"),
+            ],
+            validSuite,
+            assemblyName: "Storefront.Sales",
+            extraReferences: [liteBusRef, billingContractsCompilation.ToMetadataReference()]).ConfigureAwait(false);
+
+        Expect.That(illegalSalesDiags.Any(d => d.Id == "LS2029")).IsTrue();
+
+        var violationDiags = await RunAnalyzersAsync(
+            [
+                (liteBusStubs, "/repo/apps/api/Kernel/LiteBusStubs.cs"),
+                (billingWriteOperation, "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/MonthlyUsages/RecordUsage/RecordUsageOperation.cs"),
+                (billingWriteResult, "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/MonthlyUsages/RecordUsage/RecordUsageOperationResult.cs"),
+                (otherUseCaseCommand, "/repo/apps/api/Modules/Billing/Storefront.Billing/Application/Plans/DraftPlan/DraftPlanCommand.cs"),
+                (illegalModuleApiViolation, "/repo/apps/api/Modules/Billing/Storefront.Billing/ModuleApi/MonthlyUsages/RecordUsage/BadAdapter.cs"),
+                (mismatchedOperationResult, "/repo/apps/api/Modules/Billing/Storefront.Billing.Contracts/Plans/LookupPlan/LookupPlanOperation.cs"),
+            ],
+            validSuite).ConfigureAwait(false);
+
+        Expect.That(violationDiags.Any(d => d.Id == "LS2001")).IsTrue();
+        Expect.That(violationDiags.Any(d => d.Id == "LS2005")).IsTrue();
+        Expect.That(violationDiags.Any(d => d.Id == "LS2019")).IsTrue();
+        Expect.That(violationDiags.Any(d => d.Id == "LS2042")).IsTrue();
+    }
+
     private static async Task<string> ApplyFirstCodeFixAsync(
         string source,
         string path,
@@ -286,17 +528,27 @@ public sealed class RuleCodeFixAndFastPathVerification
         return updatedText.ToString();
     }
 
+    private static Task<ImmutableArray<Diagnostic>> RunAnalyzersAsync(
+        (string Source, string Path)[] files,
+        DiagnosticAnalyzer analyzer) =>
+        RunAnalyzersAsync(files, [analyzer]);
+
     private static async Task<ImmutableArray<Diagnostic>> RunAnalyzersAsync(
         (string Source, string Path)[] files,
-        DiagnosticAnalyzer analyzer)
+        DiagnosticAnalyzer[] analyzers,
+        string assemblyName = "Storefront.Billing",
+        MetadataReference[]? extraReferences = null)
     {
         var trees = files.Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.Path)).ToArray();
+        var references = extraReferences is null
+            ? MetadataReferences()
+            : MetadataReferences().Concat(extraReferences).ToArray();
         var compilation = CSharpCompilation.Create(
-            "Storefront.Billing",
+            assemblyName,
             trees,
-            MetadataReferences(),
+            references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var withAnalyzers = compilation.WithAnalyzers([analyzer]);
+        var withAnalyzers = compilation.WithAnalyzers([.. analyzers]);
         return await withAnalyzers.GetAnalyzerDiagnosticsAsync().ConfigureAwait(false);
     }
 

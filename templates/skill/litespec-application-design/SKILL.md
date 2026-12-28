@@ -16,20 +16,22 @@ Every module lives in its own folder under `apps/api/Modules/<Module>/` alongsid
 
 ```text
 apps/api/Modules/<Module>/
-  <Product>.<Module>.Contracts/       # Public cross-module surface: Typed IDs, RefusalCodes, Permissions, public Queries/Commands/Events
+  <Product>.<Module>.Contracts/       # Public cross-module surface: Typed IDs, RefusalCodes, Permissions, Events, *Operation / *OperationResult contracts
   <Product>.<Module>/
     <Module>Module.cs                 # Composition entry point (DI, LitePersist maps, LiteBus handlers, refusal mappings, ValidateOnStart options)
     Options/                          # Public compose-time module *Options classes (with SectionName + ValidateOnStart)
     Domain/                           # Pure domain model (see litespec-domain-design)
     Application/
-      <Aggregate>/<UseCase>/          # Flat vertical slice: Command/Query, CommandResult/QueryResult, Handler, Validator
+      <Aggregate>/<UseCase>/          # Flat cohesive internal vertical slice: Command/Query, CommandResult/QueryResult, Handler, Validator
     Infrastructure/
       Persistence/
         <Aggregate>/                  # Co-located strongly-typed IDocumentMap<T>/ITableMap<T> + thin <Aggregate>Repository
+    ModuleApi/
+      <Aggregate>/<UseCase>/          # Vertical-slice in-process boundary adapter: internal sealed <UseCase>OperationHandler delegating to Application/
     WebApi/
       <Aggregate>/<UseCase>/          # Vertical-slice HTTP endpoint: Endpoint, Request (if body), Response
       Webhooks/<Webhook>/             # Verified external webhooks (HMAC signature checks + provider translation)
-  <Product>.<Module>.Verification/    # LiteVerify proofs: Z3 theorems, PCG64 properties, startup options, PostgreSQL 18 lifecycle + HTTP tests
+  <Product>.<Module>.Verification/    # LiteVerify proofs: Z3 theorems, PCG64 properties, startup options, PostgreSQL 18 lifecycle + ModuleApi + HTTP tests
 ```
 
 ## Application Layer: Thin, Predictable Vertical Slices
@@ -38,7 +40,11 @@ apps/api/Modules/<Module>/
 - Use consistent suffixes across every use-case folder:
   - Commands: `<UseCase>Command`, `<UseCase>CommandResult`, `<UseCase>CommandHandler`, optional `<UseCase>CommandValidator`.
   - Queries: `<UseCase>Query`, `<UseCase>QueryResult` (plus `<UseCase>QueryResultItem` for lists/pages), `<UseCase>QueryHandler`, optional `<UseCase>QueryValidator`.
-- Keep module-internal `Application/` commands, queries, results, and handlers `internal` (only cross-module messages in `<Module>.Contracts`, `Options/*Options`, `WebApi` Request/Response contracts, and `<Module>Module` stay `public`).
+- Keep EVERY `Application/` command, query, result, validator, and handler `internal sealed` inside its own `Application/<Aggregate>/<UseCase>/` folder (never move internal Application messages into `<Module>.Contracts`; only `<Module>.Contracts` types, `Options/*Options`, `WebApi` Request/Response contracts, and `<Module>Module` stay `public`).
+- Cross-module operations belong in `*.Contracts` + `ModuleApi/`:
+  - Publish `<UseCase>Operation` (`: IProducesResult<<UseCase>OperationResult>`, plus `: IReadOnlyMessage` for read-only operations) and `<UseCase>OperationResult` inside `<Product>.<Module>.Contracts/<Aggregate>/<UseCase>/`. Keep `*.Contracts` free of `LiteBus.Commands.Abstractions` and `LiteBus.Queries.Abstractions` (reference `LiteBus.Messaging.Abstractions` and `LiteBus.Events.Abstractions` only).
+  - Implement one thin `internal sealed` `<UseCase>OperationHandler` (`: IAsyncMessageHandler<<UseCase>Operation, <UseCase>OperationResult>`) in `ModuleApi/<Aggregate>/<UseCase>/`, translating boundary fields and delegating to internal `Application/` through `ICommandMediator`, `IQueryMediator`, or `ICommandBatchMediator`.
+  - Cross-module callers invoke operations via `IMessageMediator` (`MediateAsync`, `TryMediateAsync`, `StreamAsync`). Configure `ForbidNestedCommands()` and `ForbidMultipleCommandsPerScope()` on the LiteBus command module so a `ModuleApi` adapter commits at most one command per boundary call and another module's `ICommandHandler` cannot nest a write operation.
 - Thin command handlers (~4 lines of core logic): load aggregate(s) via repository, invoke the aggregate root method, stage back to the repository, and return `<UseCase>CommandResult`. Do not put domain rules, conditionals, or multi-step orchestration inside command handlers (`LS2098` through `LS2102` flag fat handlers and `*ContextLoader` classes).
 - Direct and streaming queries (no shadow `ReadModels/`):
   - Query handlers read directly through LitePersist's `IReadSession` (compile-time LINQ interceptors) and project straight into `<UseCase>QueryResult`.
@@ -46,7 +52,7 @@ apps/api/Modules/<Module>/
   - Use seek pagination (`PageRequest` / `Page<T>`) for large per-tenant lists (invoices, credit notes, orders).
   - Do not create `ReadModels/`, `ReadModelMappings/`, or `*ContextLoader` classes for business queries; if data is queried as part of a business use case, it belongs on an aggregate or relational table aggregate.
 - Validation is a sibling class: structural input validation lives in `<UseCase>CommandValidator` (`ICommandValidator<T>`) or `<UseCase>QueryValidator` (`IQueryValidator<T>`), never mixed into the handler.
-- Never expose internal commands over HTTP: commands intended only for cross-module reactions (such as metering usage counters) stay in `<Module>.Contracts` / `Application/` with no HTTP endpoint.
+- Never expose internal-only commands over HTTP: operations intended only for cross-module reactions (such as metering usage counters) stay in `<Module>.Contracts` + `ModuleApi/` + `Application/` with no HTTP endpoint in `WebApi/`.
 - Keep `Application/` provider-agnostic: never name payment processors or external vendors (such as Stripe, Mollie, or Adyen) in Application commands, queries, or handlers. Accept generic `ProviderCode`, `ExternalCustomerId`, and `ExternalSubscriptionId` inputs instead.
 - Public compose-time options live at module root (`Options/`): do not create `Application/Settings/`. Place operator/deployment-level `*Options` classes (such as `InvoiceIssuerOptions` and `StripeBillingWebhookOptions`) under `Options/` beside `<Module>Module.cs`, each declaring `public const string SectionName` and validated at host startup via `.ValidateOnStart()`.
 

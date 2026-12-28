@@ -256,7 +256,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2021 = Create("LS2021", LayersCategory, ApplicationGuide,
         "Message Sent Outside an Entry Point",
         "'{0}' holds '{1}', {2}",
-        "A command or query handler holds the query mediator to send another module's public query. A reaction, a job, or a process orchestrator holds the command and query mediators. No module type holds the event mediator: only the pipeline publishes events.");
+        "A command or query handler holds the query or message mediator to invoke another module's read-only operation. A reaction, a job, or a process orchestrator holds the command, command-batch, query, and message mediators. Entry layers (WebApi, ModuleApi, Mcp) coordinate mediation. No module type holds the event mediator: only the pipeline publishes events.");
 
     /// <summary>The LS2022 descriptor: User code publishes an event.</summary>
     public static readonly DiagnosticDescriptor LS2022 = Create("LS2022", LayersCategory, ApplicationGuide,
@@ -280,13 +280,13 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2029 = Create("LS2029", LayersCategory, ApplicationGuide,
         "File names a contract type outside its layer",
         "{0} uses '{1}', {2}",
-        "A handler, a reaction, or a job names another module's public query or query result to send it through the query mediator, and only a reaction or a job names another module's public command or command result. A Platform file names no module identifier.");
+        "A handler, a reaction, a job, or a process orchestrator names another module's read-only operation or public query, and only a reaction, a job, or a process orchestrator names another module's write operation or public command. A Platform file names no module identifier.");
 
     /// <summary>The LS2030 descriptor: Contracts project declares an interface.</summary>
     public static readonly DiagnosticDescriptor LS2030 = Create("LS2030", LayersCategory, ApplicationGuide,
         "Contracts project declares an interface",
         "'{0}' is an interface in a Contracts project; a Contracts project publishes data only",
-        "A Contracts project publishes data only: identifiers, facts, and public queries grouped by aggregate. It declares no interface.");
+        "A Contracts project publishes data only: identifiers, refusal codes, permissions, events, and module operation contracts grouped by aggregate. It declares no interface.");
 
     /// <summary>The LS2031 descriptor: Event name lacks its kind suffix.</summary>
     public static readonly DiagnosticDescriptor LS2031 = Create("LS2031", LayersCategory, ApplicationGuide,
@@ -328,7 +328,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2042 = Create("LS2042", LayersCategory, ApplicationGuide,
         "Result not named after its use case and message kind",
         "'{0}' is the result of '{1}' and must be named '{2}'",
-        "The result of a command named {UseCase}Command is named {UseCase}CommandResult, and the result of a query named {UseCase}Query is named {UseCase}QueryResult.");
+        "The result of a command named {UseCase}Command is named {UseCase}CommandResult, the result of a query named {UseCase}Query is named {UseCase}QueryResult, and the result of a module operation named {UseCase}Operation is named {UseCase}OperationResult.");
 
     /// <summary>The LS2043 descriptor: Handler exceeds constructor dependency budget.</summary>
     public static readonly DiagnosticDescriptor LS2043 = Create("LS2043", LayersCategory, ApplicationGuide,

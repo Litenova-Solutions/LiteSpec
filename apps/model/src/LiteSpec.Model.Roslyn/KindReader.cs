@@ -800,18 +800,25 @@ public static class KindReader
         return false;
     }
 
-    /// <summary>Whether the declaration is a command or query handler.</summary>
+    /// <summary>Whether the declaration is a command, query, or module-operation handler.</summary>
     /// <param name="type">The type declaration.</param>
     /// <returns>True when the type is a handler.</returns>
     private static bool IsHandler(TypeDeclarationSyntax type) =>
-        IsClassLike(type) && (HasBaseName(type, "ICommandHandler") || HasBaseName(type, "IQueryHandler"));
+        IsClassLike(type)
+        && (HasBaseName(type, "ICommandHandler")
+            || HasBaseName(type, "IQueryHandler")
+            || (type.Identifier.ValueText.EndsWith("OperationHandler", StringComparison.Ordinal)
+                && (HasBaseName(type, "IAsyncMessageHandler") || HasBaseName(type, "IStreamMessageHandler"))));
 
-    /// <summary>Whether the symbol is a command or query handler.</summary>
+    /// <summary>Whether the symbol is a command, query, or module-operation handler.</summary>
     /// <param name="type">The type symbol.</param>
     /// <returns>True when the type is a handler.</returns>
     private static bool IsHandler(INamedTypeSymbol type) =>
         type.TypeKind == TypeKind.Class
-        && (Implements(type, "ICommandHandler") || Implements(type, "IQueryHandler"));
+        && (Implements(type, "ICommandHandler")
+            || Implements(type, "IQueryHandler")
+            || (type.Name.EndsWith("OperationHandler", StringComparison.Ordinal)
+                && (Implements(type, "IAsyncMessageHandler") || Implements(type, "IStreamMessageHandler"))));
 
     /// <summary>Whether the declaration is an event handler.</summary>
     /// <param name="type">The type declaration.</param>
@@ -1353,7 +1360,9 @@ public static class KindReader
         }
 
         var name = type.Identifier.ValueText;
-        var isMessage = name.EndsWith("Command", StringComparison.Ordinal) || name.EndsWith("Query", StringComparison.Ordinal);
+        var isMessage = name.EndsWith("Command", StringComparison.Ordinal)
+            || name.EndsWith("Query", StringComparison.Ordinal)
+            || name.EndsWith("Operation", StringComparison.Ordinal);
         return HasSegment(segments, "Inputs")
             || (isMessage && HasSegment(segments, "Contracts"))
             || (isMessage && HasSegment(segments, "UseCases"))
@@ -1378,7 +1387,9 @@ public static class KindReader
             return false;
         }
 
-        var isMessage = type.Name.EndsWith("Command", StringComparison.Ordinal) || type.Name.EndsWith("Query", StringComparison.Ordinal);
+        var isMessage = type.Name.EndsWith("Command", StringComparison.Ordinal)
+            || type.Name.EndsWith("Query", StringComparison.Ordinal)
+            || type.Name.EndsWith("Operation", StringComparison.Ordinal);
         return HasSegment(segments, "Inputs")
             || (isMessage && HasSegment(segments, "Contracts"))
             || (isMessage && HasSegment(segments, "UseCases"))
@@ -1453,7 +1464,8 @@ public static class KindReader
         return (type.Identifier.ValueText.EndsWith("Parser", StringComparison.Ordinal)
                 && (HasSegment(segments, "UseCases")
                     || HasSegment(segments, "WebApi")
-                    || ExplicitProjectMatches(containingProject, containingLayer, "Application", "WebApi", "Mcp", "Worker")))
+                    || HasSegment(segments, "ModuleApi")
+                    || ExplicitProjectMatches(containingProject, containingLayer, "Application", "WebApi", "ModuleApi", "Mcp", "Worker")))
             || HasBaseName(type, "IParser")
             || HasBaseName(type, "IMessageParser")
             || (IsOtherPart(type) && context.Parsers.Contains(type.Identifier.ValueText))
@@ -1477,7 +1489,8 @@ public static class KindReader
         return (type.Name.EndsWith("Parser", StringComparison.Ordinal)
                 && (HasSegment(segments, "UseCases")
                     || HasSegment(segments, "WebApi")
-                    || ExplicitProjectMatches(containingProject, containingLayer, "Application", "WebApi", "Mcp", "Worker")))
+                    || HasSegment(segments, "ModuleApi")
+                    || ExplicitProjectMatches(containingProject, containingLayer, "Application", "WebApi", "ModuleApi", "Mcp", "Worker")))
             || Implements(type, "IParser")
             || Implements(type, "IMessageParser")
             || context.Parsers.Contains(type.Name)
@@ -1502,7 +1515,8 @@ public static class KindReader
             || (name.EndsWith("Mappings", StringComparison.Ordinal)
                 && (HasSegment(segments, "UseCases")
                     || HasSegment(segments, "WebApi")
-                    || ExplicitProjectMatches(containingProject, containingLayer, "Application", "WebApi", "Mcp", "Worker")));
+                    || HasSegment(segments, "ModuleApi")
+                    || ExplicitProjectMatches(containingProject, containingLayer, "Application", "WebApi", "ModuleApi", "Mcp", "Worker")));
     }
 
     /// <summary>Whether the symbol is a mappings type, from its name and placement.</summary>
@@ -1522,7 +1536,8 @@ public static class KindReader
             || (type.Name.EndsWith("Mappings", StringComparison.Ordinal)
                 && (HasSegment(segments, "UseCases")
                     || HasSegment(segments, "WebApi")
-                    || ExplicitProjectMatches(containingProject, containingLayer, "Application", "WebApi", "Mcp", "Worker")));
+                    || HasSegment(segments, "ModuleApi")
+                    || ExplicitProjectMatches(containingProject, containingLayer, "Application", "WebApi", "ModuleApi", "Mcp", "Worker")));
     }
 
     /// <summary>Whether the declaration is a transport part: a request, response, route, or query-string model of the web layer, never a domain type.</summary>
@@ -2636,7 +2651,7 @@ public static class KindReader
         if (type.Parent is TypeDeclarationSyntax
             || (!platformRulebook
                 && (containingProject is null
-                    || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Worker", "Platform"))))
+                    || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "ModuleApi", "Mcp", "Worker", "Platform"))))
         {
             return false;
         }
@@ -2691,7 +2706,7 @@ public static class KindReader
             || type.ContainingType is not null
             || (!platformRulebook
                 && (containingProject is null
-                    || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Worker", "Platform")))
+                    || !ProjectMatches(containingProject, containingLayer, "Application", "ReadModels", "Infrastructure", "WebApi", "ModuleApi", "Mcp", "Worker", "Platform")))
             || IsDefinition(type))
         {
             return false;

@@ -92,31 +92,29 @@ internal static partial class ClosedFolderChecks
         foreach (var file in files)
         {
             var fileName = Path.GetFileName(file);
-            var querySuffix = QuerySuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
-            var commandSuffix = querySuffix is null
-                ? CommandSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal))
-                : null;
+            var operationSuffix = OperationSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
 
-            if (querySuffix is null && commandSuffix is null)
+            if (operationSuffix is null)
             {
                 continue;
             }
 
-            var kind = querySuffix is not null ? "query" : "command";
-            var prefix = fileName[..^(querySuffix ?? commandSuffix!).Length];
-            var match = owned.FirstOrDefault(useCase => useCase.Kind == kind && SameName(prefix, useCase.Name));
+            var prefix = fileName[..^operationSuffix.Length];
+            var match = owned.FirstOrDefault(useCase => SameName(prefix, useCase.Name));
 
-            if (match.Id is null)
+            if (match.Id is not null)
             {
-                continue;
+                var useCaseFolder = Naming.Pascal(match.Name);
+                var home = match.Aggregate is null
+                    ? $"{display}/Module/{useCaseFolder}"
+                    : $"{display}/{ExpectedOf(aggregates, owner, match.Aggregate)}/{useCaseFolder}";
+
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the boundary operation contract of public {match.Kind} '{match.Id}'; it belongs in '{home}/'.", file, 1, null));
             }
-
-            var useCaseFolder = Naming.Pascal(match.Name);
-            var home = match.Aggregate is null
-                ? $"{display}/Module/{useCaseFolder}"
-                : $"{display}/{ExpectedOf(aggregates, owner, match.Aggregate)}/{useCaseFolder}";
-
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds the message of public {kind} '{match.Id}'; it belongs in '{home}/'.", file, 1, null));
+            else
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a cross-module operation contract outside '{display}/'.", file, 1, null));
+            }
         }
     }
 
@@ -190,13 +188,13 @@ internal static partial class ClosedFolderChecks
     private static bool IsModuleId(string id) =>
         Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module;
 
-    /// <summary>File name suffixes of a use case's own message, result, parsed input and transport models: the message, the result, the parsed input, the endpoint models and the Mcp tool models. The longer suffix comes first, so a result is matched before its message.</summary>
-    static readonly string[] MessageUseCaseModelSuffixes = ["CommandResult.cs", "QueryResult.cs", "McpToolOutput.cs", "McpToolInput.cs", "Command.cs", "Query.cs", "Request.cs", "Response.cs", "Parsed.cs"];
+    /// <summary>File name suffixes of a use case's own message, result, parsed input and transport models: the message, the result, the parsed input, the endpoint models, the operation models and the Mcp tool models. The longer suffix comes first, so a result is matched before its message.</summary>
+    static readonly string[] MessageUseCaseModelSuffixes = ["CommandResult.cs", "QueryResult.cs", "OperationResult.cs", "McpToolOutput.cs", "McpToolInput.cs", "Command.cs", "Query.cs", "Operation.cs", "Request.cs", "Response.cs", "Parsed.cs"];
 
     /// <summary>Layer folders a message file sits under when it sits in a use case folder.</summary>
     static readonly HashSet<string> MessageUseCaseLayers = new(StringComparer.OrdinalIgnoreCase)
     {
-        "WebApi", "Mcp", "Contracts",
+        "WebApi", "ModuleApi", "Mcp", "Contracts",
     };
 
     /// <summary>
@@ -270,7 +268,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            var layer = suffix is "Request.cs" or "Response.cs" ? "WebApi" : suffix is "McpToolInput.cs" or "McpToolOutput.cs" ? "Mcp" : "Application";
+            var layer = suffix is "Request.cs" or "Response.cs" ? "WebApi" : suffix is "McpToolInput.cs" or "McpToolOutput.cs" ? "Mcp" : suffix is "Operation.cs" or "OperationResult.cs" ? "Contracts" : "Application";
             var useCaseFolder = Naming.Pascal(match.Name);
             var home = layer == "Application" && match.Aggregate is null
                 ? $"Application/Module/{useCaseFolder}"

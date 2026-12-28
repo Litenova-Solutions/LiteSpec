@@ -51,6 +51,9 @@ public sealed class ResultNamingAnalyzer : LayerAnalyzer
             return;
         }
 
+        var isCommandOrQuery = false;
+        ITypeSymbol? producedResult = null;
+
         foreach (var contract in message.AllInterfaces)
         {
             if (contract.TypeArguments.Length != 1)
@@ -60,12 +63,23 @@ public sealed class ResultNamingAnalyzer : LayerAnalyzer
 
             if (contract.Name == "ICommand")
             {
+                isCommandOrQuery = true;
                 CheckResult(context, message, contract.TypeArguments[0], "Command");
             }
             else if (contract.Name == "IQuery")
             {
+                isCommandOrQuery = true;
                 CheckResult(context, message, contract.TypeArguments[0], "Query");
             }
+            else if (contract.Name == "IProducesResult")
+            {
+                producedResult = contract.TypeArguments[0];
+            }
+        }
+
+        if (!isCommandOrQuery && producedResult is not null && message.Name.EndsWith("Operation", StringComparison.Ordinal))
+        {
+            CheckResult(context, message, producedResult, "Operation");
         }
     }
 

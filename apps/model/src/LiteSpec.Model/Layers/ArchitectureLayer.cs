@@ -19,6 +19,8 @@ public enum ArchitectureLayer
     Infrastructure,
     /// <summary>HTTP hosting: endpoints, request and response models, transport mappings, host projects.</summary>
     WebApi,
+    /// <summary>In-process module boundary surface: thin operation adapters under a module's ModuleApi folder translating public Contracts operations onto internal Application commands and queries.</summary>
+    ModuleApi,
     /// <summary>MCP adapter surface: tool adapters and their input/output contracts under a module's Mcp folder or MCP host.</summary>
     Mcp,
     /// <summary>Rulebook variant sets and rulebook models outside modules.</summary>

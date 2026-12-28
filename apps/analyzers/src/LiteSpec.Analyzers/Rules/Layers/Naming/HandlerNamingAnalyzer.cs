@@ -19,7 +19,7 @@ public sealed class HandlerNamingAnalyzer : LayerAnalyzer
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) =>
-        layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.Worker;
+        layer == ArchitectureLayer.Application || layer == ArchitectureLayer.ModuleApi || layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.Worker;
 
     /// <summary>
     ///     Registers the analysis actions for the handler naming analyzer rule with the compilation
@@ -48,16 +48,35 @@ public sealed class HandlerNamingAnalyzer : LayerAnalyzer
             return;
         }
 
+        var isModuleApi = scope.LayerOf(type) == ArchitectureLayer.ModuleApi;
+        var hasCommandOrQueryOrEvent = false;
+        string? messageHandlerContract = null;
+
         foreach (var contract in type.AllInterfaces)
         {
             if (contract.Name == "ICommandHandler")
             {
+                hasCommandOrQueryOrEvent = true;
                 CheckSuffix(context, type, "ICommandHandler", "CommandHandler");
             }
             else if (contract.Name == "IQueryHandler")
             {
+                hasCommandOrQueryOrEvent = true;
                 CheckSuffix(context, type, "IQueryHandler", "QueryHandler");
             }
+            else if (contract.Name == "IEventHandler")
+            {
+                hasCommandOrQueryOrEvent = true;
+            }
+            else if (contract.Name is "IAsyncMessageHandler" or "IStreamMessageHandler")
+            {
+                messageHandlerContract = contract.Name;
+            }
+        }
+
+        if (isModuleApi && !hasCommandOrQueryOrEvent && messageHandlerContract is not null)
+        {
+            CheckSuffix(context, type, messageHandlerContract, "OperationHandler");
         }
     }
 

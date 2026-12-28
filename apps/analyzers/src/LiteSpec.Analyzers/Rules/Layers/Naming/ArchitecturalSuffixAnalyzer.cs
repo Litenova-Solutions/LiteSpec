@@ -261,6 +261,7 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
     private static string AllowedSuffixesForLayer(ArchitectureLayer layer) => layer switch
     {
         ArchitectureLayer.Application => "*EventHandler, *ProcessOrchestrator, *ProcessState",
+        ArchitectureLayer.ModuleApi => "*OperationHandler",
         ArchitectureLayer.Ports => $"I<Capability><Role> with Role in {PortRoleList}",
         ArchitectureLayer.Infrastructure => "*Adapter, *Configuration, *ModelConfiguration, *StoreConfiguration",
         ArchitectureLayer.ReadModels => "*ReadModel, I<Model>ReadModelReader",
@@ -589,6 +590,11 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
             return ("*Configuration", "Infrastructure/Persistence/");
         }
 
+        if (name.EndsWith("OperationHandler", StringComparison.Ordinal))
+        {
+            return ("*OperationHandler", "ModuleApi/<Aggregates>/<UseCase>/");
+        }
+
         if (name.EndsWith("EventHandler", StringComparison.Ordinal))
         {
             return ("*EventHandler", "Application/Reactions/On<Event>/");
@@ -635,6 +641,7 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
             "Infrastructure/<Port>/" => IsAdapterFolder(segments),
             "ReadModels/<Plural>/" => HasSegment(segments, "ReadModels") && !HasSegment(segments, "Infrastructure"),
             "Application/Reactions/On<Event>/" => HasSegment(segments, "Reactions"),
+            "ModuleApi/<Aggregates>/<UseCase>/" => HasSegment(segments, "ModuleApi"),
             "Application/Processes/<Process>/" => HasSegment(segments, "Processes"),
             "Infrastructure/Persistence/" => HasSegment(segments, "Infrastructure") && HasSegment(segments, "Persistence"),
             _ => true,

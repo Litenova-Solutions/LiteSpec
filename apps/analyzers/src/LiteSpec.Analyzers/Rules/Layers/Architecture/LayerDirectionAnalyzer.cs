@@ -18,7 +18,9 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
     private static readonly ImmutableHashSet<string> MediatorNames = ImmutableHashSet.Create(
         StringComparer.Ordinal,
         "ICommandMediator",
+        "ICommandBatchMediator",
         "IQueryMediator",
+        "IMessageMediator",
         "IEventMediator");
 
     /// <inheritdoc />
@@ -29,7 +31,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) =>
-        layer == ArchitectureLayer.Domain || layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Ports || layer == ArchitectureLayer.ReadModels || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.Mcp;
+        layer == ArchitectureLayer.Domain || layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Ports || layer == ArchitectureLayer.ReadModels || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.ModuleApi || layer == ArchitectureLayer.Mcp;
 
     /// <summary>
     ///     Registers the analysis actions for the layer direction analyzer rule with the compilation
@@ -71,7 +73,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             return;
         }
 
-        if ((source == ArchitectureLayer.Application || source == ArchitectureLayer.WebApi || source == ArchitectureLayer.Mcp)
+        if ((source == ArchitectureLayer.Application || source == ArchitectureLayer.WebApi || source == ArchitectureLayer.ModuleApi || source == ArchitectureLayer.Mcp)
             && map.ReferencedLayer(type, context.Compilation) == ArchitectureLayer.Infrastructure
             && IsAggregateDocument(type, context.Compilation))
         {
@@ -115,7 +117,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 
             // Application calls the module ports, so a Ports type stays allowed beside Domain and Application types.
             var layer = map.ReferencedLayer(type, compilation);
-            if (layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.Mcp)
+            if (layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.ModuleApi || layer == ArchitectureLayer.Mcp)
             {
                 return "which lives in the " + layer + " layer";
             }
@@ -156,7 +158,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             }
 
             var portLayer = map.ReferencedLayer(type, compilation);
-            if (portLayer == ArchitectureLayer.Application || portLayer == ArchitectureLayer.Infrastructure || portLayer == ArchitectureLayer.ReadModels || portLayer == ArchitectureLayer.WebApi || portLayer == ArchitectureLayer.Mcp)
+            if (portLayer == ArchitectureLayer.Application || portLayer == ArchitectureLayer.Infrastructure || portLayer == ArchitectureLayer.ReadModels || portLayer == ArchitectureLayer.WebApi || portLayer == ArchitectureLayer.ModuleApi || portLayer == ArchitectureLayer.Mcp)
             {
                 return "which lives in the " + portLayer + " layer";
             }
@@ -174,11 +176,24 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             return null;
         }
 
-        // The remaining sources are the transport layers, WebApi and Mcp, which follow the same direction rules.
+        // The remaining sources are the boundary adapter layers, WebApi, ModuleApi, and Mcp, which follow the same inward direction rules.
         if (IsPlatform(type) || IsModuleOptions(type, compilation))
         {
-            // WebApi and Mcp compile against the platform and module-root Options contracts.
+            // WebApi, ModuleApi, and Mcp compile against the platform and module-root Options contracts.
             return null;
+        }
+
+        if (source == ArchitectureLayer.ModuleApi)
+        {
+            if (type.Name.Equals("HttpContext", StringComparison.Ordinal))
+            {
+                return "which is an HttpContext";
+            }
+
+            if (IsAspNetCore(type.ContainingNamespace))
+            {
+                return "which is an ASP.NET Core type";
+            }
         }
 
         if (type.Name.EndsWith("Repository", StringComparison.Ordinal))
@@ -196,13 +211,23 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
                 || type.Name.EndsWith("QueryResult", StringComparison.Ordinal))
             && map.ReferencedLayer(type, compilation) == ArchitectureLayer.Application)
         {
-            return "which is an Application result type; return the transport response type on the wire instead";
+            return "which is an Application result type; return the boundary response or operation result type instead";
         }
 
         var target = map.ReferencedLayer(type, compilation);
         if (target == ArchitectureLayer.ReadModels)
         {
             return "which lives in the ReadModels layer";
+        }
+
+        if (source == ArchitectureLayer.ModuleApi && (target == ArchitectureLayer.WebApi || target == ArchitectureLayer.Mcp))
+        {
+            return "which lives in the " + target + " layer";
+        }
+
+        if ((source == ArchitectureLayer.WebApi || source == ArchitectureLayer.Mcp) && target == ArchitectureLayer.ModuleApi)
+        {
+            return "which lives in the ModuleApi layer";
         }
 
         if (target == ArchitectureLayer.Infrastructure || target == ArchitectureLayer.Ports)

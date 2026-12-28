@@ -54,6 +54,7 @@ internal static partial class ClosedFolderChecks
 
             if (IsConceptFolder(name) && ChildFiles(child).All(file =>
                 !file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                || OperationSuffixes.Any(suffix => Path.GetFileName(file).EndsWith(suffix, StringComparison.Ordinal))
                 || CommandSuffixes.Any(suffix => Path.GetFileName(file).EndsWith(suffix, StringComparison.Ordinal))
                 || QuerySuffixes.Any(suffix => Path.GetFileName(file).EndsWith(suffix, StringComparison.Ordinal))))
             {
@@ -650,22 +651,28 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (fileName.StartsWith(name + "Operation", StringComparison.Ordinal)
+                && fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var nested in ContractsNestedTypesOf(file, model))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; place operation sub-types as standalone files in '{name}/' or in '{name}/Inputs/' and '{name}/Outputs/'.", file, 1, null));
+                }
+
+                continue;
+            }
+
             if (CommandSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || QuerySuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a message outside 'Inputs/' or 'Outputs/'; it belongs in '{name}/Inputs/' or '{name}/Outputs/'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a message outside 'Inputs/' or 'Outputs/'; publish cross-module boundaries as '{name}Operation.cs' and '{name}OperationResult.cs' in '{name}/', or keep legacy command/query contracts under '{name}/Inputs/' and '{name}/Outputs/'.", file, 1, null));
                 continue;
             }
 
             if (fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only 'Inputs/' and 'Outputs/'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in use case '{name}', which holds only '{name}Operation*.cs', 'Inputs/' and 'Outputs/'.", file, 1, null));
                 continue;
-            }
-
-            foreach (var nested in ContractsNestedTypesOf(file, model))
-            {
-                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Inputs/' or 'Outputs/' under its use case name.", file, 1, null));
             }
         }
     }
@@ -690,18 +697,20 @@ internal static partial class ClosedFolderChecks
 
             if (isInputs)
             {
-                var opensMessage = fileName.StartsWith(useCase + "Command", StringComparison.Ordinal)
+                var opensMessage = fileName.StartsWith(useCase + "Operation", StringComparison.Ordinal)
+                    || fileName.StartsWith(useCase + "Command", StringComparison.Ordinal)
                     || fileName.StartsWith(useCase + "Query", StringComparison.Ordinal);
 
                 if (!opensMessage || fileName.EndsWith("Result.cs", StringComparison.Ordinal))
                 {
-                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{useCase}/Inputs/', which holds only '<UseCase>Command.cs' and '<UseCase>Query.cs' with their parts.", file, 1, null));
+                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{useCase}/Inputs/', which holds only '<UseCase>Operation.cs', '<UseCase>Command.cs' and '<UseCase>Query.cs' with their parts.", file, 1, null));
                 }
             }
-            else if (!fileName.StartsWith(useCase + "CommandResult", StringComparison.Ordinal)
+            else if (!fileName.StartsWith(useCase + "OperationResult", StringComparison.Ordinal)
+                && !fileName.StartsWith(useCase + "CommandResult", StringComparison.Ordinal)
                 && !fileName.StartsWith(useCase + "QueryResult", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{useCase}/Outputs/', which holds only '<UseCase>CommandResult.cs' and '<UseCase>QueryResult.cs' with their parts.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{useCase}/Outputs/', which holds only '<UseCase>OperationResult.cs', '<UseCase>CommandResult.cs' and '<UseCase>QueryResult.cs' with their parts.", file, 1, null));
             }
         }
     }

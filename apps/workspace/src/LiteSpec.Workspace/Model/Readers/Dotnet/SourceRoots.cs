@@ -10,7 +10,7 @@ static class SourceRoots
     /// <summary>Layer folders that state the layer of the files under them: the top folder of a file in its module.</summary>
     static readonly HashSet<string> LayerFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi",
+        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "ModuleApi", "Mcp",
     };
 
     /// <summary>Module-level folders that state no layer: the public surface and the record homes they mirror. A read model, use case, reaction or job folder keeps its child, which names the record or the use case.</summary>
@@ -154,6 +154,8 @@ static class SourceRoots
             ArchitectureLayer.ReadModels => "ReadModels",
             ArchitectureLayer.Infrastructure => "Infrastructure",
             ArchitectureLayer.WebApi => "WebApi",
+            ArchitectureLayer.ModuleApi => "ModuleApi",
+            ArchitectureLayer.Mcp => "Mcp",
             ArchitectureLayer.Worker => "Worker",
             ArchitectureLayer.Test => "Test",
             _ when IsInModuleMcpFolder(PathText.Relative(root, file)) => "Mcp",

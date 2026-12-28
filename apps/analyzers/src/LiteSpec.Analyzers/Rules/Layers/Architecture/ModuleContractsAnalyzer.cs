@@ -35,7 +35,7 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
         var assemblyName = context.Compilation.AssemblyName ?? string.Empty;
         var isPlatform = CodeMap.IsPlatformFile(string.Empty, assemblyName)
             || context.Compilation.SyntaxTrees.Any(tree => CodeMap.IsPlatformFile(tree.FilePath, assemblyName));
-        if (isPlatform || map.HasMultipleModules)
+        if (isPlatform || map.HasMultipleModules || HasForeignContractsReference(context.Compilation))
         {
             context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map, assemblyName), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
         }
@@ -72,17 +72,14 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!References.TryResolve(context, node, type => IsPublicQueryOrCommandOf(type, context.Compilation), out var name, out var type)
+        if (!References.TryResolve(context, node, type => TryForeignContractProvider(type, module, map, context.Compilation, out _), out var name, out var type)
             || type is null
-            || CodeMap.SourceFileOf(type, context.Compilation) is not string file
-            || map.ModuleOf(file) is not string other
-            || other.Equals(module, StringComparison.Ordinal)
+            || !TryForeignContractProvider(type, module, map, context.Compilation, out var provider)
             || MayName(type, context))
         {
             return;
         }
 
-        var provider = CodeMap.FolderName(other);
         context.ReportDiagnostic(Diagnostic.Create(
             Descriptors.LS2029,
             node.Identifier.GetLocation(),
@@ -102,12 +99,14 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
             return false;
         }
 
-        if (IsCommandSide(type.Name))
+        if (IsCommandSide(type))
         {
             return IsReactionOrJob(holder);
         }
 
-        if (!type.Name.EndsWith("Query", StringComparison.Ordinal) && IsContextOrMappings(holder))
+        if (!type.Name.EndsWith("Query", StringComparison.Ordinal)
+            && !type.Name.EndsWith("Operation", StringComparison.Ordinal)
+            && IsContextOrMappings(holder))
         {
             return true;
         }
@@ -121,7 +120,17 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
     /// <returns>The reason clause naming the provider module and the roles that may name the type.</returns>
     private static string ReasonFor(INamedTypeSymbol type, string provider)
     {
-        if (IsCommandSide(type.Name))
+        if (IsOperationContract(type.Name))
+        {
+            if (IsCommandSide(type))
+            {
+                return "which is a write operation or result of module '" + provider + "'; only a reaction, a job, or a process orchestrator may name it";
+            }
+
+            return "which is a read-only operation or result of module '" + provider + "'; only a handler, a reaction, a job, or a process orchestrator may name it";
+        }
+
+        if (IsCommandSide(type))
         {
             return "which is a public command or command result of module '" + provider + "'; only a reaction or a job may name it";
         }
@@ -129,11 +138,93 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
         return "which is a public query or query result of module '" + provider + "'; only a handler, a reaction, or a job may name it";
     }
 
-    /// <summary>Returns true when the contract type sits on the command side: a public command, a command result, or a command result part; otherwise false.</summary>
+    /// <summary>Returns true when the contract type is a write-side contract: a public command, a command result, or a non-read-only module operation or result; otherwise false.</summary>
+    /// <param name="type">The referenced contract type.</param>
+    /// <returns>True when the contract carries write side effects; otherwise false.</returns>
+    private static bool IsCommandSide(INamedTypeSymbol type)
+    {
+        if (type.Name.EndsWith("Operation", StringComparison.Ordinal))
+        {
+            return !ImplementsReadOnlyMessage(type);
+        }
+
+        var resultIndex = type.Name.IndexOf("OperationResult", StringComparison.Ordinal);
+        if (resultIndex > 0)
+        {
+            var operationName = type.Name.Substring(0, resultIndex) + "Operation";
+            if (FindSiblingOperation(type, operationName) is INamedTypeSymbol operation)
+            {
+                return !ImplementsReadOnlyMessage(operation);
+            }
+
+            return true;
+        }
+
+        return type.Name.Contains("Command", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when the type name belongs to a module boundary operation contract; otherwise false.</summary>
     /// <param name="typeName">The simple name of the referenced contract type.</param>
-    /// <returns>True when the name carries the command role; otherwise false.</returns>
-    private static bool IsCommandSide(string typeName) =>
-        typeName.Contains("Command", StringComparison.Ordinal);
+    /// <returns>True when the type is an Operation or OperationResult; otherwise false.</returns>
+    private static bool IsOperationContract(string typeName) =>
+        typeName.EndsWith("Operation", StringComparison.Ordinal)
+        || typeName.Contains("OperationResult", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the type implements LiteBus <c>IReadOnlyMessage</c>; otherwise false.</summary>
+    /// <param name="type">The contract type under inspection.</param>
+    /// <returns>True when the contract is explicitly marked read-only; otherwise false.</returns>
+    private static bool ImplementsReadOnlyMessage(INamedTypeSymbol type)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name.Equals("IReadOnlyMessage", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Finds the sibling <c>*Operation</c> type for an <c>*OperationResult</c> in its namespace or parent/Inputs namespace.</summary>
+    /// <param name="resultType">The result contract type.</param>
+    /// <param name="operationName">The matching operation type name.</param>
+    /// <returns>The sibling operation symbol, or null when not declared nearby.</returns>
+    private static INamedTypeSymbol? FindSiblingOperation(INamedTypeSymbol resultType, string operationName)
+    {
+        var ns = resultType.ContainingNamespace;
+        if (ns is null || ns.IsGlobalNamespace)
+        {
+            return null;
+        }
+
+        foreach (var candidate in ns.GetTypeMembers(operationName))
+        {
+            return candidate;
+        }
+
+        var parent = ns.ContainingNamespace;
+        if (parent is not null && !parent.IsGlobalNamespace)
+        {
+            foreach (var candidate in parent.GetTypeMembers(operationName))
+            {
+                return candidate;
+            }
+
+            foreach (var child in parent.GetNamespaceMembers())
+            {
+                if (child.Name.Equals("Inputs", StringComparison.Ordinal))
+                {
+                    foreach (var candidate in child.GetTypeMembers(operationName))
+                    {
+                        return candidate;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>Returns the type containing the name, or null when no type contains it.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
@@ -162,14 +253,15 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
         }
 
         if (type.Name.EndsWith("CommandHandler", StringComparison.Ordinal)
-            || type.Name.EndsWith("QueryHandler", StringComparison.Ordinal))
+            || type.Name.EndsWith("QueryHandler", StringComparison.Ordinal)
+            || type.Name.EndsWith("OperationHandler", StringComparison.Ordinal))
         {
             return true;
         }
 
         foreach (var contract in type.AllInterfaces)
         {
-            if (contract.Name is "ICommandHandler" or "IQueryHandler")
+            if (contract.Name is "ICommandHandler" or "IQueryHandler" or "IAsyncMessageHandler" or "IStreamMessageHandler")
             {
                 return true;
             }
@@ -275,12 +367,112 @@ public sealed class ModuleContractsAnalyzer : LayerAnalyzer
         return layer == ArchitectureLayer.None ? "Module '" + CodeMap.FolderName(module) + "'" : layer.ToString();
     }
 
-    /// <summary>Returns true when the type is a public query, public command or result declared in a Contracts project; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
+    /// <summary>Returns true when the compilation references another module's sibling Contracts assembly; otherwise false.</summary>
+    /// <param name="compilation">The compilation under inspection.</param>
+    /// <returns>True when at least one referenced Contracts assembly belongs to another module.</returns>
+    private static bool HasForeignContractsReference(Compilation compilation)
+    {
+        var currentShort = ShortModuleName(compilation.AssemblyName ?? string.Empty);
+        foreach (var reference in compilation.ReferencedAssemblyNames)
+        {
+            if (CodeMap.IsContractsAssembly(reference.Name)
+                && !ModuleNameOfContractsAssembly(reference.Name).Equals(currentShort, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Resolves the provider module name when <paramref name="type" /> is a public operation, command, or query contract belonging to another module (either in source or in a referenced Contracts assembly).</summary>
+    /// <param name="type">The referenced type under inspection.</param>
+    /// <param name="currentModule">The module folder holding the referencing file.</param>
+    /// <param name="map">The architectural home of every source file.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
-    /// <returns>True when a Contracts use case folder declares the type.</returns>
-    private static bool IsPublicQueryOrCommandOf(INamedTypeSymbol type, Compilation compilation) =>
-        CodeMap.SourceFileOf(type, compilation) is string file && Contracts.IsPublicQueryOrCommand(file, type.Name);
+    /// <param name="provider">The provider module display name when the type is a foreign contract message.</param>
+    /// <returns>True when <paramref name="type" /> is a foreign module's public message contract; otherwise false.</returns>
+    private static bool TryForeignContractProvider(
+        INamedTypeSymbol type,
+        string currentModule,
+        CodeMap map,
+        Compilation compilation,
+        out string provider)
+    {
+        if (CodeMap.SourceFileOf(type, compilation) is string file)
+        {
+            if (Contracts.IsPublicQueryOrCommand(file, type.Name)
+                && map.ModuleOf(file) is string other
+                && !other.Equals(currentModule, StringComparison.Ordinal))
+            {
+                provider = CodeMap.FolderName(other);
+                return true;
+            }
+
+            provider = string.Empty;
+            return false;
+        }
+
+        var assembly = type.ContainingAssembly?.Name;
+        if (string.IsNullOrEmpty(assembly) || !CodeMap.IsContractsAssembly(assembly!))
+        {
+            provider = string.Empty;
+            return false;
+        }
+
+        if (type.TypeKind == TypeKind.Interface || !IsPublicContractMessageName(type.Name))
+        {
+            provider = string.Empty;
+            return false;
+        }
+
+        var owner = ModuleNameOfContractsAssembly(assembly!);
+        var currentShort = ShortModuleName(CodeMap.FolderName(currentModule));
+        if (owner.Length == 0 || owner.Equals(currentShort, StringComparison.Ordinal))
+        {
+            provider = string.Empty;
+            return false;
+        }
+
+        provider = owner;
+        return true;
+    }
+
+    /// <summary>Returns true when a type name in a referenced Contracts assembly names a public operation, command, query, or result contract; otherwise false.</summary>
+    /// <param name="typeName">The simple type name.</param>
+    /// <returns>True for public operation, command, query, or result types.</returns>
+    private static bool IsPublicContractMessageName(string typeName) =>
+        typeName.EndsWith("Operation", StringComparison.Ordinal)
+        || typeName.Contains("OperationResult", StringComparison.Ordinal)
+        || typeName.EndsWith("Command", StringComparison.Ordinal)
+        || typeName.Contains("CommandResult", StringComparison.Ordinal)
+        || typeName.EndsWith("Query", StringComparison.Ordinal)
+        || typeName.Contains("QueryResult", StringComparison.Ordinal);
+
+    /// <summary>Extracts the short module name from a sibling Contracts assembly name such as <c>Storefront.Billing.Contracts</c>.</summary>
+    /// <param name="assemblyName">The Contracts assembly name.</param>
+    /// <returns>The owner module segment.</returns>
+    private static string ModuleNameOfContractsAssembly(string assemblyName)
+    {
+        const string suffix = ".Contracts";
+        var trimmed = assemblyName.EndsWith(suffix, StringComparison.Ordinal)
+            ? assemblyName.Substring(0, assemblyName.Length - suffix.Length)
+            : assemblyName;
+        return ShortModuleName(trimmed);
+    }
+
+    /// <summary>Extracts the trailing module segment after the last dot, or returns the full name when no dot is present.</summary>
+    /// <param name="name">The assembly or folder name.</param>
+    /// <returns>The short module name.</returns>
+    private static string ShortModuleName(string name)
+    {
+        const string suffix = ".Contracts";
+        var trimmed = name.EndsWith(suffix, StringComparison.Ordinal)
+            ? name.Substring(0, name.Length - suffix.Length)
+            : name;
+        var dot = trimmed.LastIndexOf('.');
+        return dot >= 0 && dot + 1 < trimmed.Length ? trimmed.Substring(dot + 1) : trimmed;
+    }
 
     /// <summary>Returns true when the name sits in a process orchestration: a file under Application Processes, or a type named *ProcessOrchestrator coordinating declared process steps across use cases; otherwise false.</summary>
     /// <param name="node">The name syntax under inspection.</param>

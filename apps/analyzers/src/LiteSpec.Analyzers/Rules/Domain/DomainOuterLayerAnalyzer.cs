@@ -140,7 +140,7 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
     private static bool IsOuter(INamedTypeSymbol type, CodeMap map, Compilation compilation, SemanticModel semanticModel, SyntaxNode node, CancellationToken cancellationToken) =>
         !IsRefusalCodeCatalog(type, compilation)
         && (IsForeignNamespace(type, compilation, semanticModel, node, cancellationToken, out _)
-        || (map.ReferencedLayer(type, compilation) is ArchitectureLayer.Application or ArchitectureLayer.Ports or ArchitectureLayer.Infrastructure or ArchitectureLayer.WebApi
+        || (map.ReferencedLayer(type, compilation) is ArchitectureLayer.Application or ArchitectureLayer.Ports or ArchitectureLayer.Infrastructure or ArchitectureLayer.WebApi or ArchitectureLayer.ModuleApi or ArchitectureLayer.Mcp
             && !((type.IsValueType || IsException(type)) && CodeMap.IsContracts(CodeMap.SourceFileOf(type, compilation)))));
 
     /// <summary>Whether the type derives from <see cref="System.Exception" />.</summary>
@@ -270,7 +270,7 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         var root = RootSegment(compilation.AssemblyName ?? string.Empty);
         if (root.Length > 0 && RootSegment(namespaceName) == root)
         {
-            foreach (var segment in new[] { "Domain", "Application", "Ports", "Infrastructure", "WebApi", "Contracts" })
+            foreach (var segment in new[] { "Domain", "Application", "Ports", "Infrastructure", "WebApi", "ModuleApi", "Mcp", "Contracts" })
             {
                 if (HasSegment(namespaceName, segment))
                 {

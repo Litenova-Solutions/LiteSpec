@@ -23,6 +23,7 @@ internal sealed class CodeMap
         "Ports",
         "Infrastructure",
         "WebApi",
+        "ModuleApi",
         "Mcp",
         "Contracts",
         "Composition",
@@ -268,6 +269,7 @@ internal sealed class CodeMap
                 || segment.Equals("Infrastructure", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Options", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("WebApi", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("ModuleApi", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Mcp", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Contracts", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Rulebooks", StringComparison.OrdinalIgnoreCase)
@@ -492,6 +494,7 @@ internal sealed class CodeMap
         }
 
         if (layer.Equals("WebApi", StringComparison.Ordinal)
+            || layer.Equals("ModuleApi", StringComparison.Ordinal)
             || layer.Equals("Mcp", StringComparison.Ordinal))
         {
             return true;
@@ -602,7 +605,7 @@ internal sealed class CodeMap
                 return true;
             }
 
-            if (segment is "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "Contracts")
+            if (segment is "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "ModuleApi" or "Contracts")
             {
                 return false;
             }
@@ -846,7 +849,7 @@ internal sealed class CodeMap
                     continue;
                 }
 
-                if (relative[1] is "Contracts" or "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "Mcp")
+                if (relative[1] is "Contracts" or "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "ModuleApi" or "Mcp")
                 {
                     modules.Add(root + "/" + relative[0]);
                 }
@@ -883,6 +886,7 @@ internal sealed class CodeMap
             || HasChildFolder(paths, root, "Ports")
             || HasChildFolder(paths, root, "Infrastructure")
             || HasChildFolder(paths, root, "WebApi")
+            || HasChildFolder(paths, root, "ModuleApi")
             || HasChildFolder(paths, root, "Mcp")
             ? root
             : null;
@@ -973,7 +977,7 @@ internal sealed class CodeMap
             if (slash > 0)
             {
                 var first = rest.Substring(0, slash);
-                if (first is "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "Mcp")
+                if (first is "Domain" or "Application" or "Ports" or "Infrastructure" or "WebApi" or "ModuleApi" or "Mcp")
                 {
                     return true;
                 }

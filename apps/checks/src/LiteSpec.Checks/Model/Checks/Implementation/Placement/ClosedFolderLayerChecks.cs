@@ -617,6 +617,52 @@ internal static partial class ClosedFolderChecks
         }
     }
 
+    /// <summary>Reports every folder under a module ModuleApi folder that names no declared aggregate or module-level use case of the module.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="moduleApi">The absolute ModuleApi folder of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="declared">The declared use cases by module, aggregate and name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckModuleApiLevel(ConsumerConfig config, string moduleApi, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, List<Finding> findings, ProjectModel? model = null)
+    {
+        var owned = declared
+            .Where(useCase => SameName(moduleName, useCase.Module))
+            .ToList();
+        var expectedByAggregate = ExpectedByAggregate(aggregates, moduleName, owned);
+
+        foreach (var child in ChildFolders(moduleApi, findings))
+        {
+            if (owned.Count == 0)
+            {
+                foreach (var slice in ChildFolders(child, findings))
+                {
+                    CheckModuleApiUseCaseFolder(config, slice, findings, model);
+                }
+
+                continue;
+            }
+
+            if (CheckLayerChildFolder(config, child, "ModuleApi", moduleName, aggregates, owned, expectedByAggregate, findings, model))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding(
+                "code-placement-drift",
+                $"Folder '{PathText.Relative(config.Root, child)}' names no declared use case.",
+                child,
+                1,
+                null));
+        }
+
+        foreach (var file in ChildFiles(moduleApi, findings))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in ModuleApi/, which holds only one folder per aggregate and use case.", file, 1, null));
+        }
+    }
+
     /// <summary>Reports every folder under a module Mcp folder that names no declared aggregate or module-level use case of the module.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="mcp">The absolute Mcp folder of one module.</param>
@@ -1027,6 +1073,10 @@ internal static partial class ClosedFolderChecks
         {
             CheckWebApiUseCaseFolder(config, useCase, findings, model);
         }
+        else if (string.Equals(layer, "ModuleApi", StringComparison.OrdinalIgnoreCase))
+        {
+            CheckModuleApiUseCaseFolder(config, useCase, findings, model);
+        }
         else
         {
             CheckMcpUseCaseFolder(config, useCase, findings, model);
@@ -1359,6 +1409,48 @@ internal static partial class ClosedFolderChecks
 
         CheckLayerPartLevel(config, responses, "Responses", findings, files, useCase, "webapi-responses");
         CheckPartFiles(config, responses, "Responses", useCase, "webapi-responses", findings, files);
+    }
+
+    /// <summary>Reports the layout of one ModuleApi use case folder: files only, holding the use case's operation handler, optional validator, and optional mappings, with operation contracts placed in Contracts rather than ModuleApi.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="useCase">The absolute use case folder under ModuleApi.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckModuleApiUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
+    {
+        var name = Path.GetFileName(useCase);
+        CheckUseCaseFilesOnly(config, useCase, "ModuleApi use case", findings);
+
+        var files = ChildFiles(useCase, findings);
+        CheckUngrouped(config, useCase, [], "keep each ModuleApi adapter slice focused on one operation", findings, [".cs"], files);
+
+        var handler = name + "OperationHandler.cs";
+        var validator = name + "OperationValidator.cs";
+        var mappings = name + "Mappings.cs";
+
+        foreach (var file in files)
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (OperationSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a public operation contract inside ModuleApi/; place '*Operation.cs' and '*OperationResult.cs' in the module's Contracts project.", file, 1, null));
+                continue;
+            }
+
+            if (!string.Equals(fileName, handler, StringComparison.Ordinal)
+                && !string.Equals(fileName, validator, StringComparison.Ordinal)
+                && !string.Equals(fileName, mappings, StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in ModuleApi use case '{name}', which holds only '{handler}', '{validator}' and '{mappings}'.", file, 1, null));
+                continue;
+            }
+
+            foreach (var nested in NestedTypesOf(file, model))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; move public contract types into the module's Contracts project.", file, 1, null));
+            }
+        }
     }
 
     /// <summary>Reports the layout of one Mcp use case folder: any subfolder outside Inputs and Outputs, each file outside the use case tool, each tool model outside its part folder, and each nested record inside its tool models.</summary>

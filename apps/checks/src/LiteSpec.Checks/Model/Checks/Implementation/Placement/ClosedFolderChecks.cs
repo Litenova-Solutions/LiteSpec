@@ -80,10 +80,10 @@ internal static partial class ClosedFolderChecks
     /// <summary>The sorted C# source files of each model, built once per model so a folder lookup slices the sorted files instead of scanning every file.</summary>
     static readonly ConditionalWeakTable<ProjectModel, SourceFileIndex> SourceFileIndexes = new();
 
-    /// <summary>Fixed folders at a module project root: the layers, module-root Options/, and Mcp/.</summary>
+    /// <summary>Fixed folders at a module project root: the layers, module-root Options/, ModuleApi/, and Mcp/.</summary>
     static readonly HashSet<string> ModuleFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "Infrastructure", "Options", "WebApi", "Mcp",
+        "Domain", "Application", "Ports", "Infrastructure", "Options", "WebApi", "ModuleApi", "Mcp",
     };
 
     /// <summary>Fixed grouping folders under one aggregate in Domain: its states, typed identifiers, events, refusals, policies, and optional UseCases; concept subfolders hold multi-file value objects and entities.</summary>
@@ -119,7 +119,10 @@ internal static partial class ClosedFolderChecks
     /// <summary>The file name suffixes of transport models: a request, a response, or an Mcp tool input or output, which sit in their use case part folder.</summary>
     static readonly string[] TransportSuffixes = ["Request.cs", "Response.cs", "McpToolInput.cs", "McpToolOutput.cs"];
 
-    /// <summary>The file name suffixes of a use case command message and result, which sit in the use case folder of their Contracts aggregate only for a public command.</summary>
+    /// <summary>The file name suffixes of cross-module boundary operation contracts, which sit in their use case folder inside the Contracts project.</summary>
+    static readonly string[] OperationSuffixes = ["OperationResult.cs", "Operation.cs"];
+
+    /// <summary>The file name suffixes of a use case command message and result.</summary>
     static readonly string[] CommandSuffixes = ["CommandResult.cs", "Command.cs"];
 
     /// <summary>The file name suffixes of a use case query message and result, which sit in the use case folder of their Contracts aggregate.</summary>

@@ -28,6 +28,7 @@ public sealed class MessagePartNamingAnalyzer : LayerAnalyzer
         || layer == ArchitectureLayer.Worker
         || layer == ArchitectureLayer.ReadModels
         || layer == ArchitectureLayer.WebApi
+        || layer == ArchitectureLayer.ModuleApi
         || layer == ArchitectureLayer.Mcp;
 
     /// <summary>
@@ -198,6 +199,7 @@ public sealed class MessagePartNamingAnalyzer : LayerAnalyzer
     {
         if (name.EndsWith("CommandResult", StringComparison.Ordinal)
             || name.EndsWith("QueryResult", StringComparison.Ordinal)
+            || name.EndsWith("OperationResult", StringComparison.Ordinal)
             || name.EndsWith("McpToolInput", StringComparison.Ordinal)
             || name.EndsWith("McpToolOutput", StringComparison.Ordinal)
             || name.EndsWith("DomainEvent", StringComparison.Ordinal)
@@ -209,6 +211,7 @@ public sealed class MessagePartNamingAnalyzer : LayerAnalyzer
 
         if (name.EndsWith("Command", StringComparison.Ordinal)
             || name.EndsWith("Query", StringComparison.Ordinal)
+            || name.EndsWith("Operation", StringComparison.Ordinal)
             || name.EndsWith("Route", StringComparison.Ordinal)
             || name.EndsWith("QueryString", StringComparison.Ordinal)
             || name.EndsWith("ReadModel", StringComparison.Ordinal)

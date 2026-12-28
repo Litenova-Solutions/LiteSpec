@@ -13,10 +13,10 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <summary>The backend placement check: every backend mark sits under the code folder its record's placement names, with a namespace that names the same path.</summary>
 internal static class BackendPlacementChecks
 {
-    /// <summary>The layer folders a use case holds its folder under: Application for its handler, WebApi for its endpoint, and Mcp for its tool.</summary>
+    /// <summary>The layer folders a use case holds its folder under: Application for its handler, WebApi for its endpoint, ModuleApi for its cross-module adapter, and Mcp for its tool.</summary>
     static readonly HashSet<string> UseCaseLayerFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Application", "WebApi", "Mcp",
+        "Application", "WebApi", "ModuleApi", "Mcp",
     };
 
     /// <summary>
@@ -829,7 +829,7 @@ internal static class BackendPlacementChecks
     /// <summary>The layer folders a namespace states after its module: the top folder of the file in its module.</summary>
     static readonly HashSet<string> NamespaceLayers = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp",
+        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "ModuleApi", "Mcp",
     };
 
     /// <summary>Reports the backend namespace that names another path than the marked record's folder path, or that names another layer than the file's top folder.</summary>

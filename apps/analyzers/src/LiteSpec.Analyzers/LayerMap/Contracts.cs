@@ -39,7 +39,9 @@ internal static class Contracts
             return true;
         }
 
-        return typeName.EndsWith("Query", StringComparison.Ordinal)
+        return typeName.EndsWith("Operation", StringComparison.Ordinal)
+            || typeName.EndsWith("OperationResult", StringComparison.Ordinal)
+            || typeName.EndsWith("Query", StringComparison.Ordinal)
             || typeName.EndsWith("Command", StringComparison.Ordinal)
             || typeName.Contains("Result");
     }

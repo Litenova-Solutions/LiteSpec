@@ -205,6 +205,147 @@ public sealed class FactoryArchitectureVerification
         Expect.That(Checker.FindingsCacheVersion).IsEqualTo("findings-cache-v7");
     }
 
+    /// <summary>Verifies that cohesive <c>Application/</c> commands, flat <c>*.Contracts</c> operations, and <c>ModuleApi/</c> adapters pass folder checks while misplaced operations and cyclic module references fail.</summary>
+    [Test]
+    public static void ClosedFoldersAndLocalityEnforceModuleApiAndAcyclicModuleReferences()
+    {
+        var tempDir = CreateTempConsumer();
+
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(tempDir, ".litespec", "project.yaml"),
+                """
+                schemaVersion: 2
+                project:
+                  name: Sample
+                size: large
+                shape: server
+                stacks:
+                - dotnet
+                paths:
+                  docs: .litespec
+                  behaviorDocs: .litespec/behavior
+                  testRoots:
+                  - apps/api/tests
+                stackConfig:
+                  dotnet:
+                    modules: apps/api/Modules/*
+                    persistence:
+                      provider: postgresql
+                      orm: litepersist
+                """);
+
+            var billingModuleDir = Path.Combine(tempDir, ".litespec", "behavior", "modules", "billing");
+            var salesModuleDir = Path.Combine(tempDir, ".litespec", "behavior", "modules", "sales");
+            var aggDir = Path.Combine(billingModuleDir, "aggregates", "monthly-usages");
+            var ucDir = Path.Combine(aggDir, "use-cases", "record-usage");
+            Directory.CreateDirectory(ucDir);
+            Directory.CreateDirectory(salesModuleDir);
+
+            File.WriteAllText(
+                Path.Combine(billingModuleDir, "module.yaml"),
+                "type: module\nid: module/billing\ntitle: Billing\n");
+            File.WriteAllText(
+                Path.Combine(salesModuleDir, "module.yaml"),
+                "type: module\nid: module/sales\ntitle: Sales\n");
+            File.WriteAllText(
+                Path.Combine(aggDir, "aggregate.yaml"),
+                "type: aggregate\nid: aggregate/billing.monthly-usage\ntitle: Monthly Usage\n");
+            File.WriteAllText(
+                Path.Combine(ucDir, "record-usage.yaml"),
+                """
+                type: use-case
+                id: use-case/billing.record-usage
+                title: Record Usage
+                kind: command
+                via:
+                - module/sales
+                """);
+
+            var billingRoot = Path.Combine(tempDir, "apps", "api", "Modules", "Billing", "Sample.Billing");
+            var billingContracts = Path.Combine(tempDir, "apps", "api", "Modules", "Billing", "Sample.Billing.Contracts");
+            var salesRoot = Path.Combine(tempDir, "apps", "api", "Modules", "Sales", "Sample.Sales");
+            var salesContracts = Path.Combine(tempDir, "apps", "api", "Modules", "Sales", "Sample.Sales.Contracts");
+
+            Directory.CreateDirectory(Path.Combine(billingRoot, "Application", "MonthlyUsages", "RecordUsage"));
+            Directory.CreateDirectory(Path.Combine(billingRoot, "ModuleApi", "MonthlyUsages", "RecordUsage"));
+            Directory.CreateDirectory(Path.Combine(billingContracts, "MonthlyUsages", "RecordUsage"));
+            Directory.CreateDirectory(salesRoot);
+            Directory.CreateDirectory(salesContracts);
+
+            File.WriteAllText(Path.Combine(billingContracts, "Sample.Billing.Contracts.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+            File.WriteAllText(Path.Combine(salesContracts, "Sample.Sales.Contracts.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+            File.WriteAllText(
+                Path.Combine(billingRoot, "Sample.Billing.csproj"),
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <ItemGroup>
+                    <ProjectReference Include="..\Sample.Billing.Contracts\Sample.Billing.Contracts.csproj" />
+                  </ItemGroup>
+                </Project>
+                """);
+            File.WriteAllText(
+                Path.Combine(salesRoot, "Sample.Sales.csproj"),
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <ItemGroup>
+                    <ProjectReference Include="..\Sample.Sales.Contracts\Sample.Sales.Contracts.csproj" />
+                    <ProjectReference Include="..\..\Billing\Sample.Billing.Contracts\Sample.Billing.Contracts.csproj" />
+                  </ItemGroup>
+                </Project>
+                """);
+
+            File.WriteAllText(
+                Path.Combine(billingRoot, "Application", "MonthlyUsages", "RecordUsage", "RecordUsageCommand.cs"),
+                "namespace Sample.Billing.Application.MonthlyUsages.RecordUsage; internal sealed class RecordUsageCommand { }");
+            File.WriteAllText(
+                Path.Combine(billingRoot, "Application", "MonthlyUsages", "RecordUsage", "RecordUsageCommandResult.cs"),
+                "namespace Sample.Billing.Application.MonthlyUsages.RecordUsage; internal sealed class RecordUsageCommandResult { }");
+            File.WriteAllText(
+                Path.Combine(billingRoot, "Application", "MonthlyUsages", "RecordUsage", "RecordUsageCommandHandler.cs"),
+                "namespace Sample.Billing.Application.MonthlyUsages.RecordUsage; internal sealed class RecordUsageCommandHandler { }");
+            File.WriteAllText(
+                Path.Combine(billingContracts, "MonthlyUsages", "RecordUsage", "RecordUsageOperation.cs"),
+                "namespace Sample.Billing.Contracts.MonthlyUsages.RecordUsage; public sealed class RecordUsageOperation { }");
+            File.WriteAllText(
+                Path.Combine(billingContracts, "MonthlyUsages", "RecordUsage", "RecordUsageOperationResult.cs"),
+                "namespace Sample.Billing.Contracts.MonthlyUsages.RecordUsage; public sealed class RecordUsageOperationResult { }");
+            File.WriteAllText(
+                Path.Combine(billingRoot, "ModuleApi", "MonthlyUsages", "RecordUsage", "RecordUsageOperationHandler.cs"),
+                "namespace Sample.Billing.ModuleApi.MonthlyUsages.RecordUsage; internal sealed class RecordUsageOperationHandler { }");
+
+            var cleanModel = ModelBuilder.Build(ConsumerConfig.Load(tempDir));
+            var cleanFindings = Checker.Check(cleanModel).Findings;
+            Expect.That(cleanFindings.Any(f => f.Code == "code-placement-drift")).IsFalse();
+            Expect.That(cleanFindings.Any(f => f.Code == "module-dependency-invalid")).IsFalse();
+
+            // Adding a misplaced *Operation.cs inside ModuleApi/ and a back-edge Billing -> Sales.Contracts must fail loud.
+            File.WriteAllText(
+                Path.Combine(billingRoot, "ModuleApi", "MonthlyUsages", "RecordUsage", "RecordUsageOperation.cs"),
+                "namespace Sample.Billing.ModuleApi.MonthlyUsages.RecordUsage; public sealed class RecordUsageOperation { }");
+            File.WriteAllText(
+                Path.Combine(billingRoot, "Sample.Billing.csproj"),
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <ItemGroup>
+                    <ProjectReference Include="..\Sample.Billing.Contracts\Sample.Billing.Contracts.csproj" />
+                    <ProjectReference Include="..\..\Sales\Sample.Sales.Contracts\Sample.Sales.Contracts.csproj" />
+                  </ItemGroup>
+                </Project>
+                """);
+
+            var brokenModel = ModelBuilder.Build(ConsumerConfig.Load(tempDir));
+            var brokenFindings = Checker.Check(brokenModel).Findings;
+            Expect.That(brokenFindings.Any(f => f.Code == "code-placement-drift")).IsTrue();
+            Expect.That(brokenFindings.Any(f => f.Code == "module-dependency-invalid")).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static (int ExitCode, string StdOut, string StdErr) RunCli(string[] args)
     {
         var stdout = new StringWriter();
