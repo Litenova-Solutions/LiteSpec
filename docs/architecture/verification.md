@@ -1,6 +1,6 @@
 # Verification
 
-LiteSpec uses `LiteVerify` (`LiteVerify`, `LiteVerify.Abstractions`, `LiteVerify.LiteBus`, `LiteVerify.PostgreSql`, `LiteVerify.Z3`, `LiteVerify.SourceGen`, `LiteVerify.TestingPlatform`) for every backend verification suite, co-located directly beside each module. Verification follows a Contract-to-Primitive Proof Model where every `.litespec/` record requires the proof primitive capable of falsifying violations of that contract rather than mocked unit tests or manual example tables.
+LiteSpec uses `LiteVerify` (`LiteVerify`, `LiteVerify.Abstractions`, `LiteVerify.Harnesses.LiteBus`, `LiteVerify.Fixtures.PostgreSql`, `LiteVerify.Theorems.Z3`, `LiteVerify.SourceGen`, `LiteVerify.TestingPlatform`) for every backend verification suite, co-located directly beside each module. Verification follows a Contract-to-Primitive Proof Model where every `.litespec/` record requires the proof primitive capable of falsifying violations of that contract rather than mocked unit tests or manual example tables.
 
 ## Co-Located Verification Projects
 

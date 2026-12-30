@@ -287,7 +287,7 @@ export function rootLlmsText(agentProtocol: string): string {
   const defaults = siteDefaultValues();
   const lines = ["# LiteSpec", ""];
   lines.push(
-    `> LiteSpec ${version} is a Rule-as-Code software factory for .NET 11, PostgreSQL 18, LitePersist, LiteBus 8.3+, LiteVerify, and Svelte 5. Every architectural rule compiles into Roslyn analyzers (LSxxxx) and cross-repository CLI checks.`,
+    `> LiteSpec ${version} is a Rule-as-Code software factory for .NET 11, PostgreSQL 18 / SQLite with LitePersist, LiteBus 8.4+, LiteVerify, and Svelte 5. Every architectural rule compiles into Roslyn analyzers (LSxxxx) and cross-repository CLI checks.`,
     "",
     "## How to Use This Site",
     "",

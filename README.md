@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-litespec.dev-blue.svg)](https://litespec.dev/7.0.0/)
 
-LiteSpec is a Rule-as-Code software factory for .NET 11, PostgreSQL 18, LitePersist, LiteBus 8.3+, LiteVerify, and Svelte 5 applications. Specifications live as compact 88-column YAML records under `.litespec/`, compile-time Roslyn analyzers (`LSxxxx`) enforce architectural and code-quality invariants inside `dotnet build` with automated CodeFixes, and a NativeAOT CLI (`litespec`) validates cross-repository graphs, placement, and proof coverage in milliseconds.
+LiteSpec is a Rule-as-Code software factory for .NET 11, PostgreSQL 18 / SQLite with LitePersist, LiteBus 8.4+, LiteVerify, and Svelte 5 applications. Specifications live as compact 88-column YAML records under `.litespec/`, compile-time Roslyn analyzers (`LSxxxx`) enforce architectural and code-quality invariants inside `dotnet build` with automated CodeFixes, and a NativeAOT CLI (`litespec`) validates cross-repository graphs, placement, and proof coverage in milliseconds.
 
 ## How It Works
 
@@ -78,7 +78,7 @@ Start `litespec serve` once per session to expose five warm MCP tools (each capp
 
 ## Documentation and Stacks
 
-LiteSpec ships two stacks in [litespec.manifest.yaml](litespec.manifest.yaml): `dotnet` (`.NET 11`, `PostgreSQL 18`, `LitePersist`, `LiteBus 8.3+`, `LiteVerify`) under `docs/architecture/` and `svelte` (`Svelte 5`, `SvelteKit`, `Tailwind CSS v4`, `shadcn-svelte`, `UI Registry`) under `docs/packs/svelte/`.
+LiteSpec ships two stacks in [litespec.manifest.yaml](litespec.manifest.yaml): `dotnet` (`.NET 11`, `PostgreSQL 18` / `SQLite`, `LitePersist`, `LiteBus 8.4+`, `ModuleApi/`, `LiteVerify`) under `docs/architecture/` and `svelte` (`Svelte 5`, `SvelteKit`, `Tailwind CSS v4`, `shadcn-svelte`, `UI Registry`) under `docs/packs/svelte/`.
 
 Read the full documentation at [litespec.dev/7.0.0](https://litespec.dev/7.0.0/), browse [docs/README.md](docs/README.md), or inspect every compiled rule in [docs/reference/rules.md](docs/reference/rules.md).
 

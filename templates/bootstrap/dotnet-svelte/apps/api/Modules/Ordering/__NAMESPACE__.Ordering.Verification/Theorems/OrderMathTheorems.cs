@@ -1,5 +1,5 @@
 using LiteVerify.Abstractions.Attributes;
-using LiteVerify.Z3.Solving;
+using LiteVerify.Theorems.Z3.Solving;
 
 namespace __NAMESPACE__.Ordering.Verification.Theorems;
 

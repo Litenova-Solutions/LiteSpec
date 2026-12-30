@@ -307,7 +307,7 @@ internal sealed class BootstrapContractValidator
         }
     }
 
-    /// <summary>Checks that the co-located LiteVerify verification project exists and references LiteVerify and LiteVerify.Z3.</summary>
+    /// <summary>Checks that the co-located LiteVerify verification project exists and references LiteVerify and LiteVerify.Theorems.Z3.</summary>
     /// <param name="relative">Template path relative to repository root.</param>
     /// <param name="folder">Absolute template folder path.</param>
     private void CheckVerificationProject(string relative, string folder)
@@ -337,9 +337,9 @@ internal sealed class BootstrapContractValidator
             add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "verification project does not reference LiteVerify");
         }
 
-        if (!includes.Any(include => string.Equals(include, "LiteVerify.Z3", StringComparison.OrdinalIgnoreCase)))
+        if (!includes.Any(include => string.Equals(include, "LiteVerify.Theorems.Z3", StringComparison.OrdinalIgnoreCase)))
         {
-            add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "verification project does not reference LiteVerify.Z3");
+            add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "verification project does not reference LiteVerify.Theorems.Z3");
         }
 
         var verificationRoot = Path.GetDirectoryName(verificationProject)!;

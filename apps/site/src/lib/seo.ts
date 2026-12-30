@@ -46,7 +46,7 @@ export const socialImage = {
   url: absoluteUrl("/og.png"),
   width: 1200,
   height: 630,
-  alt: "LiteSpec: Rule-as-Code software factory for .NET 11, PostgreSQL 18, LitePersist, LiteBus, LiteVerify, and Svelte 5",
+  alt: "LiteSpec: Rule-as-Code software factory for .NET 11, PostgreSQL 18 / SQLite, LitePersist, LiteBus, LiteVerify, and Svelte 5",
 };
 
 export const organization = {
@@ -63,7 +63,7 @@ export const website = {
   name: "LiteSpec",
   url: `${SITE_ORIGIN}/`,
   description:
-    "Rule-as-Code software factory for .NET 11, PostgreSQL 18, LitePersist, LiteBus 8.3+, LiteVerify, and Svelte 5, combining compiled Roslyn analyzers, a NativeAOT CLI, and an MCP server.",
+    "Rule-as-Code software factory for .NET 11, PostgreSQL 18 / SQLite, LitePersist, LiteBus 8.4+, LiteVerify, and Svelte 5, combining compiled Roslyn analyzers, a NativeAOT CLI, and an MCP server.",
   inLanguage: "en",
   publisher: { "@id": `${SITE_ORIGIN}/#organization` },
 };

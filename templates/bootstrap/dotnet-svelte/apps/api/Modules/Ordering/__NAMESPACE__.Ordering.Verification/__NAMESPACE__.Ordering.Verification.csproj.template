@@ -23,9 +23,9 @@
   <ItemGroup>
     <PackageReference Include="LiteVerify" />
     <PackageReference Include="LiteVerify.Abstractions" />
-    <PackageReference Include="LiteVerify.LiteBus" />
+    <PackageReference Include="LiteVerify.Harnesses.LiteBus" />
     <PackageReference Include="LiteVerify.TestingPlatform" />
-    <PackageReference Include="LiteVerify.Z3" />
+    <PackageReference Include="LiteVerify.Theorems.Z3" />
     <PackageReference Include="LiteVerify.SourceGen" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>
 </Project>
