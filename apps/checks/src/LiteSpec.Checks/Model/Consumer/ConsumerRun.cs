@@ -90,12 +90,6 @@ sealed class ConsumerRun
     /// <summary>Gets the frontend stack ids the pinned release ships.</summary>
     public List<string> KnownStacks { get; } = [];
 
-    /// <summary>Gets the declared frontends on a controlled platform.</summary>
-    public List<JsonNode?> ControlledFrontends { get; } = [];
-
-    /// <summary>Gets or sets the declared shared UI package.</summary>
-    public JsonNode? UiPackage { get; set; }
-
     /// <summary>Gets or sets the glossary summary the glossary check writes.</summary>
     public string GlossarySummary { get; set; } = "";
 
@@ -158,14 +152,8 @@ sealed class ConsumerRun
         }
 
 
-        // The controlled UI pass reads the frontends on its own, so it starts here and
-        // runs while the pages and the glossary are checked; its findings join last,
-        // in the order they always had.
-        var controlledUi = ControlledUiChecks.Start(this);
-
         PageChecks.CheckPages(this);
         GlossaryChecks.CheckGlossary(this);
-        ControlledUiChecks.Finish(this, controlledUi);
     }
 
     /// <summary>

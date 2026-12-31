@@ -52,7 +52,6 @@ dotnet litespec model check
 | `plan-waves` | Lists conflict-free parallel slices with their exclusive paths from the module graph. |
 | `upgrade` | Reports the release changes the project has not applied yet. |
 | `context` | Writes the specification as one plain-text file for an AI chat. |
-| `ui` | Lists, shows, adds, diffs, and upgrades UI Registry items offline (`ui registry` with `list`, `show`, `add`, `diff`, or `upgrade`). |
 | `api` | Walks a running API from its OpenAPI document and reports server faults (`api explore`). |
 | `verify` | Runs the scenario probes against the running product, with `--adversarial` replays, and with `--full` the six verification stages. |
 | `audit` | Maps the files changed since a revision to the use cases they touch and writes one review packet per use case (`audit semantic`). |

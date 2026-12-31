@@ -1,6 +1,6 @@
 // Tests for the agent-facing text: page descriptions, the consumer agent protocol
 // region from templates/consumer/project-agents.md, llms.txt indexes, Executable
-// Rules links, UI Registry inclusion, and zero relative links.
+// Rules links, LiteUI delegation notes, and zero relative links.
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import { describe as describePage, rootLlmsText, selectionLlmsText, versionLlmsText } from "./agent-text.ts";
@@ -46,11 +46,11 @@ describe("page description", () => {
       file: "docs/packs/svelte/sample.md",
       title: "Sample",
       style: "standard",
-      intent: "See [Components](components.md) and the [Svelte Stack](stack.md).",
+      intent: "See [Contracts](contracts.md) and the [Svelte Stack](stack.md).",
     } as Page;
     assert.strictEqual(
       describePage(page),
-      `See [Components](${SITE_ORIGIN}/${version}/packs/svelte/components.md) and the [Svelte Stack](${SITE_ORIGIN}/${version}/packs/svelte/stack.md).`,
+      `See [Contracts](${SITE_ORIGIN}/${version}/packs/svelte/contracts.md) and the [Svelte Stack](${SITE_ORIGIN}/${version}/packs/svelte/stack.md).`,
     );
   });
 
@@ -209,28 +209,23 @@ describe("selection index", () => {
   });
 });
 
-describe("UI Registry links", () => {
-  it("names the catalog and the index in the release index", () => {
+describe("Frontend UI delegation", () => {
+  it("names Executable Rules without retired UI Registry in the release index", () => {
     const text = versionLlmsText();
     assert.ok(text.includes("## Executable Rules"), text);
-    assert.ok(text.includes("## UI Registry"), text);
-    assert.ok(text.includes(`${SITE_ORIGIN}/${version}/ui-registry/`), text);
-    assert.ok(text.includes(`${SITE_ORIGIN}/${version}/r/index.json`), text);
-    assert.ok(text.includes("`litespec ui registry`"), text);
+    assert.ok(!text.includes("## UI Registry"), text);
   });
 
-  it("names the catalog and the index in a svelte selection index", () => {
+  it("includes LiteUI delegation guidance in a svelte selection index", () => {
     const selection = selections().find((entry) => selectionKey(entry) === "server.dotnet.svelte")!;
     const text = selectionLlmsText(selection);
-    assert.ok(text.includes("## UI Registry"), text);
-    assert.ok(text.includes(`${SITE_ORIGIN}/${version}/ui-registry/`), text);
-    assert.ok(text.includes(`${SITE_ORIGIN}/${version}/r/index.json`), text);
-    assert.ok(text.includes("`litespec ui registry add <name>`"), text);
+    assert.ok(text.includes("## Frontend UI Delegation (LiteUI)"), text);
+    assert.ok(text.includes("@liteui/svelte"), text);
   });
 
-  it("leaves the UI Registry out of a selection with no svelte stack", () => {
+  it("leaves LiteUI delegation out of a selection with no svelte stack", () => {
     const selection = selections().find((entry) => selectionKey(entry) === "server.dotnet")!;
-    assert.ok(!selectionLlmsText(selection).includes("## UI Registry"), "server.dotnet");
+    assert.ok(!selectionLlmsText(selection).includes("## Frontend UI Delegation (LiteUI)"), "server.dotnet");
   });
 });
 

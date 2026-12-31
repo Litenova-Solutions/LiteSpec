@@ -1,6 +1,6 @@
 # Release Manifest Reference
 
-`litespec.manifest.yaml` at the root of the LiteSpec repository defines the shipped release version, available stacks, shapes, extensions, runtime versions, package pins, and UI baseline. It is validated against `schemas/litespec-manifest.schema.yaml`.
+`litespec.manifest.yaml` at the root of the LiteSpec repository defines the shipped release version, available stacks, shapes, extensions, runtime versions, and package pins. It is validated against `schemas/litespec-manifest.schema.yaml`.
 
 ## Top-Level Sections
 
@@ -12,11 +12,10 @@
 | `agentsEntry` | Entry agent context file (`AGENTS.md`). |
 | `stacks` | Available stacks (`dotnet` at `docs/architecture`, `svelte` at `docs/packs/svelte`) with `kind` (`backend` or `frontend`). |
 | `shapes` | Available project shapes (`server`, `client-only`, `records-only`) and backend architecture pages for `client-only` projects. |
-| `extensions` | Shipped extensions (`delivery`, `ai-mcp`, `realtime`, `public-surfaces`), their docs path, `activationScope`, and owned `registryItems`. |
+| `extensions` | Shipped extensions (`delivery`, `ai-mcp`, `realtime`), their docs path, and `activationScope`. |
 | `stack` | Baseline runtime versions (`.NET 11`, `PostgreSQL 18`, Node, pnpm). |
 | `packages.nuget` | Supported NuGet package pins (`LitePersist.*`, `LiteBus.*`, `LiteVerify.*`, `LiteSpec.Analyzers`, ASP.NET Core 11, OpenTelemetry, Testcontainers). |
-| `packages.npm` | Supported npm package pins (Svelte 5, SvelteKit, Tailwind CSS v4, shadcn-svelte, TanStack Query, Zod, HeyAPI, Playwright, Vitest). |
-| `uiBaseline` | Upstream UI foundation (`shadcn-svelte`, `tailwindcss-v4`, `bits-ui`, CSS variables enabled, neutral theme). |
+| `packages.npm` | Supported npm package pins (Vite, Svelte 5, LiteUI `@liteui/*`, TypeScript, Zod, HeyAPI, Playwright, Vitest). |
 
 ## Version Pin Semantics
 

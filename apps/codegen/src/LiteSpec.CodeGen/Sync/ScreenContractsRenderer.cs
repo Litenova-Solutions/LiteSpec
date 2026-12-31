@@ -155,7 +155,7 @@ static class ScreenContractsRenderer
     /// <param name="Id">The screen record id.</param>
     /// <param name="Route">The screen route, with {parameter} segments.</param>
     /// <param name="Archetype">The advisory intent family, or empty when the screen names none.</param>
-    /// <param name="Template">The component name of the default page template the archetype maps to in the UI Registry.</param>
+    /// <param name="Template">The component name of the default LiteUI page frame the archetype maps to.</param>
     /// <param name="Offers">The offered use-case ids in identifier order.</param>
     /// <param name="Permissions">The required permission ids in identifier order.</param>
     /// <param name="LeadsTo">The screens reached in one step with their routes, in identifier order.</param>

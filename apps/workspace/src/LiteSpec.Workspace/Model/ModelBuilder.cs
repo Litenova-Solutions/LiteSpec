@@ -1300,8 +1300,7 @@ static partial class ModelBuilder
 
         files.RemoveAll(file => GeneratedFolders.Holds(config, file));
         files.RemoveAll(file => file.Equals(config.GlossaryPath, StringComparison.OrdinalIgnoreCase));
-        files.RemoveAll(file => file.Equals(ConsumerRoot.ProjectFile(config.Root), StringComparison.OrdinalIgnoreCase)
-            || file.Equals(ConsumerRoot.UiRegistryLockFile(config.Root), StringComparison.OrdinalIgnoreCase));
+        files.RemoveAll(file => file.Equals(ConsumerRoot.ProjectFile(config.Root), StringComparison.OrdinalIgnoreCase));
         files.RemoveAll(file => RecordReader.IsWithheldProofFile(config, file));
 
         var inputs = new List<string>();

@@ -28,9 +28,3 @@ Activate `realtime` on use cases or flows that push live updates to connected cl
 
 - Declare the push channel, authorization boundary, and reconnect or resync strategy on the owning use case or flow record.
 - Keep realtime transport adapters in `WebApi/` or `Infrastructure/`, driven by committed domain or integration events rather than ad-hoc handler side effects (`LS2022`).
-
-## Public Surfaces
-
-Activation scope: `project` (requires the `svelte` stack).
-
-The `public-surfaces` extension governs unauthenticated marketing, storefront, and public-facing Svelte pages and owns the `litespec-public-shell` and `litespec-theme-contrast-helpers` UI Registry items. See the full [Public Surfaces Extension](../packs/svelte/ext/public-surfaces.md) specification for public shell, contrast, and SEO rules.

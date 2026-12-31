@@ -46,10 +46,10 @@ internal static class FolderChecks
         ".yaml", ".md",
     };
 
-    /// <summary>Known files at a record root that hold no record: the project, glossary, cast and product declarations, the refusal sets, the UI Registry lock and the record tree gitignore the starter writes.</summary>
+    /// <summary>Known files at a record root that hold no record: the project, glossary, cast and product declarations, the refusal sets, and the record tree gitignore the starter writes.</summary>
     private static readonly HashSet<string> RootFiles = new(StringComparer.OrdinalIgnoreCase)
     {
-        "refusals.yaml", "project.yaml", "glossary.yaml", "product.yaml", "cast.yaml", "ui-registry.lock.yaml", ".gitignore",
+        "refusals.yaml", "project.yaml", "glossary.yaml", "product.yaml", "cast.yaml", ".gitignore",
     };
 
 

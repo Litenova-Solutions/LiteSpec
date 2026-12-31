@@ -1,6 +1,6 @@
 # CLI Reference
 
-`litespec` is the NativeAOT command-line interface for consumer repositories. It exposes ten commands covering initialization, record management, code and agent sync, static checking, offline rule lookup, verification, UI Registry management, MCP serving, the warm workspace daemon, and editor hooks.
+`litespec` is the NativeAOT command-line interface for consumer repositories. It exposes nine commands covering initialization, record management, code and agent sync, static checking, offline rule lookup, verification, MCP serving, the warm workspace daemon, and editor hooks.
 
 ## Commands
 
@@ -12,7 +12,6 @@
 | [`check`](check.md) | Run the closed-world static gate across schemas, record graph, placement, sync freshness, waivers, and prose review. |
 | [`explain`](explain.md) | Print the compiled Rule-as-Code definition for any Roslyn rule (`LSxxxx`) or CLI finding code offline. |
 | [`verify`](verify.md) | Run factory verification via LiteVerify and test suites, or run `--persistence` / `--production` lanes. |
-| [`ui`](ui.md) | List, inspect, add, diff, and upgrade copy-in UI Registry items (`registry list\|show\|add\|diff\|upgrade`). |
 | [`serve`](serve.md) | Serve the warm project model over MCP (`litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`, `litespec_explain_rule`) or call a tool once (`serve call`). |
 | [`daemon`](daemon.md) | Start, inspect, or stop a resident background daemon for sub-150 ms warm static checks. |
 | [`hook`](hook.md) | Run coding-agent harness hooks (`post-edit` and `pre-stop`) against the warm model or cold fallback. |

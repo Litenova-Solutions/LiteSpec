@@ -2,9 +2,8 @@
 // raw Markdown pages, llms.txt indexes, selection indexes, and layer bundles.
 import path from "node:path";
 import { AGENT_PROTOCOL_PLACEHOLDERS, siteDefaultValues } from "./agent-protocol.ts";
-import { groups, registryCatalogUrl, rulesExplorerUrl } from "./areas.ts";
+import { groups, rulesExplorerUrl } from "./areas.ts";
 import { SITE_ORIGIN } from "./origin.ts";
-import { registryIndexUrl } from "./registry.ts";
 import { rulesCatalog } from "./rules.ts";
 import {
   appliedPages,
@@ -126,7 +125,7 @@ function finish(lines: string[]): string {
   return `${lines.join("\n").replace(/\n+$/, "")}\n`;
 }
 
-/** The /<version>/llms.txt index: every page grouped by section, plus Rules and UI Registry. */
+/** The /<version>/llms.txt index: every page grouped by section, plus Rules. */
 export function versionLlmsText(): string {
   const lines = [`# LiteSpec ${version}`, ""];
   lines.push(
@@ -160,11 +159,6 @@ export function versionLlmsText(): string {
     "",
     `- [Rules Explorer](${absoluteUrl(rulesExplorerUrl())}): Browse and filter all ${rulesCatalog.count} compiled rules (${rulesCatalog.roslynCount} Roslyn analyzers, ${rulesCatalog.cliCount} CLI checks, ${rulesCatalog.codeFixCount} automated CodeFixes).`,
     `- [Compiled Rules JSON](${absoluteUrl(rulesJsonUrl())}): Machine-readable rule catalog with IDs, severities, guidance, analyzer classes, and before/after examples.`,
-    "",
-    "## UI Registry",
-    "",
-    `- [UI Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Interactive previews, source code, props, and install commands for every Svelte registry block.`,
-    `- [UI Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index of every registry block and helper for \`shadcn-svelte\` and \`litespec ui registry\`.`,
     "",
   );
   return finish(lines);
@@ -264,12 +258,9 @@ export function selectionLlmsText(selection: Selection): string {
   lines.push("");
   if (selection.stacks.includes("svelte")) {
     lines.push(
-      "## UI Registry",
+      "## Frontend UI Delegation (LiteUI)",
       "",
-      `- [UI Registry Catalog](${absoluteUrl(registryCatalogUrl())}): Previews, source, props, and install commands.`,
-      `- [UI Registry Index](${absoluteUrl(registryIndexUrl())}): Machine-readable JSON index.`,
-      "",
-      "Install a block offline with `litespec ui registry add <name>`, or fetch its JSON document from the index.",
+      "LiteSpec owns behavioral screen records, OpenAPI clients, refusal and permission tables, and navigation generation. Delegate UI primitives, design tokens, static UI rules (`@liteui/analyzer`), and browser layout verification (`@liteui/verify`) to LiteUI (`@liteui/svelte`, `@liteui/app`).",
       "",
     );
   }

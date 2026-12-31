@@ -16,7 +16,7 @@ Enforcement splits cleanly across two disjoint engines with zero duplicate rules
 LiteSpec standardizes on one backend and one frontend stack so every analyzer, template, and skill agrees without dialect switches:
 
 - **Backend:** .NET 11, PostgreSQL 18, LitePersist for document and relational mapping, LiteBus 8.3+ for commands, queries, events, outbox, and HTTP integration, LiteVerify for proofs, and vertical-slice ASP.NET Core Minimal APIs.
-- **Frontend:** Svelte 5, SvelteKit, Tailwind CSS v4, shadcn-svelte primitives, copy-in UI Registry blocks, TanStack Query, Zod, and `@hey-api/openapi-ts`.
+- **Frontend:** Vite, Svelte 5, TypeScript, Zod, `@hey-api/openapi-ts`, and LiteUI (`@liteui/svelte`, `@liteui/app`, `@liteui/analyzer`, `@liteui/verify`).
 
 ## Agent Integration
 

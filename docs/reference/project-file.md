@@ -40,7 +40,7 @@ stackConfig:
 | `size` | yes | `small` or `large`. |
 | `shape` | yes | `server`, `client-only`, or `records-only`. |
 | `stacks` | yes | Selected stacks from `litespec.manifest.yaml` (`dotnet`, `svelte`). |
-| `selectedExtensions` | no | Project-scoped extensions (`delivery`, `ai-mcp`, `public-surfaces`). |
+| `selectedExtensions` | no | Project-scoped extensions (`delivery`, `ai-mcp`). |
 | `layers` | no | Explicit layer claims (`intent`, `behavior`, `implementation`, `proof`). Defaults to all layers for `server`. |
 | `paths` | yes | Record root (`docs`) plus optional backend module, host, test, and frontend paths. |
 | `stackConfig.dotnet.persistence` | yes for `dotnet` | Always `provider: postgresql` and `orm: litepersist`. |

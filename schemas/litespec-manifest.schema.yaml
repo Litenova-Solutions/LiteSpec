@@ -11,7 +11,6 @@ required:
 - stacks
 - shapes
 - extensions
-- uiBaseline
 properties:
   schemaVersion:
     $comment: 'Each release pins one exact shape. A consumer adopting a later release absorbs every difference at that moment, so no minor-compatible range exists between two releases. Third-party package pins state a major version only; the consumer lockfile holds the exact version.'
@@ -101,22 +100,6 @@ properties:
         $ref: '#/$defs/versionMap'
       npm:
         $ref: '#/$defs/versionMap'
-  uiBaseline:
-    allOf:
-    - $ref: '#/$defs/uiBaseline'
-    - properties:
-        platform:
-          const: svelte
-        system:
-          const: shadcn-svelte
-        base:
-          const: bits-ui
-        registry:
-          properties:
-            name:
-              const: shadcn-svelte
-            url:
-              const: 'https://shadcn-svelte.com/registry'
 $defs:
   identifier:
     type: string
@@ -171,9 +154,6 @@ $defs:
   provisionId:
     type: string
     pattern: '^litespec/[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*#[a-z0-9]+(?:-[a-z0-9]+)*$'
-  registryItemName:
-    type: string
-    pattern: '^litespec-[a-z0-9]+(?:-[a-z0-9]+)*$'
   extension:
     type: object
     additionalProperties: false
@@ -204,12 +184,6 @@ $defs:
         uniqueItems: true
         items:
           $ref: '#/$defs/recordType'
-      registryItems:
-        description: The UI Registry items the extension owns. Only a project-scoped extension may list them.
-        type: array
-        uniqueItems: true
-        items:
-          $ref: '#/$defs/registryItemName'
     allOf:
     - if:
         properties:
@@ -224,97 +198,3 @@ $defs:
         not:
           required:
           - applicableKinds
-    - if:
-        required:
-        - registryItems
-      then:
-        properties:
-          activationScope:
-            const: project
-  uiBaseline:
-    type: object
-    additionalProperties: false
-    required:
-    - platform
-    - system
-    - styling
-    - base
-    - style
-    - cssVariables
-    - baseColor
-    - theme
-    - chartColor
-    - font
-    - fontHeading
-    - radius
-    - menuAccent
-    - menuColor
-    - componentsStyle
-    - registry
-    - nativeBoundary
-    properties:
-      platform:
-        type: string
-        minLength: 1
-      system:
-        type: string
-        minLength: 1
-      styling:
-        const: tailwindcss-v4
-      base:
-        type: string
-        minLength: 1
-      style:
-        type: string
-        minLength: 1
-      cssVariables:
-        const: true
-      baseColor:
-        type: string
-        minLength: 1
-      theme:
-        type: string
-        minLength: 1
-      chartColor:
-        type: string
-        minLength: 1
-      font:
-        type: string
-        minLength: 1
-      fontHeading:
-        type: string
-        minLength: 1
-      radius:
-        type: string
-        minLength: 1
-      menuAccent:
-        enum:
-        - subtle
-        - bold
-      menuColor:
-        enum:
-        - default
-        - inverted
-        - default-translucent
-        - inverted-translucent
-      componentsStyle:
-        type: string
-        minLength: 1
-      registry:
-        type: object
-        additionalProperties: false
-        required:
-        - name
-        - url
-        - allowAdditional
-        properties:
-          name:
-            type: string
-            minLength: 1
-          url:
-            type: string
-            minLength: 1
-          allowAdditional:
-            type: boolean
-      nativeBoundary:
-        const: separate-platform-profile

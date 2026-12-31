@@ -20,17 +20,16 @@ LiteSpec is a Rule-as-Code software factory for .NET 11, PostgreSQL 18, LitePers
 - [WebApi Layer](architecture/webapi.md): Vertical-slice ASP.NET Core Minimal API endpoints, dedicated request and response contracts, and refusal mapping.
 - [Verification](architecture/verification.md): Co-located `*.Verification` suites with LiteVerify unit, property, Z3 theorem, PostgreSQL 18, and HTTP proofs.
 - [Analyzers and CodeFixes](architecture/analyzers.md): Disjoint Roslyn enforcement, `LS3xxx`/`LS5xxx` rules, IDE CodeFixes, and `.globalconfig` defaults.
-- [Svelte Frontend](architecture/svelte.md): Svelte 5, SvelteKit, HeyAPI OpenAPI clients, TanStack Query, and ESLint enforcement.
-- [Svelte UI Package](architecture/svelte-ui-package.md): Upstream shadcn-svelte primitives, copy-in UI Registry blocks, design tokens, and responsive verification.
-- [Extensions](architecture/extensions.md): Optional project and local extensions (`delivery`, `ai-mcp`, `realtime`, and `public-surfaces`).
+- [Svelte Frontend](architecture/svelte.md): Behavioral contract bridge between LiteSpec records and LiteUI-backed Svelte 5 frontends.
+- [Extensions](architecture/extensions.md): Optional project and local extensions (`delivery`, `ai-mcp`, and `realtime`).
 
 ## Svelte Stack Pack
 
-- [Svelte Pack Index](packs/svelte/README.md): Detailed Svelte 5, SvelteKit, UI Registry, and testing rules.
+- [Svelte Pack Index](packs/svelte/README.md): Vite, Svelte 5, LiteUI delegation, generated contracts, and screen traceability.
 
 ## CLI and Agent
 
-- [CLI Reference](cli/README.md): Every command (`init`, `record`, `sync`, `check`, `explain`, `verify`, `ui`, `serve`, `daemon`, `hook`).
+- [CLI Reference](cli/README.md): Every command (`init`, `record`, `sync`, `check`, `explain`, `verify`, `serve`, `daemon`, `hook`).
 - [Serve and MCP](cli/serve.md): Connect agents to the five warm MCP tools (`litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`, `litespec_explain_rule`).
 - [Workspace Daemon](cli/daemon.md): Resident background daemon for sub-150 ms warm static checks.
 

@@ -1,8 +1,8 @@
 // Tests for the docs navigation: README list order, explicit folder order,
-// breadcrumb trail, pager neighbors, reading time, Rules Explorer, and UI Registry.
+// breadcrumb trail, pager neighbors, reading time, and Rules Explorer.
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { groups, registryCatalogUrl, registryLabel, rulesExplorerUrl, rulesLabel } from "./areas.ts";
+import { groups, rulesExplorerUrl, rulesLabel } from "./areas.ts";
 import {
   crumbTrail,
   folderOrder,
@@ -64,7 +64,7 @@ describe("pageOrder", () => {
   it("follows docs/packs/svelte/README.md after its overview", () => {
     const files = pageOrder("docs/packs/svelte").map((page) => page.file);
     assert.strictEqual(files[0], "docs/packs/svelte/README.md");
-    assert.strictEqual(files[files.length - 1], "docs/packs/svelte/golden-slice.md");
+    assert.strictEqual(files[files.length - 1], "docs/packs/svelte/contracts.md");
   });
 });
 
@@ -95,7 +95,7 @@ describe("crumbTrail", () => {
   });
 
   it("includes the area and stack subfolder for Svelte stack pack pages", () => {
-    const page = pageByFile("docs/packs/svelte/components.md");
+    const page = pageByFile("docs/packs/svelte/contracts.md");
     assert.deepStrictEqual(crumbTrail(page!), [
       { name: "Architecture", url: `/${version}/architecture/layers-and-records/` },
       { name: "Svelte Stack Pack", url: null },
@@ -164,18 +164,15 @@ describe("readingTime", () => {
   });
 });
 
-describe("Rules Explorer and UI Registry navigation", () => {
-  it("names Rules Explorer and UI Registry at their versioned URLs", () => {
+describe("Rules Explorer navigation", () => {
+  it("names Rules Explorer at its versioned URL", () => {
     assert.strictEqual(rulesLabel, "Rules");
     assert.strictEqual(rulesExplorerUrl(), `/${version}/rules/`);
-    assert.strictEqual(registryLabel, "UI Registry");
-    assert.strictEqual(registryCatalogUrl(), `/${version}/ui-registry/`);
   });
 
   it("keeps catalog URLs disjoint from docs pages and group homes", () => {
-    for (const url of [rulesExplorerUrl(), registryCatalogUrl()]) {
-      assert.strictEqual(pages.some((page) => pageUrl(page) === url), false);
-      assert.strictEqual(groups.some((group) => groupHomeUrl(group) === url), false);
-    }
+    const url = rulesExplorerUrl();
+    assert.strictEqual(pages.some((page) => pageUrl(page) === url), false);
+    assert.strictEqual(groups.some((group) => groupHomeUrl(group) === url), false);
   });
 });

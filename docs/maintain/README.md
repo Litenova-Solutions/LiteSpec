@@ -7,8 +7,8 @@
 | Command | Summary |
 |:---|:---|
 | [`rules`](rules.md) | Generate or `--check` `RoslynRuleCatalog.generated.cs`, `LiteSpec.Analyzers.globalconfig`, `docs/reference/rules.json`, `docs/reference/rules.md`, and `docs/reference/pages.json`. |
-| [`validate`](validate.md) | Run the full LiteSpec repository authoring gate: generated freshness, links, prose rules, CLI/MCP parity, zero-residue guard, schemas, UI Registry, and starter contracts. |
-| [`publish-local`](publish-local.md) | Pack the local checkout's NativeAOT CLI, `LiteSpec.Analyzers`, and npm packages into a consumer's local feed and pin the consumer in one step. |
+| [`validate`](validate.md) | Run the full LiteSpec repository authoring gate: generated freshness, links, prose rules, CLI/MCP parity, zero-residue guard, schemas, and starter contracts. |
+| [`publish-local`](publish-local.md) | Pack the local checkout's NativeAOT CLI and `LiteSpec.Analyzers` into a consumer's local feed and pin the consumer in one step. |
 
 ## Standard Maintainer Verification Loop
 

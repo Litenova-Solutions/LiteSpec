@@ -1,6 +1,6 @@
 # LiteSpec Commands
 
-This reference lists every command exposed by the `litespec` CLI and its five MCP tools. Below, `litespec` stands for the project's command form (`litespec` standalone or `dotnet litespec` local tool). The ten commands are `init`, `record`, `sync`, `check`, `explain`, `verify`, `ui`, `serve`, `daemon`, and `hook`.
+This reference lists every command exposed by the `litespec` CLI and its five MCP tools. Below, `litespec` stands for the project's command form (`litespec` standalone or `dotnet litespec` local tool). The nine commands are `init`, `record`, `sync`, `check`, `explain`, `verify`, `serve`, `daemon`, and `hook`.
 
 ## Initialize a Project
 
@@ -100,14 +100,6 @@ litespec check --review --since HEAD~1
 ```bash
 litespec verify
 litespec verify --persistence
-```
-
-## Manage UI Registry Items
-
-`litespec ui registry list|show|add|diff|upgrade` manages copy-in Svelte UI Registry items offline.
-
-```bash
-litespec ui registry list
 ```
 
 ## Agent Harness Hooks

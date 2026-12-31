@@ -89,7 +89,7 @@ properties:
     - records-only
     default: server
   stacks:
-    description: 'The stacks this project builds with: dotnet for the backend, and svelte for controlled frontends.'
+    description: 'The stacks this project builds with: dotnet for the backend, and svelte for LiteUI-backed Svelte 5 frontends.'
     type: array
     uniqueItems: true
     items:
@@ -236,33 +236,11 @@ properties:
           $ref: '#/$defs/projectPath'
         ui:
           $ref: '#/$defs/ui'
-      allOf:
-      - if:
-          required:
-          - ui
-        then:
-          required:
-          - platform
-          properties:
-            platform:
-              const: svelte
-      - if:
-          properties:
-            platform:
-              const: svelte
-          required:
-          - platform
-        then:
-          required:
-          - ui
   ui:
-    description: Optional shared UI package and screen composition settings for controlled frontends.
+    description: Optional screen composition settings read by behavioral screen checks.
     type: object
     additionalProperties: false
     properties:
-      package:
-        description: 'The workspace''s one shared UI package.'
-        $ref: '#/$defs/uiPackage'
       limits:
         description: 'The screen composition limit the checks read: offers is the most use cases a screen offers (default 4).'
         type: object
@@ -612,7 +590,7 @@ properties:
               type: string
               pattern: '^/'
   selectedExtensions:
-    description: Extensions active for this project from the four shipped extensions (delivery, ai-mcp, realtime, public-surfaces).
+    description: Extensions active for this project from the three shipped extensions (delivery, ai-mcp, realtime).
     type: array
     uniqueItems: true
     items:
@@ -628,7 +606,6 @@ properties:
           - delivery
           - ai-mcp
           - realtime
-          - public-surfaces
         criterion:
           type: string
           minLength: 1
@@ -739,31 +716,9 @@ $defs:
     type: string
     minLength: 1
     pattern: '^(?![A-Za-z]:)(?!/)(?!.*\.\.)[^\\]+$'
-  uiPackage:
-    type: object
-    additionalProperties: false
-    required:
-    - name
-    - path
-    - publicExports
-    properties:
-      name:
-        type: string
-        minLength: 1
-      path:
-        $ref: '#/$defs/projectPath'
-      publicExports:
-        type: array
-        minItems: 1
-        uniqueItems: true
-        items:
-          type: string
-          minLength: 1
   ui:
     type: object
     additionalProperties: false
-    required:
-    - profile
     properties:
       profile:
         type: string
@@ -771,5 +726,3 @@ $defs:
         - public-light
         - application-balanced
         - admin-dense
-      globalCss:
-        $ref: '#/$defs/projectPath'

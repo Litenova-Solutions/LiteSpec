@@ -1,7 +1,7 @@
 // The documentation groups and top-level sections of litespec.dev:
-// Start, Architecture, Rules, CLI & Agent, and UI Registry.
+// Start, Architecture, Rules, and CLI & Agent.
 import type { IconName } from "./icons.ts";
-import { pages, rulesUrl, version, type Page } from "./spec.ts";
+import { pages, rulesUrl, type Page } from "./spec.ts";
 
 export interface Group {
   key: string;
@@ -18,21 +18,10 @@ export const groups: Group[] = [
 ];
 
 export const rulesLabel = "Rules";
-export const registryLabel = "UI Registry";
 
 /** The URL of the Rules Explorer: /7.0.0/rules/ */
 export function rulesExplorerUrl(): string {
   return rulesUrl();
-}
-
-/** The URL of the UI Registry catalog: /7.0.0/ui-registry/ */
-export function registryCatalogUrl(): string {
-  return `/${version}/ui-registry/`;
-}
-
-/** The URL of one UI Registry block page: /7.0.0/ui-registry/litespec-data-table/ */
-export function registryBlockUrl(name: string): string {
-  return `/${version}/ui-registry/${name}/`;
 }
 
 export function groupOf(area: string): Group {

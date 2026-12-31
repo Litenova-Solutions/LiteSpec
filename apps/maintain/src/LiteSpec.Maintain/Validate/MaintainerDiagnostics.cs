@@ -26,9 +26,6 @@ internal static class MaintainerDiagnostics
         Codes.ProseBannedPhrase,
         Codes.ProseNonAscii,
         Codes.ProseParagraphLength,
-        Codes.RegistryExtensionDependency,
-        Codes.RegistryExtensionListing,
-        Codes.RegistryExtensionUnknown,
         Codes.ResidueDetected,
         Codes.SchemaId,
         Codes.SchemaInvalid,
@@ -104,15 +101,6 @@ internal static class MaintainerDiagnostics
 
         /// <summary>A prose paragraph over the word limit.</summary>
         public const string ProseParagraphLength = "PROSE_PARAGRAPH_LENGTH";
-
-        /// <summary>A UI Registry item that depends on an item from another extension.</summary>
-        public const string RegistryExtensionDependency = "REGISTRY_EXTENSION_DEPENDENCY";
-
-        /// <summary>An extension whose registryItems disagree with registry item meta.extension.</summary>
-        public const string RegistryExtensionListing = "REGISTRY_EXTENSION_LISTING";
-
-        /// <summary>A UI Registry item whose meta.extension names an undeclared extension.</summary>
-        public const string RegistryExtensionUnknown = "REGISTRY_EXTENSION_UNKNOWN";
 
         /// <summary>A banned legacy term, proprietary consumer name, or provision boilerplate detected.</summary>
         public const string ResidueDetected = "RESIDUE_DETECTED";

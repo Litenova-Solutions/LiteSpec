@@ -26,7 +26,6 @@ const FOLDER_EXPLICIT_ORDER: Record<string, string[]> = {
     "docs/architecture/verification.md",
     "docs/architecture/analyzers.md",
     "docs/architecture/svelte.md",
-    "docs/architecture/svelte-ui-package.md",
     "docs/architecture/extensions.md",
   ],
   "docs/reference": [

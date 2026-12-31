@@ -36,7 +36,4 @@ frontends:
 - name: web
   path: apps/web
   platform: svelte
-  ui:
-    profile: application-balanced
-    globalCss: apps/web/src/app.css
 selectedExtensions: []

@@ -24,7 +24,7 @@ internal static class ClosedWorkspaceChecks
     /// <summary>Built-in entries directly under <c>.litespec/</c>: the project files, the record layer folders, and the generated folders.</summary>
     private static readonly HashSet<string> BuiltInLiteSpecNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "project.yaml", "glossary.yaml", "product.yaml", "cast.yaml", "ui-registry.lock.yaml", ".gitignore",
+        "project.yaml", "glossary.yaml", "product.yaml", "cast.yaml", ".gitignore",
         "product.md", "cast.md", "glossary.md", "baseline.json",
         "intent", "behavior", "implementation", "proof", "governance",
         "model", "book", "verify", "audit", "explore", "generated", ".cache",

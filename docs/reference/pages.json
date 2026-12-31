@@ -79,8 +79,7 @@
       "sections": [
         "Delivery",
         "AI MCP",
-        "Realtime",
-        "Public Surfaces"
+        "Realtime"
       ]
     },
     {
@@ -124,28 +123,15 @@
       ]
     },
     {
-      "file": "docs/architecture/svelte-ui-package.md",
-      "path": "architecture/svelte-ui-package",
-      "style": "standard",
-      "area": "architecture",
-      "title": "Svelte UI Package",
-      "intent": "LiteSpec frontends compose screens from three clean layers: upstream \u0060shadcn-svelte\u0060 primitives (\u0060bits-ui\u0060 \u002B Tailwind CSS v4), copy-in **UI Registry items** installed through \u0060litespec ui registry\u0060, and product-specific domain components. Full implementation rules live in [Svelte UI Package Pack](../packs/svelte/ui-package.md) and [Components](../packs/svelte/components.md).",
-      "sections": [
-        "Single Theme and Token Source",
-        "Copy-In UI Registry Items",
-        "Visual and Accessibility Verification"
-      ]
-    },
-    {
       "file": "docs/architecture/svelte.md",
       "path": "architecture/svelte",
       "style": "standard",
       "area": "architecture",
       "title": "Svelte Frontend",
-      "intent": "LiteSpec frontends use Svelte 5 with runes (\u0060$state\u0060, \u0060$derived\u0060, \u0060$props\u0060), SvelteKit, TypeScript strict mode, Tailwind CSS v4, \u0060@hey-api/openapi-ts\u0060, TanStack Query (\u0060@tanstack/svelte-query\u0060), and Zod. Detailed stack rules live in the [Svelte Pack](../packs/svelte/README.md).",
+      "intent": "LiteSpec owns the behavioral contract between the backend and Svelte 5 frontends, while delegating UI primitives, design tokens, static UI rules, and browser layout verification to **LiteUI** (\u0060@liteui/svelte\u0060, \u0060@liteui/app\u0060, \u0060@liteui/analyzer\u0060, and \u0060@liteui/verify\u0060). Detailed stack and contract rules live in the [Svelte Pack](../packs/svelte/README.md).",
       "sections": [
-        "Route and Contract Architecture",
-        "ESLint Enforcement (\u0060@litespec/eslint-plugin\u0060)"
+        "Ownership Split",
+        "Screen and Contract Architecture"
       ]
     },
     {
@@ -181,7 +167,7 @@
       "style": "index",
       "area": "cli",
       "title": "CLI Reference",
-      "intent": "\u0060litespec\u0060 is the NativeAOT command-line interface for consumer repositories. It exposes ten commands covering initialization, record management, code and agent sync, static checking, offline rule lookup, verification, UI Registry management, MCP serving, the warm workspace daemon, and editor hooks.",
+      "intent": "\u0060litespec\u0060 is the NativeAOT command-line interface for consumer repositories. It exposes nine commands covering initialization, record management, code and agent sync, static checking, offline rule lookup, verification, MCP serving, the warm workspace daemon, and editor hooks.",
       "sections": [
         "Commands",
         "Global Flags"
@@ -295,19 +281,6 @@
       ]
     },
     {
-      "file": "docs/cli/ui.md",
-      "path": "cli/ui",
-      "style": "command",
-      "area": "cli",
-      "title": "Manage UI Registry (\u0060litespec ui\u0060)",
-      "intent": "\u0060litespec ui\u0060 inspects, installs, diffs, and upgrades copy-in Svelte **UI Registry items** shipped offline inside the LiteSpec release (\u0060registry/registry.json\u0060 and \u0060registry/blocks/\u0060).",
-      "sections": [
-        "Subcommands",
-        "What Each Subcommand Does",
-        "Exit Codes"
-      ]
-    },
-    {
       "file": "docs/cli/verify.md",
       "path": "cli/verify",
       "style": "command",
@@ -339,7 +312,7 @@
       "style": "command",
       "area": "maintain",
       "title": "Publish Local Toolchain (\u0060litespec-maintain publish-local\u0060)",
-      "intent": "\u0060litespec-maintain publish-local\u0060 packs the current LiteSpec checkout (\u0060LiteSpec.Analyzers\u0060, \u0060LiteSpec.Cli\u0060 top-level, framework-dependent, and NativeAOT packages, plus LiteSpec npm packages) into a local feed inside a consumer repository and pins all references in one command.",
+      "intent": "\u0060litespec-maintain publish-local\u0060 packs the current LiteSpec checkout (\u0060LiteSpec.Analyzers\u0060 and \u0060LiteSpec.Cli\u0060 top-level, framework-dependent, and NativeAOT packages) into a local feed inside a consumer repository and pins all references in one command.",
       "sections": [
         "Usage",
         "What Publish Local Updates"
@@ -367,8 +340,7 @@
       "intent": "\u0060litespec-maintain validate\u0060 checks every authoring contract across the LiteSpec repository in parallel and reports exact file, line, and diagnostic code findings.",
       "sections": [
         "Usage",
-        "Contract Checks",
-        "UI Registry Review Checklist"
+        "Contract Checks"
       ]
     },
     {
@@ -376,78 +348,23 @@
       "path": "packs/svelte/README",
       "style": "index",
       "area": "packs",
-      "title": "Overview",
-      "intent": "The svelte pack binds LiteSpec to a Svelte web frontend. Selecting \u0060svelte\u0060 applies every page in this folder with its checks and lints. Read the pages below in order when starting frontend work, then load only the pages each task touches.",
+      "title": "Svelte Pack",
+      "intent": "The Svelte pack defines the frontend contract between LiteSpec behavioral records and LiteUI-backed Svelte 5 applications.",
       "sections": [
-        "Reading Order",
-        "Extensions"
+        "Pages"
       ]
     },
     {
-      "file": "docs/packs/svelte/components.md",
-      "path": "packs/svelte/components",
+      "file": "docs/packs/svelte/contracts.md",
+      "path": "packs/svelte/contracts",
       "style": "standard",
       "area": "packs",
-      "title": "Svelte Web Components",
-      "intent": "**Stack:** svelte **Concern:** frontend-ui",
+      "title": "Screen Contracts",
+      "intent": "Every browser screen connects a LiteSpec YAML screen record to a Svelte 5 screen component, generated TypeScript contracts, and typed backend operations.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/svelte/data.md",
-      "path": "packs/svelte/data",
-      "style": "standard",
-      "area": "packs",
-      "title": "Web Data and State",
-      "intent": "**Stack:** svelte **Concern:** frontend-data",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/svelte/ext/public-surfaces.md",
-      "path": "packs/svelte/ext/public-surfaces",
-      "style": "extension",
-      "area": "packs",
-      "title": "Public Surfaces",
-      "intent": "**Stack:** svelte",
-      "sections": [
-        "Activation",
-        "Baseline Relationship",
-        "Standards",
-        "Conventions",
-        "Dependencies"
-      ]
-    },
-    {
-      "file": "docs/packs/svelte/golden-slice.md",
-      "path": "packs/svelte/golden-slice",
-      "style": "standard",
-      "area": "packs",
-      "title": "Svelte Golden Slice",
-      "intent": "**Stack:** svelte",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/svelte/rendering.md",
-      "path": "packs/svelte/rendering",
-      "style": "standard",
-      "area": "packs",
-      "title": "Web Rendering and Routes",
-      "intent": "**Stack:** svelte **Concern:** frontend-ui",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
+        "Generated Contract Files",
+        "Screen Marks and Traceability",
+        "Archetype to LiteUI Page Frame Mapping"
       ]
     },
     {
@@ -456,50 +373,10 @@
       "style": "stack",
       "area": "packs",
       "title": "Svelte Stack",
-      "intent": "**Stack:** svelte",
+      "intent": "LiteSpec pairs its behavioral specification and contract bridge with **LiteUI** for Svelte 5 applications, using Vite, TypeScript strict mode, \u0060@hey-api/openapi-ts\u0060, Zod, Vitest, and Playwright.",
       "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/svelte/structure.md",
-      "path": "packs/svelte/structure",
-      "style": "standard",
-      "area": "packs",
-      "title": "Web Structure",
-      "intent": "**Stack:** svelte **Concern:** frontend-ui",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/svelte/testing.md",
-      "path": "packs/svelte/testing",
-      "style": "standard",
-      "area": "packs",
-      "title": "Web Testing",
-      "intent": "**Stack:** svelte **Concern:** tests",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/packs/svelte/ui-package.md",
-      "path": "packs/svelte/ui-package",
-      "style": "standard",
-      "area": "packs",
-      "title": "Svelte UI Package",
-      "intent": "**Stack:** svelte **Concern:** frontend-ui",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
+        "Runtime and Tooling",
+        "Verification Split"
       ]
     },
     {
@@ -517,7 +394,7 @@
       "style": "reference",
       "area": "reference",
       "title": "Release Manifest Reference",
-      "intent": "\u0060litespec.manifest.yaml\u0060 at the root of the LiteSpec repository defines the shipped release version, available stacks, shapes, extensions, runtime versions, package pins, and UI baseline. It is validated against \u0060schemas/litespec-manifest.schema.yaml\u0060.",
+      "intent": "\u0060litespec.manifest.yaml\u0060 at the root of the LiteSpec repository defines the shipped release version, available stacks, shapes, extensions, runtime versions, and package pins. It is validated against \u0060schemas/litespec-manifest.schema.yaml\u0060.",
       "sections": [
         "Top-Level Sections",
         "Version Pin Semantics"
@@ -647,11 +524,6 @@
       "id": "realtime",
       "path": "docs/architecture/extensions.md",
       "stack": null
-    },
-    {
-      "id": "public-surfaces",
-      "path": "docs/packs/svelte/ext/public-surfaces.md",
-      "stack": "svelte"
     }
   ],
   "layers": [
@@ -681,15 +553,8 @@
       "title": "Svelte Stack",
       "files": [
         "docs/architecture/svelte.md",
-        "docs/architecture/svelte-ui-package.md",
-        "docs/packs/svelte/components.md",
-        "docs/packs/svelte/data.md",
-        "docs/packs/svelte/golden-slice.md",
-        "docs/packs/svelte/rendering.md",
-        "docs/packs/svelte/stack.md",
-        "docs/packs/svelte/structure.md",
-        "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-package.md"
+        "docs/packs/svelte/contracts.md",
+        "docs/packs/svelte/stack.md"
       ]
     },
     {
@@ -711,13 +576,6 @@
       "title": "Extensions",
       "files": [
         "docs/architecture/extensions.md"
-      ]
-    },
-    {
-      "key": "ext/public-surfaces",
-      "title": "Public Surfaces",
-      "files": [
-        "docs/packs/svelte/ext/public-surfaces.md"
       ]
     }
   ],
@@ -759,18 +617,11 @@
         "docs/architecture/intent.md",
         "docs/architecture/layers-and-records.md",
         "docs/architecture/persistence.md",
-        "docs/architecture/svelte-ui-package.md",
         "docs/architecture/svelte.md",
         "docs/architecture/verification.md",
         "docs/architecture/webapi.md",
-        "docs/packs/svelte/components.md",
-        "docs/packs/svelte/data.md",
-        "docs/packs/svelte/golden-slice.md",
-        "docs/packs/svelte/rendering.md",
-        "docs/packs/svelte/stack.md",
-        "docs/packs/svelte/structure.md",
-        "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-package.md"
+        "docs/packs/svelte/contracts.md",
+        "docs/packs/svelte/stack.md"
       ],
       "layers": [
         "core",
@@ -791,18 +642,11 @@
         "docs/architecture/intent.md",
         "docs/architecture/layers-and-records.md",
         "docs/architecture/persistence.md",
-        "docs/architecture/svelte-ui-package.md",
         "docs/architecture/svelte.md",
         "docs/architecture/verification.md",
         "docs/architecture/webapi.md",
-        "docs/packs/svelte/components.md",
-        "docs/packs/svelte/data.md",
-        "docs/packs/svelte/golden-slice.md",
-        "docs/packs/svelte/rendering.md",
-        "docs/packs/svelte/stack.md",
-        "docs/packs/svelte/structure.md",
-        "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-package.md"
+        "docs/packs/svelte/contracts.md",
+        "docs/packs/svelte/stack.md"
       ],
       "layers": [
         "core",
@@ -820,16 +664,9 @@
         "docs/architecture/behavior.md",
         "docs/architecture/intent.md",
         "docs/architecture/layers-and-records.md",
-        "docs/architecture/svelte-ui-package.md",
         "docs/architecture/svelte.md",
-        "docs/packs/svelte/components.md",
-        "docs/packs/svelte/data.md",
-        "docs/packs/svelte/golden-slice.md",
-        "docs/packs/svelte/rendering.md",
-        "docs/packs/svelte/stack.md",
-        "docs/packs/svelte/structure.md",
-        "docs/packs/svelte/testing.md",
-        "docs/packs/svelte/ui-package.md"
+        "docs/packs/svelte/contracts.md",
+        "docs/packs/svelte/stack.md"
       ],
       "layers": [
         "core",

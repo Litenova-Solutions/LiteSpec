@@ -1,8 +1,8 @@
+using System.Text;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
-using LiteSpec.Cli.Scaffold.Screens.Templates;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Ui;
 using LiteSpec.Model;
@@ -10,17 +10,18 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Scaffold.Screens;
 
 /// <summary>
-///     The files <c>litespec scaffold screen/&lt;id&gt;</c> writes for one screen: the plan the
-///     command renders in memory from the built model before it touches the disk.
+///     The files <c>litespec sync --scaffold screen/&lt;id&gt;</c> writes for one screen:
+///     a LiteUI screen component using the archetype's locked page frame from <c>@liteui/svelte</c>
+///     and its typed view helper, rendered in memory before touching disk.
 /// </summary>
 static class ScreenScaffoldPlan
 {
     /// <summary>The resolved screen scaffold: the screen identity with the rendered files in write order.</summary>
     /// <param name="ScreenId">The screen identifier.</param>
     /// <param name="Archetype">The screen archetype, or custom when the record states none.</param>
-    /// <param name="Template">The page template the archetype maps to, by component name.</param>
-    /// <param name="Route">The screen route the files render under.</param>
-    /// <param name="Title">The screen title the starting route shows.</param>
+    /// <param name="Template">The LiteUI page frame component name the archetype maps to.</param>
+    /// <param name="Route">The screen route the record declares.</param>
+    /// <param name="Title">The screen title the starting screen shows.</param>
     /// <param name="Files">The rendered files in write order, relative to the consumer root.</param>
     internal sealed record ScaffoldedScreen(
         string ScreenId,
@@ -57,7 +58,7 @@ static class ScreenScaffoldPlan
 
         if (record.Field(RecordFields.Route) is not { Length: > 0 } route)
         {
-            error = $"Screen '{id}' states no route; scaffold writes a route file.";
+            error = $"Screen '{id}' states no route.";
             return false;
         }
 
@@ -77,123 +78,75 @@ static class ScreenScaffoldPlan
             return false;
         }
 
+        var slug = FolderOf(id);
+        var pascal = SyncNaming.Pascal(slug);
         var files = new List<ScaffoldPlan.ScaffoldFile>();
 
         foreach (var frontend in frontends)
         {
-            if (SyncPlan.EntryPointFormatsOf(model, frontend) is null)
-            {
-                error = $"Screen '{id}' is served by frontend '{frontend.Name}', whose entry point declares no money and moment formats; the page template formats its tables with them.";
-                return false;
-            }
-
-            var contractErrors = new List<string>();
-            var contract = SyncPlan.ScreenContracts(model, frontend, contractErrors).FirstOrDefault(candidate => candidate.Id == id);
-
-            if (contract is null)
-            {
-                error = contractErrors.FirstOrDefault() ?? $"Screen '{id}' has no contract in frontend '{frontend.Name}'.";
-                return false;
-            }
-
-            try
-            {
-                var hooksModule = HooksModuleOf(model, frontend);
-                var usesDataSlices = HasFrontendSliceTarget(model, frontend, "screen-data-slices");
-                var usesGeneratedForms = HasFrontendSliceTarget(model, frontend, "screen-forms")
-                    && !string.Equals(contract.Transport, "server-session", StringComparison.Ordinal)
-                    && !contract.OfflineCapable
-                    && contract.Archetype is "form" or "wizard" or "settings"
-                    && (contract.Form is not null || contract.Settings is { Sections.Count: > 0 });
-                var shellComponent = HasRequiredTemplateFacts(contract.Archetype, contract)
-                    ? ScreenContractsRenderer.ShellComponentOf(contract.Archetype, record.Field("shell"))
-                    : null;
-                var shellsImportBase = ShellsImportBaseOf(model, frontend);
-                var context = new RouteContext(
-                    model,
-                    record,
-                    contract,
-                    template.Component,
-                    hooksModule,
-                    usesDataSlices,
-                    usesGeneratedForms,
-                    shellComponent,
-                    shellsImportBase);
-                var folder = ScreenScaffoldRender.FolderOf(id);
-                var sliceDir = $"src/lib/screens/{folder}";
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.svelte")),
-                    ScreenScaffoldRender.Render(context)));
-
-                if (!usesDataSlices)
-                {
-                    files.Add(new ScaffoldPlan.ScaffoldFile(
-                        ConsumerRelative(model.Config.Root, frontend.Path, RouteFile(route, "+page.ts")),
-                        ScreenScaffoldRender.RenderPageLoad(context)));
-                    files.Add(new ScaffoldPlan.ScaffoldFile(
-                        ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/commands.ts"),
-                        ScreenScaffoldRender.RenderCommands(context)));
-                    files.Add(new ScaffoldPlan.ScaffoldFile(
-                        ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/queries.ts"),
-                        ScreenScaffoldRender.RenderQueries(context)));
-                }
-
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/view.ts"),
-                    ScreenScaffoldRender.RenderView(context)));
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/state.svelte.ts"),
-                    ScreenScaffoldRender.RenderState(context)));
-
-                if (!usesDataSlices)
-                {
-                    files.Add(new ScaffoldPlan.ScaffoldFile(
-                        ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/prefetch.ts"),
-                        ScreenScaffoldRender.RenderPrefetch(context)));
-                }
-
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, $"{sliceDir}/view.test.ts"),
-                    ScreenScaffoldRender.RenderViewTest(context)));
-                files.Add(new ScaffoldPlan.ScaffoldFile(
-                    ConsumerRelative(model.Config.Root, frontend.Path, $"tests/routes/{folder}.spec.ts"),
-                    ScreenScaffoldRender.RenderRouteTest(context)));
-            }
-            catch (ScreenRouteException exception)
-            {
-                error = exception.Message;
-                return false;
-            }
+            files.Add(new ScaffoldPlan.ScaffoldFile(
+                ConsumerRelative(model.Config.Root, frontend.Path, $"src/screens/{pascal}Screen.svelte"),
+                RenderScreen(record, template.Component, slug)));
+            files.Add(new ScaffoldPlan.ScaffoldFile(
+                ConsumerRelative(model.Config.Root, frontend.Path, $"src/screens/{slug}-view.ts"),
+                RenderView(record)));
         }
 
         plan = new ScaffoldedScreen(id, archetype, template.Component, route, record.Title, files);
         return true;
     }
 
-    /// <summary>The frontend-relative path of one route file: each address parameter becomes a folder.</summary>
-    /// <param name="route">The screen route, such as /expenses/{expenseId}.</param>
-    /// <param name="file">The file name the route renders.</param>
-    /// <returns>The route path with forward slashes.</returns>
-    internal static string RouteFile(string route, string file)
+    /// <summary>The kebab-case leaf name of a screen identifier, such as <c>orders</c> from <c>screen/storefront-web.orders</c>.</summary>
+    /// <param name="screenId">The full screen identifier.</param>
+    /// <returns>The kebab-case screen name.</returns>
+    internal static string FolderOf(string screenId)
     {
-        var folders = new List<string> { "src", "routes" };
-
-        foreach (var segment in route.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries))
-        {
-            folders.Add(segment.Length > 2 && segment.StartsWith('{') && segment.EndsWith('}')
-                ? $"[{segment[1..^1]}]"
-                : segment);
-        }
-
-        folders.Add(file);
-
-        return string.Join('/', folders);
+        var tail = Identifiers.TrySplit(screenId, out _, out _, out var name) && name.Length > 0 ? name : screenId;
+        var dot = tail.LastIndexOf('.');
+        return Naming.Kebab(dot >= 0 ? tail[(dot + 1)..] : tail);
     }
 
-    /// <summary>The svelte frontends serving the screen: every svelte frontend holding the screen's entry point.</summary>
-    /// <param name="model">The built project model holding the frontend declarations.</param>
-    /// <param name="screen">The screen record whose entry point is served.</param>
-    /// <returns>The serving frontends in declaration order.</returns>
+    /// <summary>Renders the LiteUI screen component source for one screen record.</summary>
+    /// <param name="screen">The screen record being scaffolded.</param>
+    /// <param name="frameComponent">The LiteUI locked page frame component name.</param>
+    /// <param name="slug">The kebab-case screen slug.</param>
+    /// <returns>The rendered Svelte screen source.</returns>
+    private static string RenderScreen(Record screen, string frameComponent, string slug)
+    {
+        var title = string.IsNullOrWhiteSpace(screen.Title) ? SyncNaming.Pascal(slug) : screen.Title.Replace("\"", "\\\"", StringComparison.Ordinal);
+        var builder = new StringBuilder();
+        builder.AppendLine("<script module lang=\"ts\">");
+        builder.AppendLine("  import type { LiteSpecMark } from '#lib/app/litespec-records.ts';");
+        builder.AppendLine();
+        builder.AppendLine($"  export const litespec = {{ implements: '{screen.Id}' }} as const satisfies LiteSpecMark;");
+        builder.AppendLine("</script>");
+        builder.AppendLine();
+        builder.AppendLine("<script lang=\"ts\">");
+        builder.AppendLine($"  import {{ {frameComponent}, Inset, Text }} from '@liteui/svelte';");
+        builder.AppendLine($"  import {{ screenSummary }} from './{slug}-view.ts';");
+        builder.AppendLine("</script>");
+        builder.AppendLine();
+        builder.AppendLine($"<{frameComponent} title=\"{title}\">");
+        builder.AppendLine("  <Inset surface=\"raised\">");
+        builder.AppendLine("    <Text value={screenSummary} />");
+        builder.AppendLine("  </Inset>");
+        builder.AppendLine($"</{frameComponent}>");
+        return builder.ToString();
+    }
+
+    /// <summary>Renders the view helper module for one screen record.</summary>
+    /// <param name="screen">The screen record being scaffolded.</param>
+    /// <returns>The rendered TypeScript helper source.</returns>
+    private static string RenderView(Record screen)
+    {
+        var title = string.IsNullOrWhiteSpace(screen.Title) ? screen.Id : screen.Title.Replace("'", "\\'", StringComparison.Ordinal);
+        return $"export const screenSummary = '{title}';\n";
+    }
+
+    /// <summary>The Svelte frontends serving the screen's entry point.</summary>
+    /// <param name="model">The built project model holding frontend declarations.</param>
+    /// <param name="screen">The screen record being scaffolded.</param>
+    /// <returns>The serving Svelte frontends in declaration order.</returns>
     private static List<FrontendConfig> ServingFrontends(ProjectModel model, Record screen)
     {
         var point = FrontendRecords.EntryPointOf(screen);
@@ -215,136 +168,11 @@ static class ScreenScaffoldPlan
         return frontends;
     }
 
-    /// <summary>The import specifier of the generated use-case hooks file of one frontend.</summary>
-    /// <param name="model">The built project model holding the sync targets.</param>
-    /// <param name="frontend">The frontend whose hooks file the slice imports.</param>
-    /// <returns>The <c>#lib/</c> import specifier of <c>use-case-hooks.generated.ts</c>.</returns>
-    private static string HooksModuleOf(ProjectModel model, FrontendConfig frontend)
-    {
-        var target = model.Config.Sync.FirstOrDefault(candidate => candidate.Kind == "svelte-use-case-hooks");
-
-        if (target is null)
-        {
-            return "#lib/litespec/use-case-hooks.generated.ts";
-        }
-
-        var folder = Path.GetFullPath(Path.Combine(model.Config.Root, target.Path.Replace('/', Path.DirectorySeparatorChar)));
-        var relative = Path.GetRelativePath(frontend.Path, folder).Replace(Path.DirectorySeparatorChar, '/');
-
-        if (relative.StartsWith("src/lib/", StringComparison.Ordinal))
-        {
-            relative = relative["src/lib/".Length..];
-        }
-
-        return $"#lib/{relative}/use-case-hooks.generated.ts";
-    }
-
-    /// <summary>Determines whether a CRUD screen supplies the required template facts for its generated shell, matching the sync shell renderer.</summary>
-    /// <param name="archetype">The CRUD archetype.</param>
-    /// <param name="contract">The built screen contract, or null when no route contract exists.</param>
-    /// <returns>True when every required fact is present; otherwise false.</returns>
-    private static bool HasRequiredTemplateFacts(
-        string archetype,
-        ScreenContractsRenderer.ScreenContract? contract) =>
-        archetype switch
-        {
-            "list" => contract is { Columns: { Count: > 0 }, List: not null },
-            "detail" => contract is { Detail: { Read.Length: > 0, Identity.Length: > 0 } },
-            "form" => contract is { Form.Command.Length: > 0 },
-            "settings" => contract is { Settings.Sections.Count: > 0 },
-            _ => false,
-        };
-
-    /// <summary>Whether a <c>{screen}</c>-parameterized sync target of the given kind serves the frontend.</summary>
-    /// <param name="model">The built project model holding sync targets.</param>
-    /// <param name="frontend">The Svelte frontend under inspection.</param>
-    /// <param name="kind">The sync target kind, such as <c>screen-data-slices</c> or <c>screen-forms</c>.</param>
-    /// <returns>True when a matching Svelte target resolves inside the frontend root.</returns>
-    private static bool HasFrontendSliceTarget(ProjectModel model, FrontendConfig frontend, string kind)
-    {
-        var frontendRoot = Path.GetFullPath(frontend.Path);
-
-        foreach (var target in model.Config.Sync)
-        {
-            if (!string.Equals(target.Kind, kind, StringComparison.Ordinal)
-                || !string.Equals(target.Stack, "svelte", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var placeholderIndex = target.Path.IndexOf("{screen}", StringComparison.Ordinal);
-
-            if (placeholderIndex < 0)
-            {
-                continue;
-            }
-
-            var prefix = target.Path[..placeholderIndex].TrimEnd('/', '\\');
-
-            if (prefix.Length == 0)
-            {
-                return true;
-            }
-
-            var resolved = Path.GetFullPath(Path.Combine(model.Config.Root, prefix.Replace('/', Path.DirectorySeparatorChar)));
-
-            if (string.Equals(resolved, frontendRoot, StringComparison.OrdinalIgnoreCase)
-                || resolved.StartsWith(frontendRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>The <c>#lib/</c> import base folder for generated screen shell components on one frontend.</summary>
-    /// <param name="model">The built project model holding the sync targets.</param>
-    /// <param name="frontend">The frontend whose shell components the route imports.</param>
-    /// <returns>The <c>#lib/</c> base specifier without trailing slash.</returns>
-    private static string ShellsImportBaseOf(ProjectModel model, FrontendConfig frontend)
-    {
-        var frontendRoot = Path.GetFullPath(frontend.Path);
-
-        foreach (var target in model.Config.Sync)
-        {
-            if (!string.Equals(target.Kind, "screen-shells", StringComparison.Ordinal)
-                || !string.Equals(target.Stack, "svelte", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var folder = Path.GetFullPath(Path.Combine(model.Config.Root, target.Path.Replace('/', Path.DirectorySeparatorChar)));
-
-            if (!string.Equals(folder, frontendRoot, StringComparison.OrdinalIgnoreCase)
-                && !folder.StartsWith(frontendRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var relative = Path.GetRelativePath(frontendRoot, folder).Replace(Path.DirectorySeparatorChar, '/').TrimEnd('/');
-
-            if (string.Equals(relative, "src/lib", StringComparison.Ordinal))
-            {
-                return "#lib";
-            }
-
-            if (relative.StartsWith("src/lib/", StringComparison.Ordinal))
-            {
-                relative = relative["src/lib/".Length..];
-            }
-
-            return $"#lib/{relative}";
-        }
-
-        return "#lib/components/blocks";
-    }
-
-    /// <summary>The consumer-relative path of a frontend-relative route file.</summary>
-    /// <param name="root">The consumer root.</param>
-    /// <param name="frontendPath">The absolute frontend path.</param>
-    /// <param name="frontendRelative">The route path relative to the frontend, with forward slashes.</param>
-    /// <returns>The path relative to the consumer root.</returns>
+    /// <summary>Resolves a frontend-relative path relative to the consumer root.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="frontendPath">The absolute frontend directory path.</param>
+    /// <param name="frontendRelative">The slash-separated file path under the frontend directory.</param>
+    /// <returns>The consumer-relative path.</returns>
     private static string ConsumerRelative(string root, string frontendPath, string frontendRelative) =>
         Path.GetRelativePath(root, Path.Combine(frontendPath, frontendRelative.Replace('/', Path.DirectorySeparatorChar)));
 }

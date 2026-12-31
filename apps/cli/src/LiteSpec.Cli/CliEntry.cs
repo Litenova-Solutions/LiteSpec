@@ -5,7 +5,6 @@ using LiteSpec.Cli.RecordEditing;
 using LiteSpec.Cli.Rules;
 using LiteSpec.Cli.Serve;
 using LiteSpec.Cli.Sync;
-using LiteSpec.Cli.Ui;
 using LiteSpec.Cli.Verify.Persistence;
 using LiteSpec.Cli.Verify.Production;
 using LiteSpec.Standards;
@@ -30,7 +29,6 @@ static partial class CliEntry
           check     Run the closed-world static gate: schema, graph, placement, sync freshness, waivers, and prose review (--since <ref>, --review).
           explain   Explain any executable Roslyn analyzer rule or CLI finding code from the compiled Rule-as-Code registry.
           verify    Run factory verification via LiteVerify/dotnet test, or one lane (--persistence, --production).
-          ui        Manage UI registry items (registry list|show|add|diff|upgrade).
           serve     Serve the warm project model over MCP or call a warm tool (serve call).
           daemon    Manage a resident workspace daemon (start|status|stop) for sub-30 ms checks.
 
@@ -89,7 +87,6 @@ static partial class CliEntry
                 "check" => Check(rest),
                 "explain" => ExplainCommand.Run(rest),
                 "verify" => Verify(rest),
-                "ui" => UiCommand.Run(rest),
                 "serve" => ServeCommand.Run(rest),
                 "daemon" => DaemonCommand.Run(rest),
                 "hook" => HookCommand.Run(rest),

@@ -91,7 +91,6 @@ public static class StackSelection
     static readonly string[] SvelteArchitecturePages =
     [
         "docs/architecture/svelte.md",
-        "docs/architecture/svelte-ui-package.md",
     ];
 
     /// <summary>

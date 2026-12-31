@@ -1,11 +1,11 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Model.Screens;
-using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using static LiteSpec.Cli.Model.Checks.FindingText;
@@ -263,7 +263,7 @@ internal static class ScreenChecks
                 continue;
             }
 
-            if (UnderPath(element.File, root))
+            if (UnderPath(element.File, root) || IsLiteUiScreenFile(frontend, element.File))
             {
                 continue;
             }
@@ -295,6 +295,24 @@ internal static class ScreenChecks
             "svelte" => frontend.RoutesRoot,
             _ => null,
         };
+
+    /// <summary>Whether a Svelte route file is a LiteUI screen component (<c>*Screen.svelte</c> or <c>*Screen.generated.svelte</c>) inside <c>src/</c>.</summary>
+    /// <param name="frontend">The owning frontend declaration.</param>
+    /// <param name="filePath">The absolute route file path.</param>
+    /// <returns>True when the file is a LiteUI screen inside the frontend's <c>src/</c> directory.</returns>
+    private static bool IsLiteUiScreenFile(FrontendConfig frontend, string filePath)
+    {
+        if (!string.Equals(frontend.Platform, "svelte", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var srcRoot = Path.Combine(frontend.Path, "src");
+        var fileName = Path.GetFileName(filePath);
+        return UnderPath(filePath, srcRoot)
+            && (fileName.EndsWith("Screen.svelte", StringComparison.Ordinal)
+                || fileName.EndsWith("Screen.generated.svelte", StringComparison.Ordinal));
+    }
 
     /// <summary>Reports each screen whose offers miss a reached use case or lack an offer for a use case its routes' own files reach: a layout call or a link to another screen satisfies an offer but never requires one.</summary>
     /// <param name="model">The loaded project model that holds each screen record and computed screen.</param>
@@ -787,7 +805,7 @@ internal static class ScreenChecks
 
         var generated = frontend.Client?.Generated;
 
-        return Ui.FileWalk.Walk(frontend.Path, file =>
+        return FileWalk.Walk(frontend.Path, file =>
             {
                 var extension = Path.GetExtension(file);
 
@@ -805,7 +823,7 @@ internal static class ScreenChecks
                     return false;
                 }
 
-                return generated is null || !Ui.FileWalk.Within(generated, file);
+                return generated is null || !FileWalk.Within(generated, file);
             })
             .Select(file => Path.GetFullPath(file))
             .ToList();

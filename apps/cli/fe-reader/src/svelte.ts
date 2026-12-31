@@ -121,12 +121,22 @@ function byFileLine(a: { file: string; line: number }, b: { file: string; line: 
 }
 
 // Every Svelte route entry: each folder below the routes root holding a
-// +page.svelte, with its +page.ts and +page.server.ts scripts counted beside
-// it as route entry inputs when they exist. Entries come out sorted by file.
-// Each route counts its own calls, navigations and links plus every ancestor
-// layout's, with every file the layouts reach through the frame and the
-// use-case modules. Layout entries carry the layout flag, so the CLI counts
-// them for reach without requiring the screen to offer them.
+// +page.svelte (with its +page.ts and +page.server.ts scripts and ancestor
+// layouts), plus every LiteUI screen component (*Screen.svelte or
+// *Screen.generated.svelte) under the frontend's src/ root outside routes.
+// Entries come out sorted by file.
+function isLiteUiScreenFile(filePath: string): boolean {
+  const name = baseName(filePath);
+  return name.endsWith("Screen.svelte") || name.endsWith("Screen.generated.svelte");
+}
+
+function liteUiScreenAddress(srcAbs: string, screenAbs: string): string {
+  const rel = relativeTo(srcAbs, screenAbs);
+  if (rel === null || rel === "") return "/";
+  const stem = rel.replace(/Screen(?:\.generated)?\.svelte$/, "").replace(/\/index$/, "");
+  return stem.length === 0 ? "/" : `/${stem}`;
+}
+
 export function readSvelteRoutes(
   routesAbs: string,
   modulesAbs: string,
@@ -135,8 +145,10 @@ export function readSvelteRoutes(
   context: ReaderContext,
 ): RouteFacts[] {
   const routes: RouteFacts[] = [];
+  const seenFiles = new Set<string>();
   const pages = listFilesRecursive(routesAbs, [".svelte"]).filter(page => baseName(page) === "+page.svelte");
   for (const pageAbs of pages) {
+    seenFiles.add(canonical(pageAbs));
     const dirAbs = parentDir(pageAbs);
     const scriptAbs = joinPath(dirAbs, "+page.ts");
     const hasScript = isFile(scriptAbs);
@@ -179,6 +191,51 @@ export function readSvelteRoutes(
       links,
     });
   }
+
+  // Also scan LiteUI screen components (*Screen.svelte / *Screen.generated.svelte) under src/.
+  const srcAbs = parentDir(routesAbs);
+  if (baseName(srcAbs) === "src") {
+    const screens = listFilesRecursive(srcAbs, [".svelte"]).filter(
+      candidate => isLiteUiScreenFile(candidate) && !isWithin(routesAbs, candidate) && !seenFiles.has(canonical(candidate)),
+    );
+    for (const screenAbs of screens) {
+      const dirAbs = parentDir(screenAbs);
+      const file = relativeTo(context.root, screenAbs) ?? toPosix(screenAbs);
+      let line = 1;
+      let marks: string[] = [];
+      const facts = readFacts(screenAbs, "svelte", context);
+      if (facts !== null) {
+        line = firstMarkLine(facts.marks);
+        marks = markValues(facts.marks);
+      }
+      const entries = [{ absPath: screenAbs, dirAbs }];
+      const calls: CallFacts[] = collectRouteCalls(
+        entries,
+        { ...scope, routeDirAbs: dirAbs, modulesAbs, frameAbs },
+        context,
+      ).sort(byFileLine);
+      const navigations: NavigationFacts[] = collectRouteNavigations(
+        entries,
+        { ...scope, routeDirAbs: dirAbs, modulesAbs, frameAbs },
+        context,
+      ).sort(byFileLine);
+      const links: LinkFacts[] = collectRouteLinks(
+        entries,
+        { ...scope, routeDirAbs: dirAbs, modulesAbs, frameAbs },
+        context,
+      ).sort(byFileLine);
+      routes.push({
+        file,
+        line,
+        address: liteUiScreenAddress(srcAbs, screenAbs),
+        marks,
+        calls,
+        navigations,
+        links,
+      });
+    }
+  }
+
   routes.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   return routes;
 }

@@ -4217,7 +4217,7 @@
       "severity": "G",
       "title": "Target Too Small",
       "summary": "A rendered page holds an interactive element under 24 px, or under 44 px below 40 rem.",
-      "guidance": "Draw the control through a UI Registry item, which takes its size from the touch rule of the token block.",
+      "guidance": "Draw the control through a LiteUI primitive, which enforces target sizes from the design token scale.",
       "hasCodeFix": false,
       "docPage": "architecture/layers-and-records"
     },

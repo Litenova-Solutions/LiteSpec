@@ -11,4 +11,4 @@ Start `dotnet litespec serve` once per session and call its MCP tools: `litespec
 
 - Backend solution: `apps/api/__NAMESPACE__.slnx` (.NET 11, PostgreSQL 18, LitePersist, LiteBus 8.3+, LiteVerify).
 - Reference module: `apps/api/Modules/Ordering/` (`__NAMESPACE__.Ordering`, `__NAMESPACE__.Ordering.Contracts`, `__NAMESPACE__.Ordering.Verification`).
-- Frontend app: `apps/web/` (Svelte 5, SvelteKit, Tailwind CSS v4, shadcn-svelte, `@__SCOPE__/api`).
+- Frontend app: `apps/web/` (Vite, Svelte 5, TypeScript, `@__SCOPE__/api`; attach LiteUI `@liteui/svelte`, `@liteui/app`, `@liteui/analyzer`, and `@liteui/verify` for closed UI primitives and layout verification).

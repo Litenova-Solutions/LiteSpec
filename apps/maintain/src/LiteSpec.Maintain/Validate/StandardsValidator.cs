@@ -10,7 +10,7 @@ namespace LiteSpec.Maintain.Validate;
 ///     The <c>litespec-maintain validate</c> command: fast, zero-drift authoring checks over the
 ///     LiteSpec repository covering Rule-as-Code artifacts, page index freshness, link integrity,
 ///     plain-ASCII and style prose rules, CLI/MCP surface parity, zero-residue guards, manifest
-///     and schema contracts, UI Registry integrity, and bootstrap starter contracts.
+///     and schema contracts, and bootstrap starter contracts.
 /// </summary>
 internal static class StandardsValidator
 {
@@ -170,7 +170,6 @@ internal static class StandardsValidator
             () => context.Manifest.CheckAnalyzerPin(),
             () => context.SkillSurface.CheckSurfaceParity(readersByRelative),
             () => context.Residue.CheckResidue(),
-            () => context.Registry.CheckRegistry(),
             () => context.BootstrapContract.CheckBootstrapContracts(),
         };
 

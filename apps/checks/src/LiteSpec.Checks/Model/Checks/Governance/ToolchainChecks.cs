@@ -416,7 +416,8 @@ internal static class ToolchainChecks
     /// <returns>The running version, or null when the build stamped none.</returns>
     internal static string? RunningVersion()
     {
-        var informational = typeof(ToolchainChecks).Assembly
+        var assembly = Assembly.GetEntryAssembly() ?? typeof(ToolchainChecks).Assembly;
+        var informational = assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
         if (string.IsNullOrEmpty(informational))

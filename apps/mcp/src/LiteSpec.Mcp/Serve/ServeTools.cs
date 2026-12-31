@@ -439,19 +439,7 @@ static partial class ServeTools
                 return (templateError!, true);
             }
 
-            lines.AppendLine($"Page template: {template!.Component} ({template.Item}).");
-
-            if (!PageTemplates.TryAllowedItems(archetype, out var items, out var itemsError))
-            {
-                return (itemsError!, true);
-            }
-
-            lines.AppendLine($"UI Registry items for archetype {archetype} ({items.Count}):");
-
-            foreach (var item in items)
-            {
-                lines.AppendLine($"- {item.Name}: regions {item.Regions}. {item.WhenToUse}");
-            }
+            lines.AppendLine($"LiteUI page frame: {template!.Component} ({template.Item}). Enforce static UI rules with @liteui/analyzer and layout/contrast/overflow with @liteui/verify.");
         }
         else
         {

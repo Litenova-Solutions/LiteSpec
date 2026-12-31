@@ -76,9 +76,8 @@ static class RecordFormatter
             files.Add(config.GlossaryPath);
         }
 
-        // The project file, UI Registry lock file, and withheld proofs hold no LiteSpec records.
+        // The project file and withheld proofs hold no LiteSpec records.
         files.RemoveAll(file => file.Equals(ConsumerRoot.ProjectFile(config.Root), StringComparison.OrdinalIgnoreCase)
-            || file.Equals(ConsumerRoot.UiRegistryLockFile(config.Root), StringComparison.OrdinalIgnoreCase)
             || GeneratedFolders.Holds(config, file)
             || RecordReader.IsWithheldProofFile(config, file));
 

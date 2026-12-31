@@ -1,12 +1,11 @@
 // Renders one documentation page from Markdown to HTML for litespec.dev:
 // Shiki syntax highlighting (dual light/dark themes), relative docs link rewriting,
-// inline SVG diagrams, trail diagrams, accessible scrollable tables, inline linking
-// of LSxxxx rule IDs to /<version>/rules/<id>/, and inline linking of UI Registry slugs.
+// inline SVG diagrams, trail diagrams, accessible scrollable tables, and inline linking
+// of LSxxxx rule IDs to /<version>/rules/<id>/.
 import { createMarkdownProcessor, type MarkdownRenderer } from "@astrojs/markdown-remark";
 import path from "node:path";
 import { escape } from "./html";
-import { pageByFile, pageUrl, ruleUrl, slug, version, type Page } from "./spec";
-import { loadRegistry } from "./registry";
+import { pageByFile, pageUrl, ruleUrl, slug, type Page } from "./spec";
 import { ruleById } from "./rules";
 import { decorateCodeBlocks } from "./code-blocks";
 import { inlineDiagrams } from "./diagrams";
@@ -78,35 +77,15 @@ function rewriteLinks(html: string, page: Page): string {
   });
 }
 
-let registryItemNames: Set<string> | null = null;
-
-function loadRegistryItemNames(): Set<string> {
-  if (registryItemNames === null) {
-    try {
-      registryItemNames = new Set(loadRegistry().items.map((item) => item.name));
-    } catch {
-      registryItemNames = new Set();
-    }
-  }
-  return registryItemNames;
-}
-
-/** Links inline code slugs naming UI Registry blocks or executable LSxxxx rules to their dedicated pages. */
+/** Links inline code slugs naming executable LSxxxx rules to their dedicated pages. */
 function linkInlineTokens(html: string): string {
-  const names = loadRegistryItemNames();
   return html
     .split(/(<pre\b[^>]*>[\s\S]*?<\/pre>|<a\b[^>]*>[\s\S]*?<\/a>)/g)
     .map((part, index) => {
       if (index % 2 === 1) return part;
-      let out = part.replace(/<code>(LS\d{4})<\/code>/g, (match, id: string) =>
+      return part.replace(/<code>(LS\d{4})<\/code>/g, (match, id: string) =>
         ruleById(id) ? `<a href="${ruleUrl(id)}"><code>${id}</code></a>` : match,
       );
-      if (names.size > 0) {
-        out = out.replace(/<code>(litespec-[a-z0-9-]+)<\/code>/g, (match, slugName: string) =>
-          names.has(slugName) ? `<a href="/${version}/ui-registry/${slugName}/"><code>${slugName}</code></a>` : match,
-        );
-      }
-      return out;
     })
     .join("");
 }

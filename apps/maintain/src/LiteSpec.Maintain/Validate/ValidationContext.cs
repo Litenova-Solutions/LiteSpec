@@ -19,7 +19,6 @@ internal sealed class ValidationContext
         Add = add;
         Manifest = new ManifestValidator(this);
         Links = new LinkValidator(this);
-        Registry = new RegistryValidator(this);
         SkillSurface = new SkillSurfaceValidator(this);
         Residue = new ResidueValidator(this);
         BootstrapContract = new BootstrapContractValidator(this);
@@ -36,9 +35,6 @@ internal sealed class ValidationContext
 
     /// <summary>Gets the Markdown link and anchor validator.</summary>
     public LinkValidator Links { get; }
-
-    /// <summary>Gets the published UI Registry validator.</summary>
-    public RegistryValidator Registry { get; }
 
     /// <summary>Gets the CLI command and MCP skill surface parity validator.</summary>
     public SkillSurfaceValidator SkillSurface { get; }

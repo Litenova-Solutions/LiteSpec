@@ -811,7 +811,7 @@ public static class FindingCodes
             "Draw the text through a type role, the smallest of which is 12 px."),
         new("target-too-small", "G", RecordLayer.Implementation, trace: false,
             "A rendered page holds an interactive element under 24 px, or under 44 px below 40 rem.",
-            "Draw the control through a UI Registry item, which takes its size from the touch rule of the token block."),
+            "Draw the control through a LiteUI primitive, which enforces target sizes from the design token scale."),
         new("command-missing", "G", RecordLayer.Implementation, trace: false,
             "A command the screen record offers has no visible control marked with its use case on the rendered page.",
             "Draw a control for each offered command in the command zone of the template and mark it with data-command."),

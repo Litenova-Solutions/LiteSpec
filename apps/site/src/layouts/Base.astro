@@ -1,6 +1,6 @@
 ---
 // Shared site layout: head metadata, pre-paint theme restoration, framed sticky header
-// with the 5-section IA (Start, Architecture, Rules, CLI & Agent, UI Registry) plus
+// with the 4-section IA (Start, Architecture, Rules, CLI & Agent) plus
 // Use with Agents, footer, and shared copy-button handler.
 import "../styles/site.css";
 import Icon from "../components/Icon.astro";
@@ -35,7 +35,6 @@ const links = [
   { href: `/${version}/architecture/layers-and-records/`, label: "Architecture", key: "architecture" },
   { href: rulesUrl(), label: "Rules", key: "rules" },
   { href: `/${version}/cli/`, label: "CLI & Agent", key: "cli" },
-  { href: `/${version}/ui-registry/`, label: "UI Registry", key: "registry" },
 ] as const;
 const agents = { href: `/${version}/select/`, label: "Use with Agents", key: "agents" } as const;
 
@@ -47,7 +46,6 @@ const fromPath =
   : area === "architecture" || area === "packs" ? "architecture"
   : area === "rules" ? "rules"
   : area === "cli" || area === "reference" || area === "maintain" ? "cli"
-  : area === "ui-registry" ? "registry"
   : undefined;
 const current = fromPath ?? active;
 ---

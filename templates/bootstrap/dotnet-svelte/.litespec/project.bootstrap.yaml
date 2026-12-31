@@ -16,9 +16,6 @@ frontends:
   client:
     contract: packages/api/openapi/openapi.json
     generated: packages/api/src/generated
-  ui:
-    profile: application-balanced
-    globalCss: apps/web/src/app.css
 workspace:
   entries:
   - path: local-packages

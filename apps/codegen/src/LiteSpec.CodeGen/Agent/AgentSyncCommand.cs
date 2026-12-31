@@ -534,10 +534,10 @@ static partial class AgentSyncCommand
             $"Guide: `docs/architecture/{area.Id}.md`. Design skill: `litespec-{area.Id}-design`.",
             $"Applies to {string.Join(", ", globs.Select(glob => "`" + glob + "`"))}.",
             "",
-            "- Bind every route to its screen contract and generated OpenAPI client.",
-            "- Compose screens from upstream shadcn-svelte primitives and UI Registry blocks.",
-            "- Keep all user-visible text in localized dictionaries and map refusal codes cleanly.",
-            "- Run `litespec record rules <path>` for route guidance and `litespec check` for static verification.",
+            "- Bind every screen to its screen contract and generated OpenAPI client.",
+            "- Compose screens from sealed LiteUI page frames and primitives (`@liteui/svelte` and `@liteui/app`).",
+            "- Enforce static UI rules with `@liteui/analyzer` and layout/contrast/overflow invariants with `@liteui/verify`.",
+            "- Run `litespec record rules <path>` for screen guidance and `litespec check` for static verification.",
         };
 
         return string.Join("\n", lines) + "\n";

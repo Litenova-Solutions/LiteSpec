@@ -1,6 +1,5 @@
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model.Proof;
-using LiteSpec.Cli.Model.Ui;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 

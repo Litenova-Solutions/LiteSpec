@@ -31,26 +31,10 @@ static class PublishLocal
         """\b(Include|Update)\s*=\s*["']LiteSpec\.[A-Za-z0-9_.\-]+["']""",
         RegexOptions.Compiled);
 
-    /// <summary>The LiteSpec npm package a consumer may pin beside the lint plugin.</summary>
-    internal const string UiAuditPackage = "@litespec/ui-audit";
-
-    /// <summary>The dependency sections a consumer package.json scan covers for the ui-audit package.</summary>
-    static readonly string[] NpmDependencySections = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
-
     /// <summary>The reviewedLiteSpecVersion line of a project file, with the span holding its stated version.</summary>
     static readonly Regex ReviewedLine = new(
         """^(?<head>[ \t]*reviewedLiteSpecVersion[ \t]*:[ \t]*)(?<quote>["']?)(?<value>[^\s"'#]+)(?<tail>.*)$""",
         RegexOptions.Multiline | RegexOptions.Compiled);
-
-    /// <summary>An overrides entry pinning the ui-audit package to a file: tarball on one workspace line.</summary>
-    static readonly Regex UiAuditWorkspaceEntry = new(
-        """["']?""" + Regex.Escape(UiAuditPackage) + """["']?[ \t]*:[ \t]*(?<q>["']?)(?<val>file:[^"'\s,}\]]+)\k<q>""",
-        RegexOptions.Compiled);
-
-    /// <summary>The overrides key that starts a workspace overrides block or flow map.</summary>
-    static readonly Regex WorkspaceOverridesStart = new(
-        """^\s*["']?(overrides|pnpm\.overrides)["']?\s*:\s*(?<rest>.*)$""",
-        RegexOptions.Compiled);
 
     /// <summary>The Version attribute of a package element.</summary>
     static readonly Regex VersionAttribute = new(
@@ -695,178 +679,6 @@ static class PublishLocal
         return true;
     }
 
-    /// <summary>Whether a package.json names the ui-audit package in a dependency section or a file: tarball override.</summary>
-    /// <param name="text">The package.json text.</param>
-    /// <returns>True when a dependency section names the ui-audit package, or a pnpm overrides entry pins it to a file: value.</returns>
-    /// <exception cref="InvalidOperationException">The text is not valid JSON or holds no object.</exception>
-    internal static bool NamesUiAuditPackage(string text)
-    {
-        JsonNode? root;
-
-        try
-        {
-            root = JsonNode.Parse(text);
-        }
-        catch (JsonException exception)
-        {
-            throw new InvalidOperationException($"The package file is not valid JSON: {exception.Message}", exception);
-        }
-
-        if (root as JsonObject is not JsonObject package)
-        {
-            throw new InvalidOperationException("The package file holds no object to update the LiteSpec packages in.");
-        }
-
-        foreach (var section in NpmDependencySections)
-        {
-            if (package[section] is JsonObject dependencies && dependencies[UiAuditPackage] is not null)
-            {
-                return true;
-            }
-        }
-
-        if (package["pnpm"] is JsonObject pnpm
-            && pnpm["overrides"] is JsonObject overrides
-            && overrides[UiAuditPackage] is JsonValue pinned
-            && pinned.TryGetValue<string>(out var stated)
-            && stated.StartsWith("file:", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>Whether a pnpm workspace file pins the ui-audit package to a file: tarball in its overrides.</summary>
-    /// <param name="text">The pnpm-workspace.yaml text.</param>
-    /// <returns>True when an overrides entry names the ui-audit package with a file: value.</returns>
-    internal static bool NamesUiAuditWorkspaceOverride(string text) => UiAuditWorkspaceValues(text).Count > 0;
-
-    /// <summary>Rewrites the file: tarball the ui-audit overrides entry pins, line by line.</summary>
-    /// <param name="text">The pnpm-workspace.yaml text.</param>
-    /// <param name="packageDir">The absolute consumer folder holding the workspace file.</param>
-    /// <param name="tarballPath">The absolute ui-audit tarball path.</param>
-    /// <returns>The workspace file text and whether it changed; every other line, comment, and indentation stays untouched.</returns>
-    internal static (string Text, bool Changed) SetUiAuditWorkspaceReferences(string text, string packageDir, string tarballPath)
-    {
-        var values = UiAuditWorkspaceValues(text);
-
-        if (values.Count == 0)
-        {
-            return (text, false);
-        }
-
-        var reference = PublishNpm.FileReference(packageDir, tarballPath);
-        var lines = text.Split('\n');
-        var changed = false;
-
-        foreach (var (line, index, length, value) in values.OrderByDescending(entry => entry.Line).ThenByDescending(entry => entry.Index))
-        {
-            if (value == reference)
-            {
-                continue;
-            }
-
-            var core = lines[line];
-            lines[line] = core[..index] + reference + core[(index + length)..];
-            changed = true;
-        }
-
-        return changed ? (string.Join("\n", lines), true) : (text, false);
-    }
-
-    /// <summary>Every overrides entry that pins the ui-audit package to a file: value, with the span holding the value.</summary>
-    /// <param name="text">The pnpm-workspace.yaml text.</param>
-    /// <returns>Each entry with its line number, value span, and stated value.</returns>
-    static List<(int Line, int Index, int Length, string Value)> UiAuditWorkspaceValues(string text)
-    {
-        var values = new List<(int Line, int Index, int Length, string Value)>();
-        var lines = text.Split('\n');
-        var inBlock = false;
-        var blockIndent = 0;
-        var flowDepth = 0;
-
-        void Scan(string core, int line)
-        {
-            var match = UiAuditWorkspaceEntry.Match(core);
-
-            if (match.Success)
-            {
-                var value = match.Groups["val"];
-                values.Add((line, value.Index, value.Length, value.Value));
-            }
-        }
-
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var core = lines[i].TrimEnd('\r');
-
-            if (string.IsNullOrWhiteSpace(core) || core.TrimStart().StartsWith('#'))
-            {
-                continue;
-            }
-
-            var indent = core.Length - core.TrimStart().Length;
-
-            if (inBlock && indent <= blockIndent)
-            {
-                inBlock = false;
-            }
-
-            if (flowDepth == 0 && WorkspaceOverridesStart.Match(core) is { Success: true } start)
-            {
-                var rest = start.Groups["rest"].Value.TrimStart();
-
-                if (rest.Length == 0 || rest.StartsWith('#'))
-                {
-                    inBlock = true;
-                    blockIndent = indent;
-                }
-                else if (rest.StartsWith('{'))
-                {
-                    Scan(core, i);
-                    flowDepth = WorkspaceBraceBalance(rest);
-                }
-
-                continue;
-            }
-
-            if (inBlock)
-            {
-                Scan(core, i);
-            }
-            else if (flowDepth > 0)
-            {
-                Scan(core, i);
-                flowDepth = Math.Max(0, flowDepth + WorkspaceBraceBalance(core));
-            }
-        }
-
-        return values;
-    }
-
-    /// <summary>The net count of opening over closing braces on one line.</summary>
-    /// <param name="line">The line text.</param>
-    /// <returns>Opening braces minus closing braces.</returns>
-    static int WorkspaceBraceBalance(string line)
-    {
-        var balance = 0;
-
-        foreach (var character in line)
-        {
-            if (character == '{')
-            {
-                balance++;
-            }
-            else if (character == '}')
-            {
-                balance--;
-            }
-        }
-
-        return balance;
-    }
-
     /// <summary>Every package version one MSBuild file states for the packages one name pattern selects, with the span holding it.</summary>
     /// <param name="text">The file text.</param>
     /// <param name="packageName">The pattern naming the packages to read.</param>
@@ -1080,9 +892,8 @@ static class PublishLocal
     /// <param name="sourceFeed">The absolute feed folder the pack wrote to.</param>
     /// <param name="targetFeed">The absolute feed folder that takes the copies.</param>
     /// <param name="nugetPackages">The NuGet package file names the pack wrote.</param>
-    /// <param name="npmPackages">The npm tarball file names the pack wrote.</param>
     /// <returns>The package file names copied, in copy order; empty when both feeds are the same folder.</returns>
-    internal static List<string> CopyFeedPackages(string sourceFeed, string targetFeed, IReadOnlyList<string> nugetPackages, IReadOnlyList<string> npmPackages)
+    internal static List<string> CopyFeedPackages(string sourceFeed, string targetFeed, IReadOnlyList<string> nugetPackages)
     {
         var copied = new List<string>();
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -1100,30 +911,16 @@ static class PublishLocal
             copied.Add(package);
         }
 
-        if (npmPackages.Count > 0)
-        {
-            var sourceNpm = PublishNpm.NpmFeedFor(sourceFeed);
-            var targetNpm = PublishNpm.NpmFeedFor(targetFeed);
-            Directory.CreateDirectory(targetNpm);
-
-            foreach (var package in npmPackages)
-            {
-                File.Copy(Path.Combine(sourceNpm, package), Path.Combine(targetNpm, package), overwrite: true);
-                copied.Add(package);
-            }
-        }
-
         return copied;
     }
 
     /// <summary>The elapsed milliseconds of one publish-local run, one phase per line.</summary>
     /// <param name="feReaderMs">The milliseconds the frontend reader build took; 0 when the run built no reader.</param>
     /// <param name="nugetPackMs">The milliseconds the NuGet packs took; 0 when the run packed no NuGet package.</param>
-    /// <param name="npmPackMs">The milliseconds the npm pack took; 0 when the run packed no npm package.</param>
     /// <param name="consumerRestoreMs">The milliseconds pinning the consumers and restoring them took.</param>
     /// <param name="totalMs">The milliseconds the whole run took so far.</param>
     /// <returns>The timings text, with the phases in run order and the total last.</returns>
-    internal static string FormatTimings(long feReaderMs, long nugetPackMs, long npmPackMs, long consumerRestoreMs, long totalMs)
+    internal static string FormatTimings(long feReaderMs, long nugetPackMs, long consumerRestoreMs, long totalMs)
     {
         return string.Join(
             Environment.NewLine,
@@ -1131,7 +928,6 @@ static class PublishLocal
                 "Timings:",
                 $"fe-reader: {feReaderMs} ms",
                 $"nuget-pack: {nugetPackMs} ms",
-                $"npm-pack: {npmPackMs} ms",
                 $"consumer-restore: {consumerRestoreMs} ms",
                 $"total: {totalMs} ms",
             ]);

@@ -61,7 +61,6 @@ See [Install](docs/start/install.md) and [Quickstart](docs/start/quickstart.md) 
 | [`litespec check`](docs/cli/check.md) | Runs the closed-world static gate across records, links, placement, sync freshness, waivers, and `--review` prose checks. |
 | [`litespec explain`](docs/cli/explain.md) | Prints compiled Rule-as-Code metadata for any Roslyn rule (`LSxxxx`) or CLI finding code offline. |
 | [`litespec verify`](docs/cli/verify.md) | Runs LiteVerify and frontend verification suites, or targeted `--persistence` / `--production` lanes. |
-| [`litespec ui`](docs/cli/ui.md) | Lists, inspects, installs, diffs, and upgrades copy-in Svelte UI Registry items. |
 | [`litespec serve`](docs/cli/serve.md) | Serves the warm project model over MCP or executes a single warm tool call (`serve call`). |
 | [`litespec daemon`](docs/cli/daemon.md) | Runs a resident workspace daemon (`start`, `status`, `stop`) for sub-150 ms warm static checks. |
 | [`litespec hook`](docs/cli/hook.md) | Executes coding-agent harness callbacks (`post-edit` and `pre-stop`). |
@@ -78,7 +77,7 @@ Start `litespec serve` once per session to expose five warm MCP tools (each capp
 
 ## Documentation and Stacks
 
-LiteSpec ships two stacks in [litespec.manifest.yaml](litespec.manifest.yaml): `dotnet` (`.NET 11`, `PostgreSQL 18` / `SQLite`, `LitePersist`, `LiteBus 8.4+`, `ModuleApi/`, `LiteVerify`) under `docs/architecture/` and `svelte` (`Svelte 5`, `SvelteKit`, `Tailwind CSS v4`, `shadcn-svelte`, `UI Registry`) under `docs/packs/svelte/`.
+LiteSpec ships two stacks in [litespec.manifest.yaml](litespec.manifest.yaml): `dotnet` (`.NET 11`, `PostgreSQL 18` / `SQLite`, `LitePersist`, `LiteBus 8.4+`, `ModuleApi/`, `LiteVerify`) under `docs/architecture/` and `svelte` (`Vite`, `Svelte 5`, `LiteUI`) under `docs/packs/svelte/`.
 
 Read the full documentation at [litespec.dev/7.0.0](https://litespec.dev/7.0.0/), browse [docs/README.md](docs/README.md), or inspect every compiled rule in [docs/reference/rules.md](docs/reference/rules.md).
 
@@ -92,8 +91,6 @@ Read the full documentation at [litespec.dev/7.0.0](https://litespec.dev/7.0.0/)
 | `apps/analyzers/` | `LiteSpec.Analyzers`, `LiteSpec.Analyzers.CodeFixes`, and `LiteSpec.Analyzers.Verification`. |
 | `apps/workspace/`, `apps/codegen/`, `apps/checks/`, `apps/mcp/`, `apps/cli/` | Modular NativeAOT CLI, workspace reader, deterministic sync, checker, MCP server, and workspace daemon. |
 | `apps/maintain/` | `litespec-maintain` (`rules`, `validate`, `publish-local`). |
-| `apps/eslint-plugin/` | `@litespec/eslint-plugin` for Svelte 5 and TanStack Query enforcement. |
-| `apps/registry/` and `registry/` | Copy-in Svelte UI Registry manifest, blocks, and interactive Preview app. |
 | `apps/site/` | Astro documentation website and interactive Rules Explorer (`litespec.dev`). |
 | `templates/` | Runnable Storefront starter (`templates/bootstrap/dotnet-svelte/`), consumer templates, presets, and skills. |
 

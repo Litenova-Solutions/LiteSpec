@@ -1,8 +1,6 @@
-// The sitemap: every HTML page of the release, including compiled rule pages
-// and UI Registry block pages, with last change dates from git.
+// The sitemap: every HTML page of the release, including compiled rule pages,
+// with last change dates from git.
 import type { APIRoute } from "astro";
-import { registryBlockUrl, registryCatalogUrl } from "../lib/areas";
-import { loadRegistry } from "../lib/registry";
 import { rules } from "../lib/rules";
 import { htmlPath, pages, pageUrl, rulesUrl, ruleUrl, version } from "../lib/spec";
 import { absoluteUrl, buildDate, lastModified } from "../lib/seo";
@@ -17,11 +15,6 @@ export const GET: APIRoute = () => {
     ...rules.map((rule) => ({
       path: ruleUrl(rule.id),
       modified: rulesModified,
-    })),
-    { path: registryCatalogUrl(), modified: lastModified("registry/registry.json") ?? fallback },
-    ...loadRegistry().items.map((item) => ({
-      path: registryBlockUrl(item.name),
-      modified: lastModified(item.files[0]?.path ?? "registry/registry.json") ?? fallback,
     })),
     ...pages
       .filter((page) => htmlPath(page) !== "")
