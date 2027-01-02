@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1016: a property of one aggregate is never typed as another aggregate's root or entity.</summary>
+/// <summary>LS1016: a property of one aggregate or any value object is never typed as an aggregate root or entity.</summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateReferenceAnalyzer : LayerAnalyzer
 {
@@ -40,8 +40,29 @@ public sealed class AggregateReferenceAnalyzer : LayerAnalyzer
     private static void AnalyzeProperty(SymbolAnalysisContext context, FileScope scope, CodeMap map)
     {
         var property = (IPropertySymbol)context.Symbol;
-        if (property.IsIndexer || !scope.AppliesTo(context.Symbol))
+        if (property.IsIndexer || property.IsStatic || !scope.AppliesTo(context.Symbol))
         {
+            return;
+        }
+
+        var owner = property.ContainingType;
+        var ownerIsValueObject = owner is not null && ImplementsInterface(owner, "IValueObject");
+
+        if (ownerIsValueObject)
+        {
+            foreach (var candidate in CandidatesOf(property.Type))
+            {
+                if (Aggregates.IsRoot(candidate) || Aggregates.IsEntity(candidate) || ImplementsInterface(candidate, "IEntity"))
+                {
+                    var home = CodeMap.SourceFileOf(candidate, context.Compilation) is string declared
+                        && map.AggregateOf(declared) is string declaredAggregate
+                            ? CodeMap.FolderName(declaredAggregate)
+                            : candidate.Name;
+                    Report(context, property, candidate, home);
+                    return;
+                }
+            }
+
             return;
         }
 
@@ -61,25 +82,42 @@ public sealed class AggregateReferenceAnalyzer : LayerAnalyzer
 
             if (Aggregates.IsRoot(candidate) || Aggregates.IsEntity(candidate))
             {
-                Report(context, property, candidate, other);
+                Report(context, property, candidate, CodeMap.FolderName(other));
                 return;
             }
         }
+    }
+
+    /// <summary>Returns true when the type implements the named interface; otherwise false.</summary>
+    /// <param name="type">The type symbol under inspection.</param>
+    /// <param name="interfaceName">The simple interface name.</param>
+    /// <returns>True when the type implements the interface; otherwise false.</returns>
+    private static bool ImplementsInterface(INamedTypeSymbol type, string interfaceName)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name.Equals(interfaceName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Reports the object reference.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="property">The property under inspection.</param>
     /// <param name="candidate">The referenced root or entity.</param>
-    /// <param name="other">The aggregate folder holding the referenced type.</param>
-    private static void Report(SymbolAnalysisContext context, IPropertySymbol property, INamedTypeSymbol candidate, string other)
+    /// <param name="ownerLabel">The aggregate folder name or type name holding the referenced entity.</param>
+    private static void Report(SymbolAnalysisContext context, IPropertySymbol property, INamedTypeSymbol candidate, string ownerLabel)
     {
         foreach (var location in property.Locations)
         {
             if (location.IsInSource)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
-                    Descriptors.LS1016, location, property.Name, candidate.Name, CodeMap.FolderName(other)));
+                    Descriptors.LS1016, location, property.Name, candidate.Name, ownerLabel));
                 return;
             }
         }

@@ -107,7 +107,7 @@ static class ProcessScaffoldRender
         lines.Add("    /// <summary>Creates the initial state from the trigger.</summary>");
         lines.Add("    /// <param name=\"trigger\">The event starting the instance.</param>");
         lines.Add("    /// <returns>The initial state.</returns>");
-        lines.Add($"    public {plan.Stem}ProcessState CreateInitialState({plan.TriggerType} trigger) => new({InitialArguments(plan)});");
+        lines.Add($"    public {plan.Stem}ProcessState CreateInitialState({plan.TriggerType} trigger) => {InitialStateExpression(plan)};");
         lines.Add(string.Empty);
         lines.Add("    /// <summary>The process steps in record order, each sending its participant command.</summary>");
         lines.Add($"    public IReadOnlyList<SagaStep<{plan.Stem}ProcessState>> Steps =>");
@@ -156,14 +156,8 @@ static class ProcessScaffoldRender
             $"namespace {plan.NamespaceBase}.Application.Processes.{plan.Stem};",
             "",
             $"/// <summary>The saga state of {plan.Title}.</summary>",
+            ScaffoldNaming.ImplementsLine(plan.ProcessId, "state"),
         };
-
-        foreach (var input in plan.StateInputs)
-        {
-            lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(input.Name)}\">{input.Meaning}</param>");
-        }
-
-        lines.Add(ScaffoldNaming.ImplementsLine(plan.ProcessId, "state"));
 
         if (plan.StateInputs.Count == 0)
         {
@@ -171,15 +165,22 @@ static class ProcessScaffoldRender
         }
         else
         {
-            lines.Add($"internal sealed record {plan.Stem}ProcessState(");
+            lines.Add($"internal sealed record {plan.Stem}ProcessState");
+            lines.Add("{");
 
             for (var index = 0; index < plan.StateInputs.Count; index++)
             {
+                if (index > 0)
+                {
+                    lines.Add("");
+                }
+
                 var input = plan.StateInputs[index];
-                var last = index == plan.StateInputs.Count - 1;
-                var comma = last ? ");" : ",";
-                lines.Add($"    {StateType(plan, OwnerOf(plan, input), input)} {ScaffoldNaming.PropertyName(input.Name)}{comma}");
+                lines.Add($"    /// <summary>{input.Meaning}</summary>");
+                lines.Add($"    public required {StateType(plan, OwnerOf(plan, input), input)} {ScaffoldNaming.PropertyName(input.Name)} {{ get; init; }}");
             }
+
+            lines.Add("}");
         }
 
         return string.Join('\n', lines) + "\n";
@@ -241,22 +242,43 @@ static class ProcessScaffoldRender
     /// <returns>The construction expression.</returns>
     private static string Construction(ScaffoldedProcess plan, ProcessCommand command)
     {
-        var state = plan.StateInputs.Select(input => ScaffoldNaming.PropertyName(input.Name)).ToHashSet(StringComparer.Ordinal);
-        var args = command.Inputs.Select(input => input.Required && state.Contains(ScaffoldNaming.PropertyName(input.Name))
-            ? $"state.{ScaffoldNaming.PropertyName(input.Name)}"
-            : "default");
+        if (command.Inputs.Count == 0)
+        {
+            return $"new {command.Message}()";
+        }
 
-        return $"new {command.Message}({string.Join(", ", args)})";
+        var state = plan.StateInputs.Select(input => ScaffoldNaming.PropertyName(input.Name)).ToHashSet(StringComparer.Ordinal);
+        var assignments = command.Inputs.Select(input =>
+        {
+            var prop = ScaffoldNaming.PropertyName(input.Name);
+            var value = input.Required && state.Contains(prop) ? $"state.{prop}" : "default";
+            return $"{prop} = {value}";
+        });
+
+        return $"new {command.Message} {{ {string.Join(", ", assignments)} }}";
     }
 
-    /// <summary>The initial state arguments: each state value from its trigger field, or a throw naming the state input no trigger field maps.</summary>
+    /// <summary>The initial state expression: each state property from its trigger field, or a throw naming the state input no trigger field maps.</summary>
     /// <param name="plan">The resolved process scaffold.</param>
-    /// <returns>The argument list.</returns>
-    private static string InitialArguments(ScaffoldedProcess plan) =>
-        string.Join(", ", plan.StateInputs.Select(input =>
-            plan.TriggerFields.Any(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase))
+    /// <returns>The object-initializer construction expression.</returns>
+    private static string InitialStateExpression(ScaffoldedProcess plan)
+    {
+        if (plan.StateInputs.Count == 0)
+        {
+            return "new()";
+        }
+
+        var assignments = plan.StateInputs.Select(input =>
+        {
+            var prop = ScaffoldNaming.PropertyName(input.Name);
+            var value = plan.TriggerFields.Any(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase))
                 ? $"trigger.{ScaffoldNaming.PropertyName(plan.TriggerFields.Single(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase)))}"
-                : $"throw new InvalidOperationException(\"Map the {ScaffoldNaming.Escape(ScaffoldNaming.PropertyName(input.Name))} state input from the {ScaffoldNaming.Escape(plan.TriggerType)} trigger.\")"));
+                : $"throw new InvalidOperationException(\"Map the {ScaffoldNaming.Escape(prop)} state input from the {ScaffoldNaming.Escape(plan.TriggerType)} trigger.\")";
+            return $"{prop} = {value}";
+        });
+
+        return $"new {plan.Stem}ProcessState {{ {string.Join(", ", assignments)} }}";
+    }
 
     /// <summary>The participant command holding the state input, by first-seen order.</summary>
     /// <param name="plan">The resolved process scaffold.</param>

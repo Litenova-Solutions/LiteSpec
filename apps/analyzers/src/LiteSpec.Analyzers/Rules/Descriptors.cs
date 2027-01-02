@@ -107,11 +107,12 @@ internal static class Descriptors
         "Identifier '{0}' must be a readonly record struct wrapping one Guid, implementing ITypedId and IParsable, with only a private constructor, a Guid.Empty guard, and no implicit conversion",
         "An aggregate identity is a readonly record struct wrapping one version 7 Guid, implementing ITypedId and IParsable<TId>, with only a private constructor, a Guid.Empty guard, and no implicit conversion, primitive alias, or public parameterless creation path.");
 
-    /// <summary>The LS1013 descriptor: Switch leaves a sealed case to its discard arm.</summary>
+    /// <summary>The LS1013 descriptor: Switch leaves a sealed case to its discard arm or uses a non-throwing fallback.</summary>
     public static readonly DiagnosticDescriptor LS1013 = Create("LS1013", DomainCategory, DomainGuide,
         "Switch leaves a sealed case to its discard arm",
-        "Switch on '{0}' leaves '{1}' to its discard arm; handle every sealed case explicitly",
-        "A switch over an abstract state or closed-set record gives every sealed case its own arm and keeps the discard arm for values outside the sealed set. The compiler does not check the switch, so a case left to the discard arm reaches it at run time.");
+        "Switch on '{0}' {1}",
+        "A switch over an abstract state or closed-set record gives every sealed case its own arm and throws (for example UnreachableException) in the discard arm instead of returning a fallback value. Switches in any production layer over closed abstract records implementing IDomainState or IValueObject are checked.",
+        compilationEnd: false);
 
     /// <summary>The LS1014 descriptor: Aggregate part constructed outside its Domain folder.</summary>
     public static readonly DiagnosticDescriptor LS1014 = Create("LS1014", DomainCategory, DomainGuide,
@@ -125,11 +126,11 @@ internal static class Descriptors
         "'{0}' belongs to '{1}'; {2}",
         "Aggregate roots, child entities, and IValueObject types expose no public or internal setters, no public constructors (use private constructors with named static factories), and no mutable collections. Lifecycle state records stay exempt.");
 
-    /// <summary>The LS1016 descriptor: Aggregate references another aggregate by object.</summary>
+    /// <summary>The LS1016 descriptor: Aggregate or value object references an aggregate root or entity by object.</summary>
     public static readonly DiagnosticDescriptor LS1016 = Create("LS1016", DomainCategory, DomainGuide,
         "Aggregate references another aggregate by object",
         "'{0}' is typed as '{1}' of the '{2}' aggregate; reference it by its typed id",
-        "An aggregate references another aggregate by its typed id only, never by object reference.");
+        "An aggregate references another aggregate by its typed id only, never by object reference. An IValueObject never holds an AggregateRoot or IEntity reference (directly or inside a collection).");
 
     /// <summary>The LS1018 descriptor: Static helper class in Domain.</summary>
     public static readonly DiagnosticDescriptor LS1018 = Create("LS1018", DomainCategory, DomainGuide,
@@ -178,6 +179,76 @@ internal static class Descriptors
         "Aggregate root exceeds cohesion budget",
         "Aggregate root '{0}' {1}",
         "An aggregate root stays within 500 executable lines and 25 public members summed across all partial declarations. Extract domain policies, value objects, or a separate aggregate boundary when a root outgrows its cohesion budget.",
+        compilationEnd: true);
+
+    /// <summary>The LS1029 descriptor: Domain or Contracts declares bare System.DateTime.</summary>
+    public static readonly DiagnosticDescriptor LS1029 = Create("LS1029", DomainCategory, DomainGuide,
+        "Domain or Contracts declares bare System.DateTime",
+        "'{0}' is typed '{1}'; use DateTimeOffset for UTC instants, DateOnly for calendar dates, or TimeOnly for wall-clock times",
+        "Domain and Contracts code never declares bare System.DateTime on properties, fields, variables, parameters, return types, or nested type arguments. Use DateTimeOffset for UTC instants, DateOnly for calendar dates, and TimeOnly (with an explicit IANA timezone value object when needed) for wall-clock times. Static helper calls such as DateTime.DaysInMonth and DateTime.IsLeapYear remain allowed.");
+
+    /// <summary>The LS1030 descriptor: Domain model type declares a nullable property.</summary>
+    public static readonly DiagnosticDescriptor LS1030 = Create("LS1030", DomainCategory, DomainGuide,
+        "Domain type declares a nullable property",
+        "Property '{0}' on '{1}' is nullable; model optionality with a closed union or explicit state",
+        "Properties on AggregateRoot, IEntity, IValueObject, and IDomainState types are never typed Nullable<T> or T?. Model optional state and absent concepts with a closed polymorphic union or explicit lifecycle state.");
+
+    /// <summary>The LS1031 descriptor: IValueObject record breaks structural equality.</summary>
+    public static readonly DiagnosticDescriptor LS1031 = Create("LS1031", DomainCategory, DomainGuide,
+        "Value object record breaks structural equality",
+        "'{0}.{1}' {2}",
+        "IValueObject records holding collection properties must override Equals and GetHashCode explicitly. IValueObject records must not hold concrete non-record classes that do not override Equals(object?).");
+
+    /// <summary>The LS1032 descriptor: Domain or Application inspects closed-code .Code with raw string checks.</summary>
+    public static readonly DiagnosticDescriptor LS1032 = Create("LS1032", DomainCategory, DomainGuide,
+        "Raw string check on closed-code property",
+        "Raw string check '{1}' on '{0}.Code'; match the closed type directly with pattern matching or typed members",
+        "Domain and Application code never calls Contains, StartsWith, or EndsWith on a closed-code .Code property and never compares .Code to a string literal outside the closed type itself.");
+
+    /// <summary>The LS1033 descriptor: Domain primitive obsession or Regex inside an aggregate root.</summary>
+    public static readonly DiagnosticDescriptor LS1033 = Create("LS1033", DomainCategory, DomainGuide,
+        "Format-invariant string or Regex in Domain model",
+        "'{0}' {1}",
+        "Raw string properties matching format-invariant concepts (Iban, Email, EmailAddress, VatNumber, Currency, CurrencyCode, CountryCode, PostalCode, PhoneNumber, Url, Uri, Hash, Sha256, Sha256Hex, KvkNumber, Scope, ContentType, MediaType) belong in dedicated value objects. Move Regex and [GeneratedRegex] validation out of aggregate roots into IValueObject types.",
+        severity: DiagnosticSeverity.Warning);
+
+    /// <summary>The LS1034 descriptor: Domain type accumulates stored boolean auto-properties.</summary>
+    public static readonly DiagnosticDescriptor LS1034 = Create("LS1034", DomainCategory, DomainGuide,
+        "Domain type declares too many boolean properties",
+        "'{0}' declares {1} stored boolean auto-properties on a {2}; model distinct modes with a closed union or state",
+        "Avoid flag bags in Domain: IValueObject types warn at 2 or more stored boolean auto-properties, and AggregateRoot or IEntity types warn at 3 or more. Pure expression-bodied computed getters remain exempt.",
+        severity: DiagnosticSeverity.Warning);
+
+    /// <summary>The LS1035 descriptor: Domain folder violates recursive concept-folder organization.</summary>
+    public static readonly DiagnosticDescriptor LS1035 = Create("LS1035", DomainCategory, DomainGuide,
+        "Domain concept folder structure is invalid",
+        "{0}",
+        "Organize Domain recursively by business concept: avoid 1-file concept folders outside fixed folders, move polymorphic IValueObject unions out of aggregate root folders into their own concept subfolder, keep at most one polymorphic IValueObject union per folder, and group indirect sub-value objects with their owning concept folder.",
+        compilationEnd: true);
+
+    /// <summary>The LS1036 descriptor: Aggregate root has an LSP-violating discriminator guard or passive entity-type discriminator.</summary>
+    public static readonly DiagnosticDescriptor LS1036 = Create("LS1036", DomainCategory, DomainGuide,
+        "Aggregate root declares a discriminator smell",
+        "'{0}' {1}",
+        "Do not merge distinct aggregate roots behind a Kind, Type, Role, Category, or LegalForm discriminator. Split aggregates when a method throws on one variant or when a discriminator property is never read inside any behavioral or invariant method.");
+
+    /// <summary>The LS1037 descriptor: Single command handler mutates two or more distinct aggregate types.</summary>
+    public static readonly DiagnosticDescriptor LS1037 = Create("LS1037", LayersCategory, ApplicationGuide,
+        "Command handler mutates multiple aggregate types",
+        "Command handler '{0}' mutates multiple aggregate types ({1}); keep one mutated aggregate root type per command handler",
+        "Each ICommandHandler mutates at most one aggregate root type. Atomic multi-instance writes of the same root type remain allowed; coordinate distinct aggregates with reactions or process orchestrators.");
+
+    /// <summary>The LS1038 descriptor: Domain type references an external non-BCL enum.</summary>
+    public static readonly DiagnosticDescriptor LS1038 = Create("LS1038", DomainCategory, DomainGuide,
+        "Domain references an external non-BCL enum",
+        "'{0}' references external enum '{1}' from namespace '{2}'; replace it with a Domain closed value object",
+        "Domain types and non-private signatures never expose raw enums from non-BCL namespaces. Model external closed sets as Domain IValueObject types.");
+
+    /// <summary>The LS1039 descriptor: Aggregate root mutating method has no caller in Application or ModuleApi.</summary>
+    public static readonly DiagnosticDescriptor LS1039 = Create("LS1039", DomainCategory, DomainGuide,
+        "Aggregate mutating method is unreachable from Application or ModuleApi",
+        "Mutating method '{0}.{1}' is never invoked from Application or ModuleApi",
+        "Every public or internal mutating method on an AggregateRoot must be wired to an Application use-case handler or ModuleApi operation, or removed.",
         compilationEnd: true);
 
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
@@ -504,6 +575,18 @@ internal static class Descriptors
         "'{0}' names payment processor vendor '{1}' inside Domain or Application; keep vendor SDKs and brand names in Infrastructure adapters and WebApi webhooks",
         "Domain and Application model abstract PaymentProvider values and provider-agnostic external references; concrete payment processor brands stay isolated to Infrastructure adapters and WebApi/Webhooks endpoints.");
 
+    /// <summary>The LS2106 descriptor: Host project declares a persistence map or domain entity.</summary>
+    public static readonly DiagnosticDescriptor LS2106 = Create("LS2106", LayersCategory, ApplicationGuide,
+        "Host project declares a persistence map or domain entity",
+        "Host type '{0}' implements '{1}'; move persistence maps and domain entities into their owning module",
+        "Host composition projects (*.WebApi, *.Api, *.Host, *.Worker) wire modules together and never declare IDocumentMap<T>, ITableMap<T>, IAggregateRoot, or IEntity types.");
+
+    /// <summary>The LS2107 descriptor: Command handler dispatches across multiple aggregate mutations using a discriminator.</summary>
+    public static readonly DiagnosticDescriptor LS2107 = Create("LS2107", LayersCategory, ApplicationGuide,
+        "Command handler dispatches across multiple aggregate mutations by discriminator",
+        "Command handler '{0}' switches on discriminator '{1}' across {2} distinct aggregate mutations; split into explicit vertical-slice commands",
+        "Avoid status-dispatcher command bags that switch on *Status, *Kind, *Action, *Mode, *Operation, or *Type to call 3 or more distinct mutating aggregate methods. Create one command per business action.");
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AnalyzersGuide,
         "Asynchronous method name lacks Async",
@@ -529,17 +612,17 @@ internal static class Descriptors
         "Production C# seals every concrete class that nothing derives from.",
         compilationEnd: true);
 
-    /// <summary>The LS3005 descriptor: Class or struct declares a primary constructor.</summary>
+    /// <summary>The LS3005 descriptor: Type declares a primary constructor.</summary>
     public static readonly DiagnosticDescriptor LS3005 = Create("LS3005", StyleCategory, AnalyzersGuide,
-        "Class or struct declares a primary constructor",
-        "'{0}' declares a primary constructor; declare private readonly fields and an explicit constructor",
-        "Classes and structs state their state with private readonly fields and an explicit constructor. Positional records stay allowed for immutable data.");
+        "Type declares a primary constructor",
+        "'{0}' declares a primary constructor; declare explicit properties or private readonly fields and an explicit constructor",
+        "Classes, structs, records, and record structs do not declare primary constructors across production or verification code; use explicit properties or private readonly fields and an explicit constructor.");
 
     /// <summary>The LS3006 descriptor: Member or record exceeds parameter budget.</summary>
     public static readonly DiagnosticDescriptor LS3006 = Create("LS3006", StyleCategory, AnalyzersGuide,
         "Member or record exceeds parameter budget",
         "'{0}' declares {1} parameters, exceeding the maximum of {2}; group related values into cohesive sub-records or value objects",
-        "Ordinary methods and non-DI constructors take at most 5 parameters (excluding CancellationToken), positional records at most 6, and AggregateRoot static creation factories at most 9.");
+        "Ordinary methods and non-DI constructors take at most 5 parameters (excluding CancellationToken), waived positional records at most 6, and AggregateRoot static creation factories at most 9.");
 
     /// <summary>The LS3007 descriptor: Member exceeds nullable parameter budget.</summary>
     public static readonly DiagnosticDescriptor LS3007 = Create("LS3007", StyleCategory, AnalyzersGuide,
@@ -564,6 +647,12 @@ internal static class Descriptors
         "Comment-only code file declares no types",
         "File '{0}' declares zero types and is not an assembly-attribute or global-using file; delete the husk file or restore its type declaration",
         "Non-generated C# source files in claimed layers declare at least one type, except AssemblyInfo.cs, GlobalUsings.cs, and files containing only assembly attributes or global using directives.");
+
+    /// <summary>The LS3012 descriptor: DateTimeOffset member or parameter includes a Utc token.</summary>
+    public static readonly DiagnosticDescriptor LS3012 = Create("LS3012", StyleCategory, AnalyzersGuide,
+        "DateTimeOffset identifier includes redundant Utc token",
+        "'{0}' is typed DateTimeOffset and includes a 'Utc' token; name instants without a 'Utc' suffix (such as '*At')",
+        "Every DateTimeOffset in LiteSpec represents a UTC instant by convention, so properties, fields, and parameters typed DateTimeOffset or DateTimeOffset? omit redundant 'Utc' word tokens (for example CreatedAt instead of CreatedAtUtc).");
 
     /// <summary>The LS4001 descriptor: Test contains no assertion.</summary>
     public static readonly DiagnosticDescriptor LS4001 = Create("LS4001", TestsCategory, VerificationGuide,

@@ -16,13 +16,13 @@ Add `LiteSpec.Analyzers` to `Directory.Packages.props` and reference it once in 
 
 ## Rule Categories
 
-All 95 Roslyn rules compile from one C# catalog into the analyzer assembly, `.globalconfig`, `rules.json`, and the interactive Rules Explorer at [litespec.dev/7.0.0/rules/](https://litespec.dev/7.0.0/rules/):
+All 113 Roslyn rules compile from one C# catalog into the analyzer assembly, `.globalconfig`, `rules.json`, and the interactive Rules Explorer at [litespec.dev/7.0.0/rules/](https://litespec.dev/7.0.0/rules/):
 
 | Category | ID Range | Scope |
 |:---|:---|:---|
-| `LiteSpec.Domain` | `LS1001`-`LS1028`, `LS2080`-`LS2095` | Domain purity, closed polymorphic states and value hierarchies, typed IDs, private value object factories, domain exceptions, domain events, and cohesion budgets. |
-| `LiteSpec.Layers` | `LS2001`-`LS2105` | Layer direction, module and use-case boundaries, thin command handlers (`LS2100`), direct `IReadSession` queries (`LS2101`), banned technical buckets (`LS2103`), module-root `Options/` contracts (`LS2104`), provider-agnostic cores (`LS2105`), LitePersist concurrency, and Minimal API hygiene. |
-| `LiteSpec.Style` | `LS3001`-`LS3011` | Async naming, cancellation token placement, file-to-type matching, sealed leaf types, constructor style, parameter budgets, and specific naming. |
+| `LiteSpec.Domain` | `LS1001`-`LS1039`, `LS2080`-`LS2095` | Domain purity, closed polymorphic states with throwing switch discard arms (`LS1013`), typed IDs, private value object factories, domain exceptions, domain events, cohesion budgets, no bare `DateTime` (`LS1029`), zero nullable properties (`LS1030`), value object equality (`LS1031`), no closed-code string checks (`LS1032`), primitive obsession warnings (`LS1033`), boolean property traps (`LS1034`), recursive concept-folder organization (`LS1035`), aggregate discriminator smells (`LS1036`), external enums in Domain (`LS1038`), and unreachable aggregate mutations (`LS1039`). |
+| `LiteSpec.Layers` | `LS2001`-`LS2107`, `LS1037` | Layer direction, module and use-case boundaries, thin command handlers (`LS2100`), single mutated aggregate per command handler (`LS1037`), direct `IReadSession` queries (`LS2101`), banned technical buckets (`LS2103`), module-root `Options/` contracts (`LS2104`), provider-agnostic cores (`LS2105`), no host persistence maps or entities (`LS2106`), no command discriminator dispatch bags (`LS2107`), LitePersist concurrency, and Minimal API hygiene. |
+| `LiteSpec.Style` | `LS3001`-`LS3012` | Async naming, cancellation token placement, file-to-type matching, sealed leaf types, constructor style, parameter budgets, specific naming, and no redundant `Utc` tokens on `DateTimeOffset`. |
 | `LiteSpec.Tests` | `LS4001`-`LS4007` | Meaningful assertions and zero tautologies in verification suites. |
 | `LiteSpec.Traceability` | `LS5009`-`LS5017` | Source-generated constants, unambiguous handler mapping, and classified module files. |
 

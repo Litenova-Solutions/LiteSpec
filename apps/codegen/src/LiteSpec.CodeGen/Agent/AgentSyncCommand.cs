@@ -83,8 +83,8 @@ static partial class AgentSyncCommand
     /// <summary>The placeholder line inside each design skill template, replaced with the release stamp.</summary>
     internal const string SkillReleasePlaceholder = "__LITESPEC_RELEASE_METADATA__";
 
-    /// <summary>The longest a generated layer rule file may run: each of the three dotnet files stays under 40 lines.</summary>
-    internal const int MaxRuleFileLines = 39;
+    /// <summary>The longest a generated layer rule file may run: each dotnet rule file stays at most 60 lines.</summary>
+    internal const int MaxRuleFileLines = 60;
 
     /// <summary>Runs the agent-context sync.</summary>
     /// <param name="args">The command arguments, the subcommand first.</param>
@@ -292,7 +292,7 @@ static partial class AgentSyncCommand
 
     /// <summary>The four dotnet layer rule files, built directly from the compiled <see cref="RuleCatalog"/>.</summary>
     /// <param name="config">The consumer configuration holding the root.</param>
-    /// <returns>The layer files, each under 40 lines with its layer paths.</returns>
+    /// <returns>The layer files, each at most 60 lines with its layer paths.</returns>
     internal static IReadOnlyList<PlannedFile> DotnetLayerFiles(ConsumerConfig config)
     {
         var specs = new (string Layer, string Guide, string Skill, Func<ExecutableRule, bool> Filter)[]
@@ -326,7 +326,7 @@ static partial class AgentSyncCommand
         _ => throw new ArgumentOutOfRangeException(nameof(layer), layer, "Unknown dotnet layer rule file."),
     };
 
-    /// <summary>One dotnet layer rule file: its frontmatter, its marker, guide, design skill, and key compiled Roslyn rules, capped under 40 lines.</summary>
+    /// <summary>One dotnet layer rule file: its frontmatter, its marker, guide, design skill, and key compiled Roslyn rules, capped at 60 lines.</summary>
     /// <param name="layer">The layer rule file name without its extension.</param>
     /// <param name="globs">The path globs the file scopes to.</param>
     /// <param name="guide">The owning architecture guide.</param>

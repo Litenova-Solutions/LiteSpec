@@ -208,11 +208,20 @@ static class ReactionScaffoldRender
     private static string Construction(ScaffoldedReaction plan)
     {
         var command = plan.Command!;
-        var args = command.Inputs.Select(input =>
-            plan.EventFields.Any(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase))
-                ? $"@event.{ScaffoldNaming.PropertyName(plan.EventFields.Single(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase)))}"
-                : "default");
+        if (command.Inputs.Count == 0)
+        {
+            return $"new {command.Message}()";
+        }
 
-        return $"new {command.Message}({string.Join(", ", args)})";
+        var assignments = command.Inputs.Select(input =>
+        {
+            var prop = ScaffoldNaming.PropertyName(input.Name);
+            var value = plan.EventFields.Any(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase))
+                ? $"@event.{ScaffoldNaming.PropertyName(plan.EventFields.Single(field => string.Equals(field, input.Name, StringComparison.OrdinalIgnoreCase)))}"
+                : "default";
+            return $"{prop} = {value}";
+        });
+
+        return $"new {command.Message} {{ {string.Join(", ", assignments)} }}";
     }
 }

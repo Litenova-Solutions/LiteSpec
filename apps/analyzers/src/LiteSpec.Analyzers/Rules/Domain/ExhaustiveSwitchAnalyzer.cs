@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
@@ -9,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1013: a switch over a state or closed-set record hierarchy gives every sealed case its own arm.</summary>
+/// <summary>LS1013: a switch over a state or closed-set record hierarchy gives every sealed case its own arm and throws in its discard arm.</summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
 {
@@ -19,8 +20,9 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when this analyzer applies to the layer; otherwise false.</summary>
     /// <param name="layer">The architecture layer the file belongs to.</param>
-    /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
-    private protected override bool AppliesTo(ArchitectureLayer layer) => layer == ArchitectureLayer.Domain;
+    /// <returns>True for every production layer; false for None and Test.</returns>
+    private protected override bool AppliesTo(ArchitectureLayer layer) =>
+        layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
 
     /// <summary>
     ///     Registers the analysis actions for the exhaustive switch analyzer rule with the
@@ -30,23 +32,27 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        var hierarchies = BuildHierarchies(context.Compilation);
+        var hierarchies = BuildHierarchies(context.Compilation.Assembly);
+        var externalHierarchies = new ConcurrentDictionary<INamedTypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
         context.RegisterSyntaxNodeAction(
-            nodeContext => Analyze(nodeContext, scope, hierarchies),
+            nodeContext => Analyze(nodeContext, scope, hierarchies, externalHierarchies),
             SyntaxKind.SwitchExpression,
             SyntaxKind.SwitchStatement);
     }
 
-    /// <summary>Analyzes the void.</summary>
+    /// <summary>Analyzes a switch expression or switch statement.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    /// <param name="hierarchies">The sealed cases of each abstract record base, by base.</param>
+    /// <param name="hierarchies">The sealed cases of each abstract record base in the current assembly.</param>
+    /// <param name="externalHierarchies">On-demand cache of sealed cases for closed unions defined in referenced assemblies.</param>
     private static void Analyze(
         SyntaxNodeAnalysisContext context,
         FileScope scope,
-        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies)
+        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies,
+        ConcurrentDictionary<INamedTypeSymbol, List<INamedTypeSymbol>> externalHierarchies)
     {
-        if (!scope.AppliesTo(context.Node.SyntaxTree))
+        var layer = scope.LayerOf(context.Node.SyntaxTree);
+        if (!AppliesToLayer(layer))
         {
             return;
         }
@@ -54,30 +60,40 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
         switch (context.Node)
         {
             case SwitchExpressionSyntax expression:
-                AnalyzeSwitchExpression(context, expression, hierarchies);
+                AnalyzeSwitchExpression(context, layer, expression, hierarchies, externalHierarchies);
                 break;
             case SwitchStatementSyntax statement:
-                AnalyzeSwitchStatement(context, statement, hierarchies);
+                AnalyzeSwitchStatement(context, layer, statement, hierarchies, externalHierarchies);
                 break;
         }
     }
 
+    /// <summary>Returns true when the layer is a production layer inspected by LS1013.</summary>
+    /// <param name="layer">The classified architecture layer.</param>
+    /// <returns>True for production layers; false otherwise.</returns>
+    private static bool AppliesToLayer(ArchitectureLayer layer) =>
+        layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
+
     /// <summary>Analyzes the switch expression.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="layer">The architecture layer of the file containing the switch.</param>
     /// <param name="expression">The switch expression under inspection.</param>
-    /// <param name="hierarchies">The sealed cases of each abstract record base, by base.</param>
+    /// <param name="hierarchies">The sealed cases of each abstract record base in the current assembly.</param>
+    /// <param name="externalHierarchies">On-demand cache for referenced assemblies.</param>
     private static void AnalyzeSwitchExpression(
         SyntaxNodeAnalysisContext context,
+        ArchitectureLayer layer,
         SwitchExpressionSyntax expression,
-        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies)
+        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies,
+        ConcurrentDictionary<INamedTypeSymbol, List<INamedTypeSymbol>> externalHierarchies)
     {
-        SyntaxNode? discard = null;
+        SwitchExpressionArmSyntax? discardArm = null;
         var coveredTypes = new List<ITypeSymbol>();
         foreach (var arm in expression.Arms)
         {
             if (IsDiscardPattern(arm.Pattern))
             {
-                discard ??= arm.Pattern;
+                discardArm ??= arm;
                 continue;
             }
 
@@ -89,26 +105,32 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
             CollectPatternTypes(arm.Pattern, context.SemanticModel, coveredTypes);
         }
 
-        if (discard is null)
+        if (discardArm is null)
         {
             return;
         }
 
         var inputType = context.SemanticModel
             .GetTypeInfo(expression.GoverningExpression, context.CancellationToken).Type;
-        Report(context, inputType, coveredTypes, discard, hierarchies);
+        var discardThrows = ExpressionAlwaysThrows(discardArm.Expression);
+        Report(context, layer, inputType, coveredTypes, discardArm.Pattern, discardThrows, hierarchies, externalHierarchies);
     }
 
     /// <summary>Analyzes the switch statement.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="layer">The architecture layer of the file containing the switch.</param>
     /// <param name="statement">The switch statement under inspection.</param>
-    /// <param name="hierarchies">The sealed cases of each abstract record base, by base.</param>
+    /// <param name="hierarchies">The sealed cases of each abstract record base in the current assembly.</param>
+    /// <param name="externalHierarchies">On-demand cache for referenced assemblies.</param>
     private static void AnalyzeSwitchStatement(
         SyntaxNodeAnalysisContext context,
+        ArchitectureLayer layer,
         SwitchStatementSyntax statement,
-        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies)
+        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies,
+        ConcurrentDictionary<INamedTypeSymbol, List<INamedTypeSymbol>> externalHierarchies)
     {
         SyntaxNode? discard = null;
+        SwitchSectionSyntax? discardSection = null;
         var coveredTypes = new List<ITypeSymbol>();
         foreach (var section in statement.Sections)
         {
@@ -126,7 +148,12 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
                 switch (label)
                 {
                     case DefaultSwitchLabelSyntax:
-                        discard ??= label;
+                        if (discard is null)
+                        {
+                            discard = label;
+                            discardSection = section;
+                        }
+
                         break;
                     case CaseSwitchLabelSyntax caseLabel:
                         AddPatternExpressionType(caseLabel.Value, context.SemanticModel, coveredTypes);
@@ -134,7 +161,11 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
                     case CasePatternSwitchLabelSyntax patternLabel:
                         if (IsDiscardPattern(patternLabel.Pattern))
                         {
-                            discard ??= patternLabel.Pattern;
+                            if (discard is null)
+                            {
+                                discard = patternLabel.Pattern;
+                                discardSection = section;
+                            }
                         }
                         else if (!guarded)
                         {
@@ -146,32 +177,58 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
             }
         }
 
-        if (discard is null)
+        if (discard is null || discardSection is null)
         {
             return;
         }
 
         var inputType = context.SemanticModel
             .GetTypeInfo(statement.Expression, context.CancellationToken).Type;
-        Report(context, inputType, coveredTypes, discard, hierarchies);
+        var discardThrows = SectionAlwaysThrows(discardSection);
+        Report(context, layer, inputType, coveredTypes, discard, discardThrows, hierarchies, externalHierarchies);
     }
 
-    /// <summary>Reports the switch.</summary>
+    /// <summary>Reports missing sealed cases or a non-throwing discard arm.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="layer">The architecture layer of the file containing the switch.</param>
     /// <param name="inputType">The type the switch branches on, or null when it does not resolve.</param>
     /// <param name="coveredTypes">The pattern types the switch names without a guard.</param>
-    /// <param name="discard">The discard arm or default label the missing cases reach.</param>
-    /// <param name="hierarchies">The sealed cases of each abstract record base, by base.</param>
+    /// <param name="discard">The discard arm or default label under inspection.</param>
+    /// <param name="discardThrows">Whether the discard arm unconditionally throws an exception.</param>
+    /// <param name="hierarchies">The sealed cases of each abstract record base in the current assembly.</param>
+    /// <param name="externalHierarchies">On-demand cache for referenced assemblies.</param>
     private static void Report(
         SyntaxNodeAnalysisContext context,
+        ArchitectureLayer layer,
         ITypeSymbol? inputType,
         List<ITypeSymbol> coveredTypes,
         SyntaxNode discard,
-        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies)
+        bool discardThrows,
+        Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> hierarchies,
+        ConcurrentDictionary<INamedTypeSymbol, List<INamedTypeSymbol>> externalHierarchies)
     {
-        if (inputType is not INamedTypeSymbol baseType
-            || !hierarchies.TryGetValue(baseType, out var sealedCases)
-            || sealedCases.Count == 0)
+        if (inputType is not INamedTypeSymbol baseType)
+        {
+            return;
+        }
+
+        var isDomainUnion = IsDomainClosedRecord(baseType);
+        if (layer != ArchitectureLayer.Domain && !isDomainUnion)
+        {
+            return;
+        }
+
+        if (!hierarchies.TryGetValue(baseType, out var sealedCases))
+        {
+            if (!isDomainUnion)
+            {
+                return;
+            }
+
+            sealedCases = externalHierarchies.GetOrAdd(baseType, BuildCasesInContainingAssembly);
+        }
+
+        if (sealedCases.Count == 0)
         {
             return;
         }
@@ -185,7 +242,21 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
             }
         }
 
-        if (missing.Count == 0)
+        string? detail = null;
+        if (missing.Count > 0 && !discardThrows)
+        {
+            detail = "leaves '" + string.Join(", ", missing) + "' to its discard arm and does not throw; handle every sealed case explicitly and throw UnreachableException in the discard arm";
+        }
+        else if (missing.Count > 0)
+        {
+            detail = "leaves '" + string.Join(", ", missing) + "' to its discard arm; handle every sealed case explicitly";
+        }
+        else if (!discardThrows)
+        {
+            detail = "uses a non-throwing discard arm; throw UnreachableException instead of returning a fallback value";
+        }
+
+        if (detail is null)
         {
             return;
         }
@@ -194,16 +265,100 @@ public sealed class ExhaustiveSwitchAnalyzer : LayerAnalyzer
             Descriptors.LS1013,
             discard.GetLocation(),
             baseType.Name,
-            string.Join(", ", missing)));
+            detail));
     }
 
-    /// <summary>Returns the hierarchies.</summary>
-    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <summary>Returns true when the type is an abstract record implementing IDomainState or IValueObject.</summary>
+    /// <param name="type">The type symbol under inspection.</param>
+    /// <returns>True when the type is a closed domain union hierarchy; otherwise false.</returns>
+    private static bool IsDomainClosedRecord(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class || !type.IsRecord || !type.IsAbstract)
+        {
+            return false;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name is "IDomainState" or "IValueObject")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a switch expression arm body unconditionally throws an exception.</summary>
+    /// <param name="expression">The switch arm result expression.</param>
+    /// <returns>True when the expression is a throw expression; otherwise false.</returns>
+    private static bool ExpressionAlwaysThrows(ExpressionSyntax expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+
+        return expression is ThrowExpressionSyntax;
+    }
+
+    /// <summary>Returns true when a switch statement section unconditionally throws an exception.</summary>
+    /// <param name="section">The switch section under inspection.</param>
+    /// <returns>True when the section throws without returning or breaking; otherwise false.</returns>
+    private static bool SectionAlwaysThrows(SwitchSectionSyntax section) =>
+        StatementsAlwaysThrow(section.Statements);
+
+    /// <summary>Returns true when a statement list unconditionally throws before returning or breaking.</summary>
+    /// <param name="statements">The statement list under inspection.</param>
+    /// <returns>True when execution always reaches a throw statement; otherwise false.</returns>
+    private static bool StatementsAlwaysThrow(SyntaxList<StatementSyntax> statements)
+    {
+        foreach (var statement in statements)
+        {
+            switch (statement)
+            {
+                case ThrowStatementSyntax:
+                    return true;
+                case BlockSyntax block:
+                    if (StatementsAlwaysThrow(block.Statements))
+                    {
+                        return true;
+                    }
+
+                    break;
+                case ReturnStatementSyntax:
+                case BreakStatementSyntax:
+                case ContinueStatementSyntax:
+                case GotoStatementSyntax:
+                    return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Finds all sealed record cases deriving from the given abstract record in its containing assembly.</summary>
+    /// <param name="baseType">The abstract record base type.</param>
+    /// <returns>The sealed derived cases sorted by name.</returns>
+    private static List<INamedTypeSymbol> BuildCasesInContainingAssembly(INamedTypeSymbol baseType)
+    {
+        var assembly = baseType.ContainingAssembly;
+        if (assembly is null)
+        {
+            return new List<INamedTypeSymbol>();
+        }
+
+        var map = BuildHierarchies(assembly);
+        return map.TryGetValue(baseType, out var cases) ? cases : new List<INamedTypeSymbol>();
+    }
+
+    /// <summary>Returns the hierarchies declared in the given assembly.</summary>
+    /// <param name="assembly">The assembly whose namespace tree the check scans.</param>
     /// <returns>The hierarchies, in the order this method builds them, or an empty collection when none apply.</returns>
-    private static Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> BuildHierarchies(Compilation compilation)
+    private static Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> BuildHierarchies(IAssemblySymbol assembly)
     {
         var types = new List<INamedTypeSymbol>();
-        CollectTypes(compilation.Assembly.GlobalNamespace, types);
+        CollectTypes(assembly.GlobalNamespace, types);
 
         var hierarchies = new Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
         foreach (var type in types)

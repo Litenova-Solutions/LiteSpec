@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -38,7 +39,8 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
         }
 
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
+        var exemptReferences = new ConcurrentDictionary<MetadataReference, bool>();
+        context.RegisterSyntaxNodeAction(c => AnalyzeName(c, scope, map, exemptReferences), SyntaxKind.IdentifierName, SyntaxKind.GenericName);
     }
 
     /// <summary>Returns true when the compilation can legally or illegally name another module outside Contracts: multiple modules in one project, a foreign non-Contracts module reference, or a foreign module namespace declaration.</summary>
@@ -98,7 +100,12 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="map">The architectural home of every source file.</param>
-    private static void AnalyzeName(SyntaxNodeAnalysisContext context, FileScope scope, CodeMap map)
+    /// <param name="exemptReferences">Per-compilation cache of metadata reference exemption results.</param>
+    private static void AnalyzeName(
+        SyntaxNodeAnalysisContext context,
+        FileScope scope,
+        CodeMap map,
+        ConcurrentDictionary<MetadataReference, bool> exemptReferences)
     {
         var node = (SimpleNameSyntax)context.Node;
         if (!scope.AppliesTo(node.SyntaxTree))
@@ -111,9 +118,9 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!References.TryResolve(context, node, type => OutsideContractsOf(type, module, map, context.Compilation) is not null, out var name, out var type)
+        if (!References.TryResolve(context, node, type => OutsideContractsOf(type, module, map, context.Compilation, exemptReferences) is not null, out var name, out var type)
             || type is null
-            || OutsideContractsOf(type, module, map, context.Compilation) is not string other)
+            || OutsideContractsOf(type, module, map, context.Compilation, exemptReferences) is not string other)
         {
             return;
         }
@@ -127,8 +134,14 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
     /// <param name="module">The module folder holding the file under inspection.</param>
     /// <param name="map">The architectural home of every source file.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <param name="exemptReferences">Per-compilation cache of metadata reference exemption results.</param>
     /// <returns>The other module folder, or null when the type is reached through Contracts.</returns>
-    private static string? OutsideContractsOf(INamedTypeSymbol type, string module, CodeMap map, Compilation compilation)
+    private static string? OutsideContractsOf(
+        INamedTypeSymbol type,
+        string module,
+        CodeMap map,
+        Compilation compilation,
+        ConcurrentDictionary<MetadataReference, bool> exemptReferences)
     {
         if (CodeMap.SourceFileOf(type, compilation) is string file)
         {
@@ -152,15 +165,20 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
         // compilation's module map, is another module's type unless it arrives through that
         // module's Contracts assembly or namespace. In a one-project-per-module layout the
         // current module comes from the folder holding the file under inspection.
-        return OutsideContractsModuleOf(type, module, compilation);
+        return OutsideContractsModuleOf(type, module, compilation, exemptReferences);
     }
 
     /// <summary>Returns the other module named by a type assembly or namespace outside its Contracts, or null when none does.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="module">The module folder holding the file under inspection.</param>
     /// <param name="compilation">The compilation whose assembly names the current project.</param>
+    /// <param name="exemptReferences">Per-compilation cache of metadata reference exemption results.</param>
     /// <returns>The other module name, or null when the type is no other module type outside Contracts.</returns>
-    private static string? OutsideContractsModuleOf(INamedTypeSymbol type, string module, Compilation compilation)
+    private static string? OutsideContractsModuleOf(
+        INamedTypeSymbol type,
+        string module,
+        Compilation compilation,
+        ConcurrentDictionary<MetadataReference, bool> exemptReferences)
     {
         var currentKey = CodeMap.FolderName(module);
         var currentPrefix = AssemblyPrefix(compilation.AssemblyName ?? string.Empty);
@@ -171,22 +189,14 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
             return OtherModuleFromNamespace(type, currentKey, currentPrefix);
         }
 
-        if (type.ContainingAssembly is not null
-            && compilation.GetMetadataReference(type.ContainingAssembly) is PortableExecutableReference pe
-            && LiteSpec.Analyzers.LayerMap.Rulebooks.ProjectOf(pe.FilePath) is not null)
-        {
-            return null;
-        }
-
         if (otherAssembly.EndsWith(".Kernel", StringComparison.Ordinal))
         {
             return null;
         }
 
         if (type.ContainingAssembly is not null
-            && compilation.GetMetadataReference(type.ContainingAssembly) is PortableExecutableReference located
-            && located.FilePath is { Length: > 0 } locatedPath
-            && !PathHasModulesSegment(locatedPath))
+            && compilation.GetMetadataReference(type.ContainingAssembly) is { } metadataReference
+            && exemptReferences.GetOrAdd(metadataReference, IsExemptMetadataReference))
         {
             return null;
         }
@@ -242,6 +252,67 @@ public sealed class ModuleBoundaryAnalyzer : LayerAnalyzer
         }
 
         return otherKey;
+    }
+
+    /// <summary>Returns true when a metadata reference belongs to a Rulebooks project or a non-Modules project.</summary>
+    /// <param name="reference">The metadata reference for the referenced assembly, or null when unavailable.</param>
+    /// <returns>True when the referenced assembly is exempt from module boundary checks; otherwise false.</returns>
+    private static bool IsExemptMetadataReference(MetadataReference? reference)
+    {
+        if (reference is PortableExecutableReference pe)
+        {
+            if (LiteSpec.Analyzers.LayerMap.Rulebooks.ProjectOf(pe.FilePath) is not null)
+            {
+                return true;
+            }
+
+            return pe.FilePath is { Length: > 0 } locatedPath && !PathHasModulesSegment(locatedPath);
+        }
+
+        if (reference is CompilationReference compRef)
+        {
+            var hasSourcePath = false;
+            var hasModulesSegment = false;
+            foreach (var tree in compRef.Compilation.SyntaxTrees)
+            {
+                var path = tree.FilePath;
+                if (string.IsNullOrEmpty(path) || PathHasObjSegment(path))
+                {
+                    continue;
+                }
+
+                if (LiteSpec.Analyzers.LayerMap.Rulebooks.ProjectOf(path) is not null)
+                {
+                    return true;
+                }
+
+                hasSourcePath = true;
+                if (PathHasModulesSegment(path))
+                {
+                    hasModulesSegment = true;
+                }
+            }
+
+            return hasSourcePath && !hasModulesSegment;
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when any folder segment of a path is an obj folder; otherwise false.</summary>
+    /// <param name="path">The file path under inspection.</param>
+    /// <returns>True when the path sits under an obj folder; otherwise false.</returns>
+    private static bool PathHasObjSegment(string path)
+    {
+        foreach (var segment in path.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Equals("obj", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when any folder segment of a path is a Modules folder; otherwise false.</summary>

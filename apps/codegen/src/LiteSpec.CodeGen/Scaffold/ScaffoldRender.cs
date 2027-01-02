@@ -174,22 +174,13 @@ static class ScaffoldRender
         lines.Add($"namespace {names.Inputs};");
         lines.Add("");
         lines.Add($"/// <summary>{plan.Title}.</summary>");
-
-        foreach (var input in plan.Inputs)
-        {
-            lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(input.Name)}\">{input.Meaning}</param>");
-        }
-
         lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId, "inputs"));
         var baseClause = plan.Kind == "command" ? $": ICommand<{names.Result}>" : $": IQuery<{names.Result}>";
-        var fields = plan.Inputs.Select(input => (InputType(input, names.Message), ScaffoldNaming.PropertyName(input.Name))).ToList();
+        var fields = plan.Inputs.Select(input => (InputType(input, names.Message), ScaffoldNaming.PropertyName(input.Name), input.Meaning)).ToList();
         lines.AddRange(RecordLines(names.Message, fields, baseClause));
 
         return string.Join('\n', lines) + "\n";
     }
-
-    /// <summary>The most positional record parameters the style budget allows before a record takes init properties.</summary>
-    private const int MaxPositionalFields = 6;
 
     /// <summary>Whether an input names a typed identifier type from the Domain identifiers folder.</summary>
     /// <param name="input">The input to check.</param>
@@ -208,12 +199,12 @@ static class ScaffoldRender
     /// <returns>The root segment.</returns>
     private static string RootSegment(ScaffoldNames names) => names.Domain.Split('.')[0];
 
-    /// <summary>The declaration lines of one record: a positional record within the parameter budget, otherwise init properties.</summary>
+    /// <summary>The declaration lines of one record using explicit <c>required</c> <c>init</c> properties.</summary>
     /// <param name="typeName">The record type name.</param>
-    /// <param name="fields">The field types and names in record order.</param>
+    /// <param name="fields">The field types, names, and summaries in record order.</param>
     /// <param name="baseClause">The base interface clause of the record, or null.</param>
     /// <returns>The declaration lines.</returns>
-    private static List<string> RecordLines(string typeName, List<(string Type, string Name)> fields, string? baseClause = null)
+    private static List<string> RecordLines(string typeName, List<(string Type, string Name, string Meaning)> fields, string? baseClause = null)
     {
         var clause = baseClause is null ? "" : $" {baseClause}";
 
@@ -222,29 +213,22 @@ static class ScaffoldRender
             return [$"internal sealed record {typeName}{clause};"];
         }
 
-        if (fields.Count > MaxPositionalFields)
-        {
-            var lines = new List<string> { $"internal sealed record {typeName}{clause}", "{" };
-
-            foreach (var field in fields)
-            {
-                lines.Add($"    public required {field.Type} {field.Name} {{ get; init; }}");
-            }
-
-            lines.Add("}");
-
-            return lines;
-        }
-
-        var positional = new List<string> { $"internal sealed record {typeName}(" };
+        var lines = new List<string> { $"internal sealed record {typeName}{clause}", "{" };
 
         for (var index = 0; index < fields.Count; index++)
         {
-            var comma = index == fields.Count - 1 ? $"){clause};" : ",";
-            positional.Add($"    {fields[index].Type} {fields[index].Name}{comma}");
+            if (index > 0)
+            {
+                lines.Add("");
+            }
+
+            lines.Add($"    /// <summary>{fields[index].Meaning}</summary>");
+            lines.Add($"    public required {fields[index].Type} {fields[index].Name} {{ get; init; }}");
         }
 
-        return positional;
+        lines.Add("}");
+
+        return lines;
     }
 
     /// <summary>One complex sub-type of the message, result, request or response, written as one file in its part folder.</summary>
@@ -314,14 +298,8 @@ static class ScaffoldRender
         lines.Add($"namespace {rowNamespace};");
         lines.Add("");
         lines.Add($"/// <summary>{row.Meaning}</summary>");
-
-        foreach (var leaf in row.Leaves)
-        {
-            lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(leaf.Name)}\">{leaf.Meaning}</param>");
-        }
-
         lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId, facet));
-        var fields = row.Leaves.Select(leaf => (RowLeafType(leaf), ScaffoldNaming.PropertyName(leaf.Name))).ToList();
+        var fields = row.Leaves.Select(leaf => (RowLeafType(leaf), ScaffoldNaming.PropertyName(leaf.Name), leaf.Meaning)).ToList();
         lines.AddRange(RecordLines(row.Name, fields));
 
         return string.Join('\n', lines) + "\n";
@@ -640,7 +618,7 @@ static class ScaffoldRender
     {
         if (plan.CommandOutputs is null || plan.CommandOutputs.Count == 0)
         {
-            return $"new {names.Result}({variable}.Id)";
+            return $"new {names.Result} {{ {names.Aggregate}Id = {variable}.Id }}";
         }
 
         var identity = names.Aggregate + "Id";
@@ -653,16 +631,9 @@ static class ScaffoldRender
             }
         }
 
-        if (plan.CommandOutputs.Count > MaxPositionalFields)
-        {
-            var assignments = string.Join(", ", plan.CommandOutputs.Select(output => $"{ScaffoldNaming.PropertyName(output.Name)} = {variable}.Id"));
+        var assignments = string.Join(", ", plan.CommandOutputs.Select(output => $"{ScaffoldNaming.PropertyName(output.Name)} = {variable}.Id"));
 
-            return $"new {names.Result} {{ {assignments} }}";
-        }
-
-        var values = string.Join(", ", plan.CommandOutputs.Select(output => variable + ".Id"));
-
-        return $"new {names.Result}({values})";
+        return $"new {names.Result} {{ {assignments} }}";
     }
 
     /// <summary>Appends the query handler body: project the read through LitePersist <c>IReadSession</c>.</summary>
@@ -802,21 +773,14 @@ static class ScaffoldRender
             if (outputs.Count == 0 && plan.AggregateName is not null)
             {
                 lines.Add($"/// <summary>{summary}</summary>");
-                lines.Add($"/// <param name=\"{names.Aggregate}Id\">The identity of the {plan.AggregateName}.</param>");
                 lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId, "outputs"));
-                lines.Add($"internal sealed record {names.Result}({names.Aggregate}Id {names.Aggregate}Id);");
+                lines.AddRange(RecordLines(names.Result, [($"{names.Aggregate}Id", $"{names.Aggregate}Id", $"The identity of the {plan.AggregateName}.")]));
             }
             else
             {
                 lines.Add($"/// <summary>{summary}</summary>");
-
-                foreach (var output in outputs)
-                {
-                    lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(output.Name)}\">{output.Meaning}</param>");
-                }
-
                 lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId, "outputs"));
-                var fields = outputs.Select(output => (ShapeType(output, names.Result), ScaffoldNaming.PropertyName(output.Name))).ToList();
+                var fields = outputs.Select(output => (ShapeType(output, names.Result), ScaffoldNaming.PropertyName(output.Name), output.Meaning)).ToList();
                 lines.AddRange(RecordLines(names.Result, fields));
             }
         }
@@ -834,14 +798,8 @@ static class ScaffoldRender
             lines.Add($"namespace {names.Outputs};");
             lines.Add("");
             lines.Add($"/// <summary>{summary}</summary>");
-
-            foreach (var field in fields)
-            {
-                lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(field.Name)}\">{field.Meaning}</param>");
-            }
-
             lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId, "outputs"));
-            var shapes = fields.Select(field => (ShapeType(field, names.Result), ScaffoldNaming.PropertyName(field.Name))).ToList();
+            var shapes = fields.Select(field => (ShapeType(field, names.Result), ScaffoldNaming.PropertyName(field.Name), field.Meaning)).ToList();
             lines.AddRange(RecordLines(names.Result, shapes));
         }
 
@@ -1373,7 +1331,7 @@ static class ScaffoldRender
     /// <summary>The message construction the endpoint builds from route identities and the request body.</summary>
     /// <param name="plan">The resolved use case scaffold.</param>
     /// <param name="names">The computed namespaces and type names.</param>
-    /// <returns>The construction expression, positional within the parameter budget and an object initializer past it.</returns>
+    /// <returns>The object-initializer construction expression for the message.</returns>
     private static string MessageConstruction(ScaffoldedUseCase plan, ScaffoldNames names)
     {
         var routes = new HashSet<string>(RouteIds(plan).Select(routeId => routeId.Name), StringComparer.Ordinal);
@@ -1387,14 +1345,14 @@ static class ScaffoldRender
                         ? DerivedValue(input)
                         : source + "." + ScaffoldNaming.PropertyName(input.Name)).ToList();
 
-        if (values.Count > MaxPositionalFields)
+        if (values.Count == 0)
         {
-            var assignments = string.Join(", ", plan.Inputs.Zip(values, (input, value) => $"{ScaffoldNaming.PropertyName(input.Name)} = {value}"));
-
-            return $"new {names.Message} {{ {assignments} }}";
+            return $"new {names.Message}()";
         }
 
-        return $"new {names.Message}({string.Join(", ", values)})";
+        var assignments = string.Join(", ", plan.Inputs.Zip(values, (input, value) => $"{ScaffoldNaming.PropertyName(input.Name)} = {value}"));
+
+        return $"new {names.Message} {{ {assignments} }}";
     }
 
     /// <summary>The origin of an input a provider verifies: it comes from the verified session, never from the request.</summary>
@@ -1577,22 +1535,20 @@ static class ScaffoldRender
 
         if (plan.Kind == "command" && (plan.CommandOutputs is null || plan.CommandOutputs.Count == 0))
         {
-            return $"new {response}(result.{names.Aggregate}Id)";
+            return $"new {response} {{ {names.Aggregate}Id = result.{names.Aggregate}Id }}";
         }
 
         var fields = plan.Kind == "command"
             ? (IReadOnlyList<FieldShape>)(plan.CommandOutputs ?? [])
             : (plan.QueryGroups ?? []).SelectMany(group => group.Fields).ToList();
-        if (fields.Count > MaxPositionalFields)
+        if (fields.Count == 0)
         {
-            var assignments = string.Join(", ", fields.Select(field => $"{ScaffoldNaming.PropertyName(field.Name)} = result.{ScaffoldNaming.PropertyName(field.Name)}"));
-
-            return $"new {response} {{ {assignments} }}";
+            return $"new {response}()";
         }
 
-        var values = string.Join(", ", fields.Select(field => "result." + ScaffoldNaming.PropertyName(field.Name)));
+        var assignments = string.Join(", ", fields.Select(field => $"{ScaffoldNaming.PropertyName(field.Name)} = result.{ScaffoldNaming.PropertyName(field.Name)}"));
 
-        return $"new {response}({values})";
+        return $"new {response} {{ {assignments} }}";
     }
 
     /// <summary>Renders the endpoint request model from the record inputs.</summary>
@@ -1624,14 +1580,8 @@ static class ScaffoldRender
         lines.Add($"namespace {names.Requests};");
         lines.Add("");
         lines.Add($"/// <summary>{plan.Title} over HTTP.</summary>");
-
-        foreach (var input in body)
-        {
-            lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(input.Name)}\">{input.Meaning}</param>");
-        }
-
         lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId, IsGet(plan) ? "query-string" : "request"));
-        var fields = body.Select(input => (RequestType(input, typeName), ScaffoldNaming.PropertyName(input.Name))).ToList();
+        var fields = body.Select(input => (RequestType(input, typeName), ScaffoldNaming.PropertyName(input.Name), input.Meaning)).ToList();
         lines.AddRange(get ? QueryStringLines(typeName, body, fields) : RecordLines(typeName, fields));
 
         return string.Join('\n', lines) + "\n";
@@ -1640,40 +1590,32 @@ static class ScaffoldRender
     /// <summary>The declaration lines of the query string record: one FromQuery attribute with the camelCase name per property.</summary>
     /// <param name="typeName">The query string type name.</param>
     /// <param name="body">The bound inputs in record order.</param>
-    /// <param name="fields">The field types and names in record order.</param>
+    /// <param name="fields">The field types, names, and summaries in record order.</param>
     /// <returns>The declaration lines.</returns>
-    private static List<string> QueryStringLines(string typeName, List<ScaffoldInput> body, List<(string Type, string Name)> fields)
+    private static List<string> QueryStringLines(string typeName, List<ScaffoldInput> body, List<(string Type, string Name, string Meaning)> fields)
     {
         if (fields.Count == 0)
         {
             return [$"internal sealed record {typeName};"];
         }
 
-        if (fields.Count > MaxPositionalFields)
-        {
-            var lines = new List<string> { $"internal sealed record {typeName}", "{" };
-
-            for (var index = 0; index < fields.Count; index++)
-            {
-                var queryName = LiteSpec.Model.Naming.Camel(body[index].Name);
-                lines.Add($"    [FromQuery(Name = \"{queryName}\")] public required {fields[index].Type} {fields[index].Name} {{ get; init; }}");
-            }
-
-            lines.Add("}");
-
-            return lines;
-        }
-
-        var positional = new List<string> { $"internal sealed record {typeName}(" };
+        var lines = new List<string> { $"internal sealed record {typeName}", "{" };
 
         for (var index = 0; index < fields.Count; index++)
         {
+            if (index > 0)
+            {
+                lines.Add("");
+            }
+
             var queryName = LiteSpec.Model.Naming.Camel(body[index].Name);
-            var comma = index == fields.Count - 1 ? ");" : ",";
-            positional.Add($"    [FromQuery(Name = \"{queryName}\")] {fields[index].Type} {fields[index].Name}{comma}");
+            lines.Add($"    /// <summary>{fields[index].Meaning}</summary>");
+            lines.Add($"    [FromQuery(Name = \"{queryName}\")] public required {fields[index].Type} {fields[index].Name} {{ get; init; }}");
         }
 
-        return positional;
+        lines.Add("}");
+
+        return lines;
     }
 
     /// <summary>The C# type of a request field, mirroring the message with rows and groups from the Requests folder.</summary>
@@ -1738,19 +1680,13 @@ static class ScaffoldRender
 
         if (plan.Kind == "command" && (plan.CommandOutputs is null || plan.CommandOutputs.Count == 0))
         {
-            lines.Add($"/// <param name=\"{names.Aggregate}Id\">The identity of the {plan.AggregateName}.</param>");
             lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId, "response"));
-            lines.Add($"internal sealed record {plan.Stem}Response({names.Aggregate}Id {names.Aggregate}Id);");
+            lines.AddRange(RecordLines(plan.Stem + "Response", [($"{names.Aggregate}Id", $"{names.Aggregate}Id", $"The identity of the {plan.AggregateName}.")]));
         }
         else
         {
-            foreach (var field in fields)
-            {
-                lines.Add($"/// <param name=\"{ScaffoldNaming.PropertyName(field.Name)}\">{field.Meaning}</param>");
-            }
-
             lines.Add(ScaffoldNaming.ImplementsLine(plan.UseCaseId, "response"));
-            var shapes = fields.Select(field => (ResponseType(field, plan.Stem + "Response"), ScaffoldNaming.PropertyName(field.Name))).ToList();
+            var shapes = fields.Select(field => (ResponseType(field, plan.Stem + "Response"), ScaffoldNaming.PropertyName(field.Name), field.Meaning)).ToList();
             lines.AddRange(RecordLines(plan.Stem + "Response", shapes));
         }
 

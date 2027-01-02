@@ -1,6 +1,6 @@
 # Executable Rules
 
-LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 99 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
+LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 113 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
 
 ## Roslyn Analyzer Rules
 
@@ -30,6 +30,17 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `LS1025` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Closed-set record lacks Code or FromCode contract |
 | `LS1026` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Shared Domain contract declared outside Kernel |
 | `LS1028` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Aggregate root exceeds cohesion budget |
+| `LS1029` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain or Contracts declares bare System.DateTime |
+| `LS1030` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain type declares a nullable property |
+| `LS1031` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Value object record breaks structural equality |
+| `LS1032` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Raw string check on closed-code property |
+| `LS1033` | `LiteSpec.Domain` | Warning | no | [architecture/domain](../architecture/domain.md) | Format-invariant string or Regex in Domain model |
+| `LS1034` | `LiteSpec.Domain` | Warning | no | [architecture/domain](../architecture/domain.md) | Domain type declares too many boolean properties |
+| `LS1035` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain concept folder structure is invalid |
+| `LS1036` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Aggregate root declares a discriminator smell |
+| `LS1037` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Command handler mutates multiple aggregate types |
+| `LS1038` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain references an external non-BCL enum |
+| `LS1039` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Aggregate mutating method is unreachable from Application or ModuleApi |
 | `LS2001` | `LiteSpec.Layers` | Error | yes | [architecture/application](../architecture/application.md) | Implementation type is not internal sealed |
 | `LS2003` | `LiteSpec.Layers` | Error | no | [architecture/webapi](../architecture/webapi.md) | WebApi uses an MVC controller |
 | `LS2004` | `LiteSpec.Layers` | Error | no | [architecture/persistence](../architecture/persistence.md) | Command handler writes through a persistence session directly |
@@ -84,16 +95,19 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `LS2103` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Type placed in a banned technical bucket folder |
 | `LS2104` | `LiteSpec.Layers` | Error | yes | [architecture/application](../architecture/application.md) | Module options class violates the Options contract |
 | `LS2105` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Payment processor vendor leaked into Domain or Application |
+| `LS2106` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Host project declares a persistence map or domain entity |
+| `LS2107` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Command handler dispatches across multiple aggregate mutations by discriminator |
 | `LS3001` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | Asynchronous method name lacks Async |
 | `LS3002` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | CancellationToken is not the last parameter |
 | `LS3003` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | File does not match its primary type |
 | `LS3004` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | Concrete class is not sealed |
-| `LS3005` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Class or struct declares a primary constructor |
+| `LS3005` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Type declares a primary constructor |
 | `LS3006` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Member or record exceeds parameter budget |
 | `LS3007` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Member exceeds nullable parameter budget |
 | `LS3008` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Member declares boolean trap parameters |
 | `LS3010` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Production type or folder uses a banned vague name |
 | `LS3011` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | Comment-only code file declares no types |
+| `LS3012` | `LiteSpec.Style` | Error | no | [architecture/analyzers](../architecture/analyzers.md) | DateTimeOffset identifier includes redundant Utc token |
 | `LS4001` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Test contains no assertion |
 | `LS4002` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Verification assembly uses a mocking framework or fake repository |
 | `LS4003` | `LiteSpec.Tests` | Error | no | [architecture/verification](../architecture/verification.md) | Proof exercises a shadow model or lacks a paired real-code property |

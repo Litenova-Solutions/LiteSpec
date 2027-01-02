@@ -2,6 +2,10 @@
 
 Say what this aggregate keeps track of, who depends on it and why it exists as one unit. A reader who has read nothing else should understand the aggregate from this paragraph.
 
+## Invariants
+
+Explains `invariants`. Optional. State each rule the aggregate always enforces and why it cannot be split or bypassed.
+
 ## Lifecycle
 
 Explains `states`, `transitions`. Say each state it can hold and what moves it from one state to the next.

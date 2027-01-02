@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -8,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Style;
 
-/// <summary>LS3005: a class or struct declares no primary constructor.</summary>
+/// <summary>LS3005: a class, struct, record, or record struct declares no primary constructor.</summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PrimaryConstructorAnalyzer : LayerAnalyzer
 {
@@ -20,7 +21,7 @@ public sealed class PrimaryConstructorAnalyzer : LayerAnalyzer
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) =>
-        layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
+        layer != ArchitectureLayer.None;
 
     /// <summary>
     ///     Registers the analysis actions for the primary constructor analyzer rule with the compilation
@@ -31,7 +32,11 @@ public sealed class PrimaryConstructorAnalyzer : LayerAnalyzer
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterSyntaxNodeAction(
-            c => AnalyzeType(c, scope), SyntaxKind.ClassDeclaration, SyntaxKind.StructDeclaration);
+            c => AnalyzeType(c, scope),
+            SyntaxKind.ClassDeclaration,
+            SyntaxKind.StructDeclaration,
+            SyntaxKind.RecordDeclaration,
+            SyntaxKind.RecordStructDeclaration);
     }
 
     /// <summary>Analyzes the type.</summary>
@@ -40,7 +45,7 @@ public sealed class PrimaryConstructorAnalyzer : LayerAnalyzer
     private static void AnalyzeType(SyntaxNodeAnalysisContext context, FileScope scope)
     {
         var type = (TypeDeclarationSyntax)context.Node;
-        if (!scope.AppliesTo(type.SyntaxTree))
+        if (IsGeneratedPath(type.SyntaxTree.FilePath) || !scope.AppliesTo(type.SyntaxTree))
         {
             return;
         }
@@ -52,5 +57,22 @@ public sealed class PrimaryConstructorAnalyzer : LayerAnalyzer
 
         context.ReportDiagnostic(Diagnostic.Create(
             Descriptors.LS3005, type.ParameterList.GetLocation(), type.Identifier.ValueText));
+    }
+
+    /// <summary>Returns true when the path belongs to a compiler or codegen output artifact; otherwise false.</summary>
+    /// <param name="filePath">The syntax tree file path.</param>
+    /// <returns>True for generated build artifacts; otherwise false.</returns>
+    private static bool IsGeneratedPath(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        var normalized = filePath!.Replace('\\', '/');
+        return normalized.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0
+            || normalized.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0
+            || normalized.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
+            || normalized.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
     }
 }

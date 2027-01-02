@@ -1,6 +1,6 @@
 {
-  "count": 492,
-  "roslynCount": 99,
+  "count": 506,
+  "roslynCount": 113,
   "cliCount": 393,
   "codeFixCount": 13,
   "rules": [
@@ -170,8 +170,8 @@
       "category": "LiteSpec.Domain",
       "severity": "Error",
       "title": "Switch leaves a sealed case to its discard arm",
-      "summary": "A switch over an abstract state or closed-set record gives every sealed case its own arm and keeps the discard arm for values outside the sealed set. The compiler does not check the switch, so a case left to the discard arm reaches it at run time.",
-      "guidance": "Switch on \u0027{0}\u0027 leaves \u0027{1}\u0027 to its discard arm; handle every sealed case explicitly",
+      "summary": "A switch over an abstract state or closed-set record gives every sealed case its own arm and throws (for example UnreachableException) in the discard arm instead of returning a fallback value. Switches in any production layer over closed abstract records implementing IDomainState or IValueObject are checked.",
+      "guidance": "Switch on \u0027{0}\u0027 {1}",
       "hasCodeFix": true,
       "analyzerClass": "ExhaustiveSwitchAnalyzer",
       "docPage": "architecture/domain"
@@ -210,7 +210,7 @@
       "category": "LiteSpec.Domain",
       "severity": "Error",
       "title": "Aggregate references another aggregate by object",
-      "summary": "An aggregate references another aggregate by its typed id only, never by object reference.",
+      "summary": "An aggregate references another aggregate by its typed id only, never by object reference. An IValueObject never holds an AggregateRoot or IEntity reference (directly or inside a collection).",
       "guidance": "\u0027{0}\u0027 is typed as \u0027{1}\u0027 of the \u0027{2}\u0027 aggregate; reference it by its typed id",
       "hasCodeFix": false,
       "analyzerClass": "AggregateReferenceAnalyzer",
@@ -313,6 +313,182 @@
       "docPage": "architecture/domain"
     },
     {
+      "id": "LS1029",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Domain or Contracts declares bare System.DateTime",
+      "summary": "Domain and Contracts code never declares bare System.DateTime on properties, fields, variables, parameters, return types, or nested type arguments. Use DateTimeOffset for UTC instants, DateOnly for calendar dates, and TimeOnly (with an explicit IANA timezone value object when needed) for wall-clock times. Static helper calls such as DateTime.DaysInMonth and DateTime.IsLeapYear remain allowed.",
+      "guidance": "\u0027{0}\u0027 is typed \u0027{1}\u0027; use DateTimeOffset for UTC instants, DateOnly for calendar dates, or TimeOnly for wall-clock times",
+      "hasCodeFix": false,
+      "analyzerClass": "BareDateTimeAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "internal sealed class OrderPlacedDomainEvent : IDomainEvent\n{\n    public required DateTime PlacedAt { get; init; }\n}",
+        "valid": "internal sealed class OrderPlacedDomainEvent : IDomainEvent\n{\n    public required DateTimeOffset PlacedAt { get; init; }\n    public required DateOnly InvoiceDate { get; init; }\n}"
+      }
+    },
+    {
+      "id": "LS1030",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Domain type declares a nullable property",
+      "summary": "Properties on AggregateRoot, IEntity, IValueObject, and IDomainState types are never typed Nullable\u003CT\u003E or T?. Model optional state and absent concepts with a closed polymorphic union or explicit lifecycle state.",
+      "guidance": "Property \u0027{0}\u0027 on \u0027{1}\u0027 is nullable; model optionality with a closed union or explicit state",
+      "hasCodeFix": false,
+      "analyzerClass": "DomainNullablePropertyAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "internal sealed class Order : AggregateRoot\u003COrderId\u003E\n{\n    public DateTimeOffset? CancelledAt { get; private set; }\n}",
+        "valid": "internal sealed class Order : AggregateRoot\u003COrderId\u003E\n{\n    public OrderState State { get; private set; }\n}"
+      }
+    },
+    {
+      "id": "LS1031",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Value object record breaks structural equality",
+      "summary": "IValueObject records holding collection properties must override Equals and GetHashCode explicitly. IValueObject records must not hold concrete non-record classes that do not override Equals(object?).",
+      "guidance": "\u0027{0}.{1}\u0027 {2}",
+      "hasCodeFix": false,
+      "analyzerClass": "ValueObjectEqualityAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "internal sealed record OrderAddress : IValueObject\n{\n    public IReadOnlyList\u003Cstring\u003E Lines { get; }\n}",
+        "valid": "internal sealed record OrderAddress : IValueObject\n{\n    public IReadOnlyList\u003Cstring\u003E Lines { get; }\n    public bool Equals(OrderAddress? other) =\u003E\n        other is not null \u0026\u0026 Lines.SequenceEqual(other.Lines);\n    public override int GetHashCode() =\u003E\n        Lines.Aggregate(0, (h, line) =\u003E HashCode.Combine(h, line));\n}"
+      }
+    },
+    {
+      "id": "LS1032",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Raw string check on closed-code property",
+      "summary": "Domain and Application code never calls Contains, StartsWith, or EndsWith on a closed-code .Code property and never compares .Code to a string literal outside the closed type itself.",
+      "guidance": "Raw string check \u0027{1}\u0027 on \u0027{0}.Code\u0027; match the closed type directly with pattern matching or typed members",
+      "hasCodeFix": false,
+      "analyzerClass": "ClosedCodeStringCheckAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "if (order.State.Code == \u0022confirmed\u0022)\n{\n    return true;\n}",
+        "valid": "if (order.State is OrderConfirmedState)\n{\n    return true;\n}"
+      }
+    },
+    {
+      "id": "LS1033",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Warning",
+      "title": "Format-invariant string or Regex in Domain model",
+      "summary": "Raw string properties matching format-invariant concepts (Iban, Email, EmailAddress, VatNumber, Currency, CurrencyCode, CountryCode, PostalCode, PhoneNumber, Url, Uri, Hash, Sha256, Sha256Hex, KvkNumber, Scope, ContentType, MediaType) belong in dedicated value objects. Move Regex and [GeneratedRegex] validation out of aggregate roots into IValueObject types.",
+      "guidance": "\u0027{0}\u0027 {1}",
+      "hasCodeFix": false,
+      "analyzerClass": "DomainPrimitiveObsessionAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "internal sealed class OrderBuyer : IValueObject\n{\n    public string EmailAddress { get; }\n}",
+        "valid": "internal sealed class OrderBuyer : IValueObject\n{\n    public EmailAddress Email { get; }\n}"
+      }
+    },
+    {
+      "id": "LS1034",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Warning",
+      "title": "Domain type declares too many boolean properties",
+      "summary": "Avoid flag bags in Domain: IValueObject types warn at 2 or more stored boolean auto-properties, and AggregateRoot or IEntity types warn at 3 or more. Pure expression-bodied computed getters remain exempt.",
+      "guidance": "\u0027{0}\u0027 declares {1} stored boolean auto-properties on a {2}; model distinct modes with a closed union or state",
+      "hasCodeFix": false,
+      "analyzerClass": "DomainBooleanPropertyTrapAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "internal sealed record OrderOptions : IValueObject\n{\n    public bool IsGiftWrapped { get; }\n    public bool RequiresSignature { get; }\n}",
+        "valid": "internal sealed record OrderDelivery : IValueObject\n{\n    public OrderDeliveryMode Mode { get; }\n}"
+      }
+    },
+    {
+      "id": "LS1035",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Domain concept folder structure is invalid",
+      "summary": "Organize Domain recursively by business concept: avoid 1-file concept folders outside fixed folders, move polymorphic IValueObject unions out of aggregate root folders into their own concept subfolder, keep at most one polymorphic IValueObject union per folder, and group indirect sub-value objects with their owning concept folder.",
+      "guidance": "{0}",
+      "hasCodeFix": false,
+      "analyzerClass": "DomainConceptFolderAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "// Domain/Receipts/Receipt.cs\n// Domain/Receipts/ReceiptFileMetadata.cs\n// Domain/Receipts/ReceiptMediaType.cs   (only used by ReceiptFileMetadata)\n// Domain/Receipts/ReceiptDate.cs        (abstract record : IValueObject)",
+        "valid": "// Domain/Receipts/Receipt.cs\n// Domain/Receipts/File/ReceiptFileMetadata.cs\n// Domain/Receipts/File/ReceiptMediaType.cs\n// Domain/Receipts/Date/ReceiptDate.cs"
+      }
+    },
+    {
+      "id": "LS1036",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Aggregate root declares a discriminator smell",
+      "summary": "Do not merge distinct aggregate roots behind a Kind, Type, Role, Category, or LegalForm discriminator. Split aggregates when a method throws on one variant or when a discriminator property is never read inside any behavioral or invariant method.",
+      "guidance": "\u0027{0}\u0027 {1}",
+      "hasCodeFix": false,
+      "analyzerClass": "AggregateDiscriminatorSmellAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "internal sealed class Invoice : AggregateRoot\u003CInvoiceId\u003E\n{\n    public InvoiceDocumentKind Kind { get; private set; }\n    public void MarkPaid()\n    {\n        if (Kind == InvoiceDocumentKind.CreditNote)\n            throw new InvalidOperationException(\u0022Credit notes cannot be paid.\u0022);\n    }\n}",
+        "valid": "internal sealed class Invoice : AggregateRoot\u003CInvoiceId\u003E\n{\n    public void MarkPaid() { /* invoice-only transition */ }\n}\ninternal sealed class CreditNote : AggregateRoot\u003CCreditNoteId\u003E\n{\n    public void ApplyToInvoice(InvoiceId invoiceId) { /* credit-note transition */ }\n}"
+      }
+    },
+    {
+      "id": "LS1037",
+      "engine": "roslyn",
+      "category": "LiteSpec.Layers",
+      "severity": "Error",
+      "title": "Command handler mutates multiple aggregate types",
+      "summary": "Each ICommandHandler mutates at most one aggregate root type. Atomic multi-instance writes of the same root type remain allowed; coordinate distinct aggregates with reactions or process orchestrators.",
+      "guidance": "Command handler \u0027{0}\u0027 mutates multiple aggregate types ({1}); keep one mutated aggregate root type per command handler",
+      "hasCodeFix": false,
+      "analyzerClass": "SingleAggregateMutationPerCommandAnalyzer",
+      "docPage": "architecture/application",
+      "examples": {
+        "invalid": "internal sealed class ConfirmReceiptCommandHandler : ICommandHandler\u003CConfirmReceiptCommand, Result\u003E\n{\n    public async Task\u003CResult\u003E HandleAsync(ConfirmReceiptCommand cmd, CancellationToken ct)\n    {\n        await _receipts.StoreAsync(receipt, ct);\n        await _expenses.StoreAsync(expense, ct);\n        return new Result();\n    }\n}",
+        "valid": "internal sealed class ConfirmReceiptCommandHandler : ICommandHandler\u003CConfirmReceiptCommand, Result\u003E\n{\n    public async Task\u003CResult\u003E HandleAsync(ConfirmReceiptCommand cmd, CancellationToken ct)\n    {\n        await _receipts.StoreAsync(receipt, ct);\n        return new Result();\n    }\n}"
+      }
+    },
+    {
+      "id": "LS1038",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Domain references an external non-BCL enum",
+      "summary": "Domain types and non-private signatures never expose raw enums from non-BCL namespaces. Model external closed sets as Domain IValueObject types.",
+      "guidance": "\u0027{0}\u0027 references external enum \u0027{1}\u0027 from namespace \u0027{2}\u0027; replace it with a Domain closed value object",
+      "hasCodeFix": false,
+      "analyzerClass": "ExternalEnumInDomainAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "using MyApp.Regulations;\ninternal sealed class Expense : AggregateRoot\u003CExpenseId\u003E\n{\n    public SystemAccountRole AccountRole { get; private set; }\n}",
+        "valid": "internal sealed class Expense : AggregateRoot\u003CExpenseId\u003E\n{\n    public AccountRoleCode AccountRole { get; private set; }\n}"
+      }
+    },
+    {
+      "id": "LS1039",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Aggregate mutating method is unreachable from Application or ModuleApi",
+      "summary": "Every public or internal mutating method on an AggregateRoot must be wired to an Application use-case handler or ModuleApi operation, or removed.",
+      "guidance": "Mutating method \u0027{0}.{1}\u0027 is never invoked from Application or ModuleApi",
+      "hasCodeFix": false,
+      "analyzerClass": "UnreachableAggregateMutationAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "// No handler in Application/ or ModuleApi/ calls ArchiveLegacy\ninternal sealed class Invoice : AggregateRoot\u003CInvoiceId\u003E\n{\n    public void ArchiveLegacy() =\u003E State = new InvoiceArchivedState();\n}",
+        "valid": "// Every mutating method on Invoice is called by an Application handler or removed.\ninternal sealed class ArchiveInvoiceCommandHandler : ICommandHandler\u003CArchiveInvoiceCommand, Result\u003E\n{\n    public Task\u003CResult\u003E HandleAsync(ArchiveInvoiceCommand cmd, CancellationToken ct)\n    {\n        invoice.Archive();\n        return Task.FromResult(new Result());\n    }\n}"
+      }
+    },
+    {
       "id": "LS2001",
       "engine": "roslyn",
       "category": "LiteSpec.Layers",
@@ -356,8 +532,8 @@
       "analyzerClass": "CommandPipelineAnalyzer",
       "docPage": "architecture/persistence",
       "examples": {
-        "invalid": "internal sealed class PlaceOrderCommandHandler(IDocumentSession session)\n{\n    public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =\u003E\n        session.StoreAsync(order, ct);\n}",
-        "valid": "internal sealed class PlaceOrderCommandHandler(IOrderRepository orders)\n{\n    public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =\u003E\n        orders.StoreAsync(order, ct);\n}"
+        "invalid": "internal sealed class PlaceOrderCommandHandler\n{\n    private readonly IDocumentSession _session;\n    public PlaceOrderCommandHandler(IDocumentSession session) { _session = session; }\n    public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =\u003E\n        _session.StoreAsync(order, ct);\n}",
+        "valid": "internal sealed class PlaceOrderCommandHandler\n{\n    private readonly IOrderRepository _orders;\n    public PlaceOrderCommandHandler(IOrderRepository orders) { _orders = orders; }\n    public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =\u003E\n        _orders.StoreAsync(order, ct);\n}"
       }
     },
     {
@@ -948,8 +1124,8 @@
       "analyzerClass": "QueryHandlerRepositoryInjectionAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "internal sealed class ListOrdersQueryHandler(IOrderRepository orders) { }",
-        "valid": "internal sealed class ListOrdersQueryHandler(IReadSession readSession) { }"
+        "invalid": "internal sealed class ListOrdersQueryHandler\n{\n    private readonly IOrderRepository _orders;\n    public ListOrdersQueryHandler(IOrderRepository orders) { _orders = orders; }\n}",
+        "valid": "internal sealed class ListOrdersQueryHandler\n{\n    private readonly IReadSession _readSession;\n    public ListOrdersQueryHandler(IReadSession readSession) { _readSession = readSession; }\n}"
       }
     },
     {
@@ -964,8 +1140,8 @@
       "analyzerClass": "ContextLoaderRetiredAnalyzer",
       "docPage": "architecture/application",
       "examples": {
-        "invalid": "internal sealed class ConfirmOrderCommandHandler(IMessageContext\u003CConfirmContext\u003E context) { }",
-        "valid": "internal sealed class ConfirmOrderCommandHandler(IOrderRepository orders, TimeProvider clock) { }"
+        "invalid": "internal sealed class ConfirmOrderCommandHandler\n{\n    private readonly IMessageContext\u003CConfirmContext\u003E _context;\n    public ConfirmOrderCommandHandler(IMessageContext\u003CConfirmContext\u003E context) { _context = context; }\n}",
+        "valid": "internal sealed class ConfirmOrderCommandHandler\n{\n    private readonly IOrderRepository _orders;\n    private readonly TimeProvider _clock;\n    public ConfirmOrderCommandHandler(IOrderRepository orders, TimeProvider clock)\n    {\n        _orders = orders;\n        _clock = clock;\n    }\n}"
       }
     },
     {
@@ -1014,6 +1190,38 @@
       "examples": {
         "invalid": "// Domain/Payments/StripeChargeReference.cs\ninternal sealed record StripeChargeReference { public string ChargeId { get; init; } = string.Empty; }",
         "valid": "// Domain/Payments/PaymentExternalReference.cs\ninternal sealed record PaymentExternalReference : IValueObject\n{\n    public PaymentProvider Provider { get; }\n    public string ExternalId { get; }\n}"
+      }
+    },
+    {
+      "id": "LS2106",
+      "engine": "roslyn",
+      "category": "LiteSpec.Layers",
+      "severity": "Error",
+      "title": "Host project declares a persistence map or domain entity",
+      "summary": "Host composition projects (*.WebApi, *.Api, *.Host, *.Worker) wire modules together and never declare IDocumentMap\u003CT\u003E, ITableMap\u003CT\u003E, IAggregateRoot, or IEntity types.",
+      "guidance": "Host type \u0027{0}\u0027 implements \u0027{1}\u0027; move persistence maps and domain entities into their owning module",
+      "hasCodeFix": false,
+      "analyzerClass": "HostDomainPersistenceAnalyzer",
+      "docPage": "architecture/application",
+      "examples": {
+        "invalid": "// Hosts/App.WebApi/Persistence/OrderDocumentMap.cs\ninternal sealed class OrderDocumentMap : IDocumentMap\u003COrder\u003E { }",
+        "valid": "// Modules/Ordering/App.Ordering/Infrastructure/Persistence/Orders/OrderDocumentMap.cs\ninternal sealed partial class OrderDocumentMap : IDocumentMap\u003COrder\u003E { }"
+      }
+    },
+    {
+      "id": "LS2107",
+      "engine": "roslyn",
+      "category": "LiteSpec.Layers",
+      "severity": "Error",
+      "title": "Command handler dispatches across multiple aggregate mutations by discriminator",
+      "summary": "Avoid status-dispatcher command bags that switch on *Status, *Kind, *Action, *Mode, *Operation, or *Type to call 3 or more distinct mutating aggregate methods. Create one command per business action.",
+      "guidance": "Command handler \u0027{0}\u0027 switches on discriminator \u0027{1}\u0027 across {2} distinct aggregate mutations; split into explicit vertical-slice commands",
+      "hasCodeFix": false,
+      "analyzerClass": "CommandDiscriminatorDispatchAnalyzer",
+      "docPage": "architecture/application",
+      "examples": {
+        "invalid": "internal sealed class UpdateOrderCommandHandler : ICommandHandler\u003CUpdateOrderCommand, Result\u003E\n{\n    public Task\u003CResult\u003E HandleAsync(UpdateOrderCommand cmd, CancellationToken ct) =\u003E\n        cmd.Action switch\n        {\n            \u0022confirm\u0022 =\u003E Call(order.Confirm),\n            \u0022cancel\u0022 =\u003E Call(order.Cancel),\n            \u0022refund\u0022 =\u003E Call(order.Refund),\n            _ =\u003E throw new UnreachableException(),\n        };\n}",
+        "valid": "// Split into ConfirmOrderCommandHandler, CancelOrderCommandHandler, and RefundOrderCommandHandler.\ninternal sealed class ConfirmOrderCommandHandler : ICommandHandler\u003CConfirmOrderCommand, Result\u003E\n{\n    public Task\u003CResult\u003E HandleAsync(ConfirmOrderCommand cmd, CancellationToken ct) { order.Confirm(); ... }\n}"
       }
     },
     {
@@ -1069,12 +1277,16 @@
       "engine": "roslyn",
       "category": "LiteSpec.Style",
       "severity": "Error",
-      "title": "Class or struct declares a primary constructor",
-      "summary": "Classes and structs state their state with private readonly fields and an explicit constructor. Positional records stay allowed for immutable data.",
-      "guidance": "\u0027{0}\u0027 declares a primary constructor; declare private readonly fields and an explicit constructor",
+      "title": "Type declares a primary constructor",
+      "summary": "Classes, structs, records, and record structs do not declare primary constructors across production or verification code; use explicit properties or private readonly fields and an explicit constructor.",
+      "guidance": "\u0027{0}\u0027 declares a primary constructor; declare explicit properties or private readonly fields and an explicit constructor",
       "hasCodeFix": false,
       "analyzerClass": "PrimaryConstructorAnalyzer",
-      "docPage": "architecture/analyzers"
+      "docPage": "architecture/analyzers",
+      "examples": {
+        "invalid": "internal sealed class OrderHandler(IOrderRepository orders) { }\ninternal sealed record OrderConfirmedState(DateTimeOffset ConfirmedAt) : OrderState;",
+        "valid": "internal sealed class OrderHandler\n{\n    private readonly IOrderRepository _orders;\n    public OrderHandler(IOrderRepository orders) { _orders = orders; }\n}\n\ninternal sealed record OrderConfirmedState : OrderState\n{\n    public OrderConfirmedState(DateTimeOffset confirmedAt) { ConfirmedAt = confirmedAt; }\n    public DateTimeOffset ConfirmedAt { get; }\n}"
+      }
     },
     {
       "id": "LS3006",
@@ -1082,7 +1294,7 @@
       "category": "LiteSpec.Style",
       "severity": "Error",
       "title": "Member or record exceeds parameter budget",
-      "summary": "Ordinary methods and non-DI constructors take at most 5 parameters (excluding CancellationToken), positional records at most 6, and AggregateRoot static creation factories at most 9.",
+      "summary": "Ordinary methods and non-DI constructors take at most 5 parameters (excluding CancellationToken), waived positional records at most 6, and AggregateRoot static creation factories at most 9.",
       "guidance": "\u0027{0}\u0027 declares {1} parameters, exceeding the maximum of {2}; group related values into cohesive sub-records or value objects",
       "hasCodeFix": false,
       "analyzerClass": "ParameterBudgetAnalyzer",
@@ -1138,6 +1350,22 @@
       "examples": {
         "invalid": "// Placeholder file with comments only and zero type declarations.",
         "valid": "// Delete unused files rather than leaving empty comment husks in source trees."
+      }
+    },
+    {
+      "id": "LS3012",
+      "engine": "roslyn",
+      "category": "LiteSpec.Style",
+      "severity": "Error",
+      "title": "DateTimeOffset identifier includes redundant Utc token",
+      "summary": "Every DateTimeOffset in LiteSpec represents a UTC instant by convention, so properties, fields, and parameters typed DateTimeOffset or DateTimeOffset? omit redundant \u0027Utc\u0027 word tokens (for example CreatedAt instead of CreatedAtUtc).",
+      "guidance": "\u0027{0}\u0027 is typed DateTimeOffset and includes a \u0027Utc\u0027 token; name instants without a \u0027Utc\u0027 suffix (such as \u0027*At\u0027)",
+      "hasCodeFix": false,
+      "analyzerClass": "UtcTimestampSuffixAnalyzer",
+      "docPage": "architecture/analyzers",
+      "examples": {
+        "invalid": "public required DateTimeOffset CreatedAtUtc { get; init; }\npublic void Confirm(DateTimeOffset confirmedAtUtc) =\u003E ConfirmedAt = confirmedAtUtc;",
+        "valid": "public required DateTimeOffset CreatedAt { get; init; }\npublic void Confirm(DateTimeOffset confirmedAt) =\u003E ConfirmedAt = confirmedAt;"
       }
     },
     {
@@ -1217,7 +1445,7 @@
       "docPage": "architecture/verification",
       "examples": {
         "invalid": "[Test]\npublic async ValueTask SpinsUpPerTestContainerAsync()\n{\n    await using var container = new PostgreSqlBuilder().Build();\n    await container.StartAsync();\n}",
-        "valid": "public sealed class OrderingDatabaseFixture(PostgresServer server)\n    : PostgresTemplate\u003COrderingDbState\u003E(server) { }"
+        "valid": "public sealed class OrderingDatabaseFixture : PostgresTemplate\u003COrderingDbState\u003E\n{\n    public OrderingDatabaseFixture(PostgresServer server) : base(server) { }\n}"
       }
     },
     {

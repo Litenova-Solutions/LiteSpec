@@ -46,6 +46,10 @@ Build only what the specification states. Never delete, skip, or weaken a `LiteV
 
 Author Domain, Application, Options, LitePersist maps and repositories, vertical-slice WebApi endpoints, and `LiteVerify` suites cleanly following `litespec-domain-design`, `litespec-application-design`, and `litespec-verification-design`. Run `litespec sync` after YAML changes to format records at 88 columns, regenerate deterministic constants, and refresh `AGENTS.md`, `.agents/rules/`, and `.agents/skills/`.
 
+### Aggregate Boundary Checkpoint
+
+Before creating a new aggregate or adding any `*Kind`, `*Type`, `*Role`, or `*LegalForm` discriminator, verify the Five-Question Aggregate Split Gate and the Three-Tier VO Sharing Rule in `litespec-domain-design`, and record `states`, `invariants`, and `excludes` in `.litespec/.../aggregate.yaml`.
+
 An authorized structural or UX redesign updates `.litespec/` records, contracts, code, and proving tests together in one change.
 
 `references/commands.md` lists every command form.

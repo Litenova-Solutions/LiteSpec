@@ -248,6 +248,97 @@ public sealed class RuleCodeFixAndFastPathVerification
         Expect.That(moduleDiags.Any(d => d.Id == "LS2020")).IsTrue();
     }
 
+    /// <summary>Verifies LS2020 handles CompilationReference like PortableExecutableReference: exempting Rulebooks and non-Modules projects while still flagging Modules types outside Contracts.</summary>
+    /// <returns>A task representing the asynchronous verification.</returns>
+    [Test]
+    public static async Task ModuleBoundary_CompilationReferenceExemptsNonModulesAndStillCatchesModulesAsync()
+    {
+        var baseRefs = MetadataReferences();
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+
+        const string regulationSource = """
+            namespace Storefront.Regulations.Tax;
+            public sealed class TaxRateRule { }
+            """;
+
+        const string supportSource = """
+            namespace Storefront.Support.Formatting;
+            public sealed class CurrencyFormatter { }
+            """;
+
+        const string catalogDomainSource = """
+            namespace Storefront.Catalog.Domain.Products;
+            public sealed class ProductAggregate { }
+            """;
+
+        var regulationsCompilation = CSharpCompilation.Create(
+            "Storefront.Regulations",
+            [CSharpSyntaxTree.ParseText(regulationSource, path: "/repo/apps/api/Rulebooks/Regulations/Storefront.Regulations/Tax/TaxRateRule.cs")],
+            baseRefs,
+            options);
+
+        var supportCompilation = CSharpCompilation.Create(
+            "Storefront.Support",
+            [CSharpSyntaxTree.ParseText(supportSource, path: "/repo/apps/api/Libraries/Storefront.Support/Formatting/CurrencyFormatter.cs")],
+            baseRefs,
+            options);
+
+        var catalogCompilation = CSharpCompilation.Create(
+            "Storefront.Catalog",
+            [CSharpSyntaxTree.ParseText(catalogDomainSource, path: "/repo/apps/api/Modules/Catalog/Storefront.Catalog/Domain/Products/ProductAggregate.cs")],
+            baseRefs,
+            options);
+
+        const string taxesUsingRegulations = """
+            using Storefront.Regulations.Tax;
+            namespace Storefront.Taxes.Application.Rates;
+            internal sealed class CalculateTaxHandler
+            {
+                public TaxRateRule? Rule { get; init; }
+            }
+            """;
+
+        const string taxesUsingSupport = """
+            using Storefront.Support.Formatting;
+            namespace Storefront.Taxes.Application.Rates;
+            internal sealed class FormatTaxHandler
+            {
+                public CurrencyFormatter? Formatter { get; init; }
+            }
+            """;
+
+        const string taxesUsingCatalogDomain = """
+            using Storefront.Catalog.Domain.Products;
+            namespace Storefront.Taxes.Application.Rates;
+            internal sealed class InspectProductHandler
+            {
+                public ProductAggregate? Product { get; init; }
+            }
+            """;
+
+        var regulationDiags = await RunAnalyzersAsync(
+            [(taxesUsingRegulations, "/repo/apps/api/Modules/Taxes/Storefront.Taxes/Application/Rates/CalculateTaxHandler.cs")],
+            [new ModuleBoundaryAnalyzer()],
+            assemblyName: "Storefront.Taxes",
+            extraReferences: [regulationsCompilation.ToMetadataReference()]).ConfigureAwait(false);
+
+        var supportDiags = await RunAnalyzersAsync(
+            [(taxesUsingSupport, "/repo/apps/api/Modules/Taxes/Storefront.Taxes/Application/Rates/FormatTaxHandler.cs")],
+            [new ModuleBoundaryAnalyzer()],
+            assemblyName: "Storefront.Taxes",
+            extraReferences: [supportCompilation.ToMetadataReference()]).ConfigureAwait(false);
+
+        var catalogDiags = await RunAnalyzersAsync(
+            [(taxesUsingCatalogDomain, "/repo/apps/api/Modules/Taxes/Storefront.Taxes/Application/Rates/InspectProductHandler.cs")],
+            [new ModuleBoundaryAnalyzer()],
+            assemblyName: "Storefront.Taxes",
+            extraReferences: [catalogCompilation.ToMetadataReference()]).ConfigureAwait(false);
+
+        Expect.That(regulationDiags.Any(d => d.Id == "LS2020")).IsFalse();
+        Expect.That(supportDiags.Any(d => d.Id == "LS2020")).IsFalse();
+        Expect.That(catalogDiags.Any(d => d.Id == "LS2020")).IsTrue();
+    }
+
     /// <summary>Verifies that <c>ModuleApi/</c> adapters and <c>*.Contracts</c> operations pass cleanly when cohesive and fail loud on boundary violations.</summary>
     /// <returns>A task representing the asynchronous verification.</returns>
     [Test]

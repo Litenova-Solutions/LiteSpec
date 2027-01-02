@@ -60,7 +60,7 @@ internal sealed class Order : AggregateRoot<OrderId>
 }
 ```
 
-Roslyn rules `LS1001` through `LS1028` verify purity, private value object constructors, sealed states, typed IDs, and deterministic inputs on every build.
+Roslyn rules `LS1001` through `LS1035` verify purity, private value object constructors, sealed states, throwing switch discard arms, zero nullable properties, value object equality, recursive concept-folder organization (`LS1035`), typed IDs, temporal types, and deterministic inputs on every build.
 
 ## 3. Write the Thin Application Slice
 

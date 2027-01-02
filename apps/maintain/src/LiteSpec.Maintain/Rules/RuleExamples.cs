@@ -78,6 +78,180 @@ internal static class RuleExamples
                 public static OrderReference Create(string value) => new(value.Trim());
             }
             """),
+        ["LS1029"] = new(
+            """
+            internal sealed class OrderPlacedDomainEvent : IDomainEvent
+            {
+                public required DateTime PlacedAt { get; init; }
+            }
+            """,
+            """
+            internal sealed class OrderPlacedDomainEvent : IDomainEvent
+            {
+                public required DateTimeOffset PlacedAt { get; init; }
+                public required DateOnly InvoiceDate { get; init; }
+            }
+            """),
+        ["LS1030"] = new(
+            """
+            internal sealed class Order : AggregateRoot<OrderId>
+            {
+                public DateTimeOffset? CancelledAt { get; private set; }
+            }
+            """,
+            """
+            internal sealed class Order : AggregateRoot<OrderId>
+            {
+                public OrderState State { get; private set; }
+            }
+            """),
+        ["LS1031"] = new(
+            """
+            internal sealed record OrderAddress : IValueObject
+            {
+                public IReadOnlyList<string> Lines { get; }
+            }
+            """,
+            """
+            internal sealed record OrderAddress : IValueObject
+            {
+                public IReadOnlyList<string> Lines { get; }
+                public bool Equals(OrderAddress? other) =>
+                    other is not null && Lines.SequenceEqual(other.Lines);
+                public override int GetHashCode() =>
+                    Lines.Aggregate(0, (h, line) => HashCode.Combine(h, line));
+            }
+            """),
+        ["LS1032"] = new(
+            """
+            if (order.State.Code == "confirmed")
+            {
+                return true;
+            }
+            """,
+            """
+            if (order.State is OrderConfirmedState)
+            {
+                return true;
+            }
+            """),
+        ["LS1033"] = new(
+            """
+            internal sealed class OrderBuyer : IValueObject
+            {
+                public string EmailAddress { get; }
+            }
+            """,
+            """
+            internal sealed class OrderBuyer : IValueObject
+            {
+                public EmailAddress Email { get; }
+            }
+            """),
+        ["LS1034"] = new(
+            """
+            internal sealed record OrderOptions : IValueObject
+            {
+                public bool IsGiftWrapped { get; }
+                public bool RequiresSignature { get; }
+            }
+            """,
+            """
+            internal sealed record OrderDelivery : IValueObject
+            {
+                public OrderDeliveryMode Mode { get; }
+            }
+            """),
+        ["LS1035"] = new(
+            """
+            // Domain/Receipts/Receipt.cs
+            // Domain/Receipts/ReceiptFileMetadata.cs
+            // Domain/Receipts/ReceiptMediaType.cs   (only used by ReceiptFileMetadata)
+            // Domain/Receipts/ReceiptDate.cs        (abstract record : IValueObject)
+            """,
+            """
+            // Domain/Receipts/Receipt.cs
+            // Domain/Receipts/File/ReceiptFileMetadata.cs
+            // Domain/Receipts/File/ReceiptMediaType.cs
+            // Domain/Receipts/Date/ReceiptDate.cs
+            """),
+        ["LS1036"] = new(
+            """
+            internal sealed class Invoice : AggregateRoot<InvoiceId>
+            {
+                public InvoiceDocumentKind Kind { get; private set; }
+                public void MarkPaid()
+                {
+                    if (Kind == InvoiceDocumentKind.CreditNote)
+                        throw new InvalidOperationException("Credit notes cannot be paid.");
+                }
+            }
+            """,
+            """
+            internal sealed class Invoice : AggregateRoot<InvoiceId>
+            {
+                public void MarkPaid() { /* invoice-only transition */ }
+            }
+            internal sealed class CreditNote : AggregateRoot<CreditNoteId>
+            {
+                public void ApplyToInvoice(InvoiceId invoiceId) { /* credit-note transition */ }
+            }
+            """),
+        ["LS1037"] = new(
+            """
+            internal sealed class ConfirmReceiptCommandHandler : ICommandHandler<ConfirmReceiptCommand, Result>
+            {
+                public async Task<Result> HandleAsync(ConfirmReceiptCommand cmd, CancellationToken ct)
+                {
+                    await _receipts.StoreAsync(receipt, ct);
+                    await _expenses.StoreAsync(expense, ct);
+                    return new Result();
+                }
+            }
+            """,
+            """
+            internal sealed class ConfirmReceiptCommandHandler : ICommandHandler<ConfirmReceiptCommand, Result>
+            {
+                public async Task<Result> HandleAsync(ConfirmReceiptCommand cmd, CancellationToken ct)
+                {
+                    await _receipts.StoreAsync(receipt, ct);
+                    return new Result();
+                }
+            }
+            """),
+        ["LS1038"] = new(
+            """
+            using MyApp.Regulations;
+            internal sealed class Expense : AggregateRoot<ExpenseId>
+            {
+                public SystemAccountRole AccountRole { get; private set; }
+            }
+            """,
+            """
+            internal sealed class Expense : AggregateRoot<ExpenseId>
+            {
+                public AccountRoleCode AccountRole { get; private set; }
+            }
+            """),
+        ["LS1039"] = new(
+            """
+            // No handler in Application/ or ModuleApi/ calls ArchiveLegacy
+            internal sealed class Invoice : AggregateRoot<InvoiceId>
+            {
+                public void ArchiveLegacy() => State = new InvoiceArchivedState();
+            }
+            """,
+            """
+            // Every mutating method on Invoice is called by an Application handler or removed.
+            internal sealed class ArchiveInvoiceCommandHandler : ICommandHandler<ArchiveInvoiceCommand, Result>
+            {
+                public Task<Result> HandleAsync(ArchiveInvoiceCommand cmd, CancellationToken ct)
+                {
+                    invoice.Archive();
+                    return Task.FromResult(new Result());
+                }
+            }
+            """),
         ["LS2001"] = new(
             """
             public class PlaceOrderCommandHandler : ICommandHandler<PlaceOrderCommand, PlaceOrderCommandResult> { }
@@ -99,17 +273,21 @@ internal static class RuleExamples
             """),
         ["LS2004"] = new(
             """
-            internal sealed class PlaceOrderCommandHandler(IDocumentSession session)
+            internal sealed class PlaceOrderCommandHandler
             {
+                private readonly IDocumentSession _session;
+                public PlaceOrderCommandHandler(IDocumentSession session) { _session = session; }
                 public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =>
-                    session.StoreAsync(order, ct);
+                    _session.StoreAsync(order, ct);
             }
             """,
             """
-            internal sealed class PlaceOrderCommandHandler(IOrderRepository orders)
+            internal sealed class PlaceOrderCommandHandler
             {
+                private readonly IOrderRepository _orders;
+                public PlaceOrderCommandHandler(IOrderRepository orders) { _orders = orders; }
                 public Task HandleAsync(PlaceOrderCommand command, CancellationToken ct) =>
-                    orders.StoreAsync(order, ct);
+                    _orders.StoreAsync(order, ct);
             }
             """),
         ["LS2018"] = new(
@@ -189,17 +367,38 @@ internal static class RuleExamples
             """),
         ["LS2101"] = new(
             """
-            internal sealed class ListOrdersQueryHandler(IOrderRepository orders) { }
+            internal sealed class ListOrdersQueryHandler
+            {
+                private readonly IOrderRepository _orders;
+                public ListOrdersQueryHandler(IOrderRepository orders) { _orders = orders; }
+            }
             """,
             """
-            internal sealed class ListOrdersQueryHandler(IReadSession readSession) { }
+            internal sealed class ListOrdersQueryHandler
+            {
+                private readonly IReadSession _readSession;
+                public ListOrdersQueryHandler(IReadSession readSession) { _readSession = readSession; }
+            }
             """),
         ["LS2102"] = new(
             """
-            internal sealed class ConfirmOrderCommandHandler(IMessageContext<ConfirmContext> context) { }
+            internal sealed class ConfirmOrderCommandHandler
+            {
+                private readonly IMessageContext<ConfirmContext> _context;
+                public ConfirmOrderCommandHandler(IMessageContext<ConfirmContext> context) { _context = context; }
+            }
             """,
             """
-            internal sealed class ConfirmOrderCommandHandler(IOrderRepository orders, TimeProvider clock) { }
+            internal sealed class ConfirmOrderCommandHandler
+            {
+                private readonly IOrderRepository _orders;
+                private readonly TimeProvider _clock;
+                public ConfirmOrderCommandHandler(IOrderRepository orders, TimeProvider clock)
+                {
+                    _orders = orders;
+                    _clock = clock;
+                }
+            }
             """),
         ["LS2103"] = new(
             """
@@ -243,12 +442,51 @@ internal static class RuleExamples
                 public string ExternalId { get; }
             }
             """),
+        ["LS2106"] = new(
+            """
+            // Hosts/App.WebApi/Persistence/OrderDocumentMap.cs
+            internal sealed class OrderDocumentMap : IDocumentMap<Order> { }
+            """,
+            """
+            // Modules/Ordering/App.Ordering/Infrastructure/Persistence/Orders/OrderDocumentMap.cs
+            internal sealed partial class OrderDocumentMap : IDocumentMap<Order> { }
+            """),
+        ["LS2107"] = new(
+            """
+            internal sealed class UpdateOrderCommandHandler : ICommandHandler<UpdateOrderCommand, Result>
+            {
+                public Task<Result> HandleAsync(UpdateOrderCommand cmd, CancellationToken ct) =>
+                    cmd.Action switch
+                    {
+                        "confirm" => Call(order.Confirm),
+                        "cancel" => Call(order.Cancel),
+                        "refund" => Call(order.Refund),
+                        _ => throw new UnreachableException(),
+                    };
+            }
+            """,
+            """
+            // Split into ConfirmOrderCommandHandler, CancelOrderCommandHandler, and RefundOrderCommandHandler.
+            internal sealed class ConfirmOrderCommandHandler : ICommandHandler<ConfirmOrderCommand, Result>
+            {
+                public Task<Result> HandleAsync(ConfirmOrderCommand cmd, CancellationToken ct) { order.Confirm(); ... }
+            }
+            """),
         ["LS3011"] = new(
             """
             // Placeholder file with comments only and zero type declarations.
             """,
             """
             // Delete unused files rather than leaving empty comment husks in source trees.
+            """),
+        ["LS3012"] = new(
+            """
+            public required DateTimeOffset CreatedAtUtc { get; init; }
+            public void Confirm(DateTimeOffset confirmedAtUtc) => ConfirmedAt = confirmedAtUtc;
+            """,
+            """
+            public required DateTimeOffset CreatedAt { get; init; }
+            public void Confirm(DateTimeOffset confirmedAt) => ConfirmedAt = confirmedAt;
             """),
         ["LS4001"] = new(
             """
@@ -322,6 +560,24 @@ internal static class RuleExamples
                 Expect.That(clock.GetUtcNow().Minute).IsEqualTo(5);
             }
             """),
+        ["LS3005"] = new(
+            """
+            internal sealed class OrderHandler(IOrderRepository orders) { }
+            internal sealed record OrderConfirmedState(DateTimeOffset ConfirmedAt) : OrderState;
+            """,
+            """
+            internal sealed class OrderHandler
+            {
+                private readonly IOrderRepository _orders;
+                public OrderHandler(IOrderRepository orders) { _orders = orders; }
+            }
+
+            internal sealed record OrderConfirmedState : OrderState
+            {
+                public OrderConfirmedState(DateTimeOffset confirmedAt) { ConfirmedAt = confirmedAt; }
+                public DateTimeOffset ConfirmedAt { get; }
+            }
+            """),
         ["LS4005"] = new(
             """
             [Test]
@@ -332,8 +588,10 @@ internal static class RuleExamples
             }
             """,
             """
-            public sealed class OrderingDatabaseFixture(PostgresServer server)
-                : PostgresTemplate<OrderingDbState>(server) { }
+            public sealed class OrderingDatabaseFixture : PostgresTemplate<OrderingDbState>
+            {
+                public OrderingDatabaseFixture(PostgresServer server) : base(server) { }
+            }
             """),
         ["LS4007"] = new(
             """
