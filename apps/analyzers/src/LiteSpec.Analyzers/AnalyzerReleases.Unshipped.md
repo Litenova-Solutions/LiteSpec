@@ -20,6 +20,8 @@ LS1040 | LiteSpec.Domain | Error | Descriptors
 LS2106 | LiteSpec.Layers | Error | Descriptors
 LS2107 | LiteSpec.Layers | Error | Descriptors
 LS2108 | LiteSpec.Layers | Error | Descriptors
+LS2109 | LiteSpec.Layers | Error | Descriptors
+LS2110 | LiteSpec.Layers | Error | Descriptors
 LS3012 | LiteSpec.Style | Error | Descriptors
 
 ### Removed Rules

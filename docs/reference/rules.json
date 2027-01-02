@@ -1,6 +1,6 @@
 {
-  "count": 508,
-  "roslynCount": 115,
+  "count": 510,
+  "roslynCount": 117,
   "cliCount": 393,
   "codeFixCount": 13,
   "rules": [
@@ -1118,7 +1118,7 @@
       "category": "LiteSpec.Layers",
       "severity": "Error",
       "title": "Handler exceeds thin orchestration budget",
-      "summary": "Command and query handlers stay thin: at most 20 executable statements, cyclomatic complexity at most 4, and zero imperative loops.",
+      "summary": "Command and query handlers stay thin: at most 20 executable statements, cyclomatic complexity at most 4, zero imperative loops across entry and helper methods, and no private Domain-assembly helpers smuggled into ICommandHandler.",
       "guidance": "Handler \u0027{0}\u0027 {1}; move business logic into Domain aggregates/policies or read projections",
       "hasCodeFix": false,
       "analyzerClass": "HandlerOrchestrationBudgetAnalyzer",
@@ -1254,6 +1254,38 @@
       "examples": {
         "invalid": "internal sealed partial class OrderDocumentMap : IDocumentMap\u003COrder\u003E\n{\n    public void Configure(DocumentBuilder\u003COrder\u003E order)\n    {\n        order.ToTable(\u0022orders\u0022, schema: \u0022ordering\u0022)\n            .Column(\u0022state_code\u0022, static o =\u003E o.State.Code);\n    }\n}",
         "valid": "internal sealed partial class OrderDocumentMap : IDocumentMap\u003COrder\u003E\n{\n    public void Configure(DocumentBuilder\u003COrder\u003E order)\n    {\n        order.ToTable(OrderingPersistenceSchema.OrdersTable, schema: OrderingPersistenceSchema.SchemaName)\n            .Column(OrderingPersistenceSchema.Columns.StateCode, static o =\u003E o.State.Code);\n    }\n}"
+      }
+    },
+    {
+      "id": "LS2109",
+      "engine": "roslyn",
+      "category": "LiteSpec.Layers",
+      "severity": "Error",
+      "title": "Command handler throws Domain invariant exception directly",
+      "summary": "ICommandHandler classes orchestrate repositories and Domain calls rather than validating Domain invariants inline. Only lookup and conflict guards (*NotFoundDomainException, *AlreadyExists*, *AlreadySubmitted*, *Duplicate*, *Conflict*) may be thrown directly from a command handler.",
+      "guidance": "Command handler \u0027{0}\u0027 throws \u0027{1}\u0027 directly; enforce this invariant inside a Domain aggregate, value object factory, or port adapter",
+      "hasCodeFix": false,
+      "analyzerClass": "CommandHandlerDomainExceptionAnalyzer",
+      "docPage": "architecture/application",
+      "examples": {
+        "invalid": "internal sealed class CreateSupplierCommandHandler : ICommandHandler\u003CCreateSupplierCommand, Result\u003E\n{\n    public Task\u003CResult\u003E HandleAsync(CreateSupplierCommand cmd, CancellationToken ct)\n    {\n        if (!DisplayName.TryParse(cmd.Name, out var name))\n            throw new SupplierInvalidNameDomainException();\n        var supplier = Supplier.Create(SupplierId.New(), name);\n        _suppliers.Store(supplier);\n        return Task.FromResult(new Result());\n    }\n}",
+        "valid": "internal sealed class CreateSupplierCommandHandler : ICommandHandler\u003CCreateSupplierCommand, Result\u003E\n{\n    public Task\u003CResult\u003E HandleAsync(CreateSupplierCommand cmd, CancellationToken ct)\n    {\n        var supplier = Supplier.Create(SupplierId.New(), cmd.Name);\n        _suppliers.Store(supplier);\n        return Task.FromResult(new Result());\n    }\n}"
+      }
+    },
+    {
+      "id": "LS2110",
+      "engine": "roslyn",
+      "category": "LiteSpec.Layers",
+      "severity": "Error",
+      "title": "Command handler invokes multiple distinct mutating methods on one aggregate",
+      "summary": "Calling two or more distinct mutating methods on the same aggregate instance inside one ICommandHandler risks partial in-memory mutation if a later invariant fails. Expose one cohesive aggregate method that validates all invariants before mutating state.",
+      "guidance": "Command handler \u0027{0}\u0027 invokes multiple distinct mutating methods ({2}) on aggregate \u0027{1}\u0027; combine them into one cohesive atomic aggregate method",
+      "hasCodeFix": false,
+      "analyzerClass": "CommandHandlerMultipleAggregateMutationsAnalyzer",
+      "docPage": "architecture/application",
+      "examples": {
+        "invalid": "internal sealed class UpdateBusinessCommandHandler : ICommandHandler\u003CUpdateBusinessCommand, Result\u003E\n{\n    public async Task\u003CResult\u003E HandleAsync(UpdateBusinessCommand cmd, CancellationToken ct)\n    {\n        var business = await _businesses.GetByIdAsync(cmd.BusinessId, ct);\n        business.UpdateIdentity(cmd.LegalName, cmd.TradeName, address);\n        business.UpdateTaxProfile(taxSettings, invoicingDefaults, legalFormProfile, _clock.GetUtcNow());\n        _businesses.Store(business);\n        return new Result();\n    }\n}",
+        "valid": "internal sealed class UpdateBusinessCommandHandler : ICommandHandler\u003CUpdateBusinessCommand, Result\u003E\n{\n    public async Task\u003CResult\u003E HandleAsync(UpdateBusinessCommand cmd, CancellationToken ct)\n    {\n        var business = await _businesses.GetByIdAsync(cmd.BusinessId, ct);\n        business.UpdateProfile(update, _clock.GetUtcNow());\n        _businesses.Store(business);\n        return new Result();\n    }\n}"
       }
     },
     {

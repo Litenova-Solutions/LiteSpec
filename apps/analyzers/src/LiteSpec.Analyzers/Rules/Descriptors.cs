@@ -550,7 +550,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2100 = Create("LS2100", LayersCategory, ApplicationGuide,
         "Handler exceeds thin orchestration budget",
         "Handler '{0}' {1}; move business logic into Domain aggregates/policies or read projections",
-        "Command and query handlers stay thin: at most 20 executable statements, cyclomatic complexity at most 4, and zero imperative loops.");
+        "Command and query handlers stay thin: at most 20 executable statements, cyclomatic complexity at most 4, zero imperative loops across entry and helper methods, and no private Domain-assembly helpers smuggled into ICommandHandler.");
 
     /// <summary>The LS2101 descriptor: Query handler injects a write-side repository.</summary>
     public static readonly DiagnosticDescriptor LS2101 = Create("LS2101", LayersCategory, ApplicationGuide,
@@ -599,6 +599,18 @@ internal static class Descriptors
         "Persistence map uses inline string literal instead of constant",
         "Persistence map '{0}' passes inline string literal '{2}' to '{1}'; reference a shared schema constant or static readonly field",
         "IDocumentMap<T> and ITableMap<T> classes reference constants or static readonly fields (TableName, SchemaName, Columns.*, Indexes.*, ConstraintName, UniqueScope) in ToTable, Column, GeneratedColumn, Index, UniqueIndex, Unique, PrimaryKey, and HasConstraintName calls so physical names never drift from refusal mappings or migrations.");
+
+    /// <summary>The LS2109 descriptor: Command handler enforces a Domain invariant directly by throwing a DomainException.</summary>
+    public static readonly DiagnosticDescriptor LS2109 = Create("LS2109", LayersCategory, ApplicationGuide,
+        "Command handler throws Domain invariant exception directly",
+        "Command handler '{0}' throws '{1}' directly; enforce this invariant inside a Domain aggregate, value object factory, or port adapter",
+        "ICommandHandler classes orchestrate repositories and Domain calls rather than validating Domain invariants inline. Only lookup and conflict guards (*NotFoundDomainException, *AlreadyExists*, *AlreadySubmitted*, *Duplicate*, *Conflict*) may be thrown directly from a command handler.");
+
+    /// <summary>The LS2110 descriptor: Command handler invokes multiple distinct mutating methods on the same aggregate instance.</summary>
+    public static readonly DiagnosticDescriptor LS2110 = Create("LS2110", LayersCategory, ApplicationGuide,
+        "Command handler invokes multiple distinct mutating methods on one aggregate",
+        "Command handler '{0}' invokes multiple distinct mutating methods ({2}) on aggregate '{1}'; combine them into one cohesive atomic aggregate method",
+        "Calling two or more distinct mutating methods on the same aggregate instance inside one ICommandHandler risks partial in-memory mutation if a later invariant fails. Expose one cohesive aggregate method that validates all invariants before mutating state.");
 
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AnalyzersGuide,

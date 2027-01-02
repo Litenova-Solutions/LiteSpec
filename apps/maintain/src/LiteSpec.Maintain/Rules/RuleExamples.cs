@@ -506,6 +506,57 @@ internal static class RuleExamples
                 }
             }
             """),
+        ["LS2109"] = new(
+            """
+            internal sealed class CreateSupplierCommandHandler : ICommandHandler<CreateSupplierCommand, Result>
+            {
+                public Task<Result> HandleAsync(CreateSupplierCommand cmd, CancellationToken ct)
+                {
+                    if (!DisplayName.TryParse(cmd.Name, out var name))
+                        throw new SupplierInvalidNameDomainException();
+                    var supplier = Supplier.Create(SupplierId.New(), name);
+                    _suppliers.Store(supplier);
+                    return Task.FromResult(new Result());
+                }
+            }
+            """,
+            """
+            internal sealed class CreateSupplierCommandHandler : ICommandHandler<CreateSupplierCommand, Result>
+            {
+                public Task<Result> HandleAsync(CreateSupplierCommand cmd, CancellationToken ct)
+                {
+                    var supplier = Supplier.Create(SupplierId.New(), cmd.Name);
+                    _suppliers.Store(supplier);
+                    return Task.FromResult(new Result());
+                }
+            }
+            """),
+        ["LS2110"] = new(
+            """
+            internal sealed class UpdateBusinessCommandHandler : ICommandHandler<UpdateBusinessCommand, Result>
+            {
+                public async Task<Result> HandleAsync(UpdateBusinessCommand cmd, CancellationToken ct)
+                {
+                    var business = await _businesses.GetByIdAsync(cmd.BusinessId, ct);
+                    business.UpdateIdentity(cmd.LegalName, cmd.TradeName, address);
+                    business.UpdateTaxProfile(taxSettings, invoicingDefaults, legalFormProfile, _clock.GetUtcNow());
+                    _businesses.Store(business);
+                    return new Result();
+                }
+            }
+            """,
+            """
+            internal sealed class UpdateBusinessCommandHandler : ICommandHandler<UpdateBusinessCommand, Result>
+            {
+                public async Task<Result> HandleAsync(UpdateBusinessCommand cmd, CancellationToken ct)
+                {
+                    var business = await _businesses.GetByIdAsync(cmd.BusinessId, ct);
+                    business.UpdateProfile(update, _clock.GetUtcNow());
+                    _businesses.Store(business);
+                    return new Result();
+                }
+            }
+            """),
         ["LS3011"] = new(
             """
             // Placeholder file with comments only and zero type declarations.

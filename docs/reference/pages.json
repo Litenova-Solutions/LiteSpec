@@ -431,7 +431,7 @@
       "style": "reference",
       "area": "reference",
       "title": "Executable Rules",
-      "intent": "LiteSpec compiles every enforceable rule into one catalog via \u0060litespec-maintain rules\u0060: 115 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with \u0060litespec explain \u003Crule-id\u003E\u0060.",
+      "intent": "LiteSpec compiles every enforceable rule into one catalog via \u0060litespec-maintain rules\u0060: 117 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with \u0060litespec explain \u003Crule-id\u003E\u0060.",
       "sections": [
         "Roslyn Analyzer Rules",
         "Cross-Repository CLI Checks"

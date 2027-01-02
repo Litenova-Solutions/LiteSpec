@@ -1,6 +1,6 @@
 # Executable Rules
 
-LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 115 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
+LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 117 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
 
 ## Roslyn Analyzer Rules
 
@@ -99,6 +99,8 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `LS2106` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Host project declares a persistence map or domain entity |
 | `LS2107` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Command handler dispatches across multiple aggregate mutations by discriminator |
 | `LS2108` | `LiteSpec.Layers` | Error | no | [architecture/persistence](../architecture/persistence.md) | Persistence map uses inline string literal instead of constant |
+| `LS2109` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Command handler throws Domain invariant exception directly |
+| `LS2110` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Command handler invokes multiple distinct mutating methods on one aggregate |
 | `LS3001` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | Asynchronous method name lacks Async |
 | `LS3002` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | CancellationToken is not the last parameter |
 | `LS3003` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | File does not match its primary type |
