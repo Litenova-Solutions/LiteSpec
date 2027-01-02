@@ -1,6 +1,6 @@
 # Executable Rules
 
-LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 113 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
+LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 114 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
 
 ## Roslyn Analyzer Rules
 
@@ -41,6 +41,7 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `LS1037` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Command handler mutates multiple aggregate types |
 | `LS1038` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain references an external non-BCL enum |
 | `LS1039` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Aggregate mutating method is unreachable from Application or ModuleApi |
+| `LS1040` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Aggregate folder name or HTTP endpoint placement is invalid |
 | `LS2001` | `LiteSpec.Layers` | Error | yes | [architecture/application](../architecture/application.md) | Implementation type is not internal sealed |
 | `LS2003` | `LiteSpec.Layers` | Error | no | [architecture/webapi](../architecture/webapi.md) | WebApi uses an MVC controller |
 | `LS2004` | `LiteSpec.Layers` | Error | no | [architecture/persistence](../architecture/persistence.md) | Command handler writes through a persistence session directly |

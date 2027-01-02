@@ -16,6 +16,7 @@ LS1036 | LiteSpec.Domain | Error | Descriptors
 LS1037 | LiteSpec.Layers | Error | Descriptors
 LS1038 | LiteSpec.Domain | Error | Descriptors
 LS1039 | LiteSpec.Domain | Error | Descriptors
+LS1040 | LiteSpec.Domain | Error | Descriptors
 LS2106 | LiteSpec.Layers | Error | Descriptors
 LS2107 | LiteSpec.Layers | Error | Descriptors
 LS3012 | LiteSpec.Style | Error | Descriptors

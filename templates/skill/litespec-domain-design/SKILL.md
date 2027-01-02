@@ -14,9 +14,9 @@ This skill governs the Domain layer of a LiteSpec .NET backend. Domain code is p
 
 Ask these questions in order. The first yes names the home.
 
-1. Does one aggregate own the invariant or state transition? Place the method directly on the aggregate root in `Domain/<Aggregate>/<Aggregate>.cs`.
-2. Does it validate, parse, or compute on a single value or value hierarchy? Place a single-file VO directly beside its aggregate root in `Domain/<Aggregate>/` (or at module-level `Domain/` when shared across 2+ aggregates), and promote any multi-file value union or sub-concept into its own PascalCase concept folder (`Domain/<Aggregate>/<Concept>/` or `Domain/<Concept>/`, such as `Invoices/Lines/` or `Domain/Vat/`).
-3. Does a stateless business rule or calculation span multiple values with no single owner? Place it in `Domain/<Aggregate>/Policies/` (or rarely `Domain/Services/`).
+1. Does one aggregate own the invariant or state transition? Place the method directly on the aggregate root in `Domain/<PluralOfAggregateRoot>/<AggregateRoot>.cs`.
+2. Does it validate, parse, or compute on a single value or value hierarchy? Place a single-file VO directly beside its aggregate root in `Domain/<PluralOfAggregateRoot>/` (or at module-level `Domain/` when shared across 2+ aggregates), and promote any multi-file value union or sub-concept into its own PascalCase concept folder (`Domain/<PluralOfAggregateRoot>/<Concept>/` or `Domain/<Concept>/`, such as `Invoices/Lines/` or `Domain/Vat/`).
+3. Does a stateless business rule or calculation span multiple values with no single owner? Place it in `Domain/<PluralOfAggregateRoot>/Policies/` (or rarely `Domain/Services/`).
 4. Is it a dated statutory constant (tax rate, threshold, legal calendar) with no behavior? Place it in `Rulebooks/` as plain concrete data with zero interfaces and zero dependency injection.
 
 If none fits, stop and name the missing domain concept before writing code.
@@ -30,18 +30,20 @@ Domain/
   <SharedVo>.cs                   # Pure algebraic module-shared VOs used by 2+ aggregates (e.g. BillingPeriod; never composite party wrappers)
   <SharedConcept>/                # Multi-file module-shared concepts (e.g. Vat/ with VatRegistration*, VatTreatment*, VatBreakdown)
   Exceptions/                     # Module-shared DomainException subclasses (when used across aggregates)
-  <Aggregate>/
-    <Aggregate>.cs                # Aggregate root (single file, no UseCases/ partial splits)
-    I<Aggregate>Repository.cs     # Single repository port per aggregate root
-    <Aggregate>*.cs               # Single-file aggregate-owned VOs (private ctor + static factories)
+  <PluralOfAggregateRoot>/
+    <AggregateRoot>.cs            # Aggregate root (single file, no UseCases/ partial splits)
+    I<AggregateRoot>Repository.cs # Single repository port per aggregate root
+    <AggregateRoot>*.cs           # Single-file aggregate-owned VOs (private ctor + static factories)
     <Concept>/                    # Multi-file concepts: polymorphic unions, child IEntity + its VOs, or cohesive sub-concepts (e.g. Lines/, Buyer/)
-    Events/                       # Immutable past-tense domain event classes ({Aggregate}*DomainEvent)
-    Exceptions/                   # One DomainException subclass per violated rule ({Aggregate}*DomainException)
+    Events/                       # Immutable past-tense domain event classes ({AggregateRoot}*DomainEvent)
+    Exceptions/                   # One DomainException subclass per violated rule ({AggregateRoot}*DomainException)
     States/                       # Abstract state base (: IDomainState) + sealed derived states
     Policies/                     # Pure stateless cross-concept rule/calculation policies, omitted when unused
 ```
 
 Rules for aggregate organization:
+
+- **Aggregate folder plural parity (`LS1040`):** Every `AggregateRoot<T>` sits directly inside `Domain/<PluralOfAggregateRoot>/<AggregateRoot>.cs` (using `LiteSpec.Model.Naming.PluralPascal(rootName)`), with no extra subfolders between `Domain/<PluralOfAggregateRoot>/` and the root file. Matching `Infrastructure/Persistence/`, single-aggregate `Application/` and `ModuleApi/` slices, and `WebApi/` endpoints reuse that exact plural folder name.
 
 - Keep one aggregate root and one repository interface per aggregate folder. Never add a second query-only or shadow repository beside it.
 - Keep all aggregate methods in the root file `<Aggregate>.cs` so every field, property, and transition is visible together. Do not split aggregate methods into `UseCases/` partial classes, which hide state and invite wide-parameter bags.

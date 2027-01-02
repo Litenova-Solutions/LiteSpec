@@ -22,21 +22,22 @@ apps/api/Modules/<Module>/
     Options/                          # Public compose-time module *Options classes (with SectionName + ValidateOnStart)
     Domain/                           # Pure domain model (see litespec-domain-design)
     Application/
-      <Aggregate>/<UseCase>/          # Flat cohesive internal vertical slice: Command/Query, CommandResult/QueryResult, Handler, Validator
+      <PluralOfAggregateRoot>/<UseCase>/          # Flat cohesive internal vertical slice: Command/Query, CommandResult/QueryResult, Handler, Validator
     Infrastructure/
       Persistence/
-        <Aggregate>/                  # Co-located strongly-typed IDocumentMap<T>/ITableMap<T> + thin <Aggregate>Repository
+        <PluralOfAggregateRoot>/                  # Co-located strongly-typed IDocumentMap<T>/ITableMap<T> + thin <AggregateRoot>Repository
     ModuleApi/
-      <Aggregate>/<UseCase>/          # Vertical-slice in-process boundary adapter: internal sealed <UseCase>OperationHandler delegating to Application/
+      <PluralOfAggregateRoot>/<UseCase>/          # Vertical-slice in-process boundary adapter: internal sealed <UseCase>OperationHandler delegating to Application/
     WebApi/
-      <Aggregate>/<UseCase>/          # Vertical-slice HTTP endpoint: Endpoint, Request (if body), Response
-      Webhooks/<Webhook>/             # Verified external webhooks (HMAC signature checks + provider translation)
+      <PluralOfAggregateRoot>/<UseCase>/          # Vertical-slice HTTP endpoint: Endpoint, Request (if body), Response
+      Webhooks/<Webhook>/                         # Verified external webhooks (HMAC signature checks + provider translation)
   <Product>.<Module>.Verification/    # LiteVerify proofs: Z3 theorems, PCG64 properties, startup options, PostgreSQL 18 lifecycle + ModuleApi + HTTP tests
 ```
 
 ## Application Layer: Thin, Predictable Vertical Slices
 
-- Place use cases directly at `Application/<Aggregate>/<UseCase>/` (never nest an extra `UseCases/` folder).
+- Place use cases directly at `Application/<PluralOfAggregateRoot>/<UseCase>/` (never nest an extra `UseCases/` folder).
+- **Cross-layer aggregate folder parity (`LS1040`):** Reuse the exact `Naming.PluralPascal(rootName)` folder from `Domain/<PluralOfAggregateRoot>/` across `Infrastructure/Persistence/`, single-aggregate `Application/` and `ModuleApi/` handlers (exempting `Processes`, `Reactions`, `Jobs`, `Reports`, `Notifications`, `Contexts`, `ExternalSystems`, `ReadModels`, `Settings`, `Services`), and `WebApi/` endpoints (exempting `Reports`, `Webhooks`). Keep every module HTTP endpoint implementing `I*Endpoint` under `WebApi/` rather than `Mcp/` or `Application/`.
 - Use consistent suffixes across every use-case folder:
   - Commands: `<UseCase>Command`, `<UseCase>CommandResult`, `<UseCase>CommandHandler`, optional `<UseCase>CommandValidator`.
   - Queries: `<UseCase>Query`, `<UseCase>QueryResult` (plus `<UseCase>QueryResultItem` for lists/pages), `<UseCase>QueryHandler`, optional `<UseCase>QueryValidator`.

@@ -1,6 +1,6 @@
 {
-  "count": 506,
-  "roslynCount": 113,
+  "count": 507,
+  "roslynCount": 114,
   "cliCount": 393,
   "codeFixCount": 13,
   "rules": [
@@ -486,6 +486,22 @@
       "examples": {
         "invalid": "// No handler in Application/ or ModuleApi/ calls ArchiveLegacy\ninternal sealed class Invoice : AggregateRoot\u003CInvoiceId\u003E\n{\n    public void ArchiveLegacy() =\u003E State = new InvoiceArchivedState();\n}",
         "valid": "// Every mutating method on Invoice is called by an Application handler or removed.\ninternal sealed class ArchiveInvoiceCommandHandler : ICommandHandler\u003CArchiveInvoiceCommand, Result\u003E\n{\n    public Task\u003CResult\u003E HandleAsync(ArchiveInvoiceCommand cmd, CancellationToken ct)\n    {\n        invoice.Archive();\n        return Task.FromResult(new Result());\n    }\n}"
+      }
+    },
+    {
+      "id": "LS1040",
+      "engine": "roslyn",
+      "category": "LiteSpec.Domain",
+      "severity": "Error",
+      "title": "Aggregate folder name or HTTP endpoint placement is invalid",
+      "summary": "Every AggregateRoot\u003CT\u003E lives directly in Domain/{PluralOfAggregateRoot}/, and matching persistence maps/repositories, single-aggregate Application/ModuleApi slices, and module WebApi endpoints use that same plural folder name. Module HTTP endpoints live under WebApi/.",
+      "guidance": "\u0027{0}\u0027 sits in \u0027{1}\u0027 but must live in \u0027{2}\u0027",
+      "hasCodeFix": false,
+      "analyzerClass": "AggregateFolderNamingAnalyzer",
+      "docPage": "architecture/domain",
+      "examples": {
+        "invalid": "// Domain/Entries/JournalEntry.cs\n// Infrastructure/Persistence/Entries/JournalEntryDocumentMap.cs\n// Application/Entries/PostEntry/PostJournalEntryCommandHandler.cs\n// Mcp/Tokens/CreateMcpTokenEndpoint.cs",
+        "valid": "// Domain/JournalEntries/JournalEntry.cs\n// Infrastructure/Persistence/JournalEntries/JournalEntryDocumentMap.cs\n// Application/JournalEntries/PostEntry/PostJournalEntryCommandHandler.cs\n// WebApi/McpTokens/CreateMcpToken/CreateMcpTokenEndpoint.cs"
       }
     },
     {

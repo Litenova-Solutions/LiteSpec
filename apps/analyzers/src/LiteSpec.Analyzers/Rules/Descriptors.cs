@@ -251,6 +251,13 @@ internal static class Descriptors
         "Every public or internal mutating method on an AggregateRoot must be wired to an Application use-case handler or ModuleApi operation, or removed.",
         compilationEnd: true);
 
+    /// <summary>The LS1040 descriptor: Aggregate folder name or HTTP endpoint placement is invalid.</summary>
+    public static readonly DiagnosticDescriptor LS1040 = Create("LS1040", DomainCategory, DomainGuide,
+        "Aggregate folder name or HTTP endpoint placement is invalid",
+        "'{0}' sits in '{1}' but must live in '{2}'",
+        "Every AggregateRoot<T> lives directly in Domain/{PluralOfAggregateRoot}/, and matching persistence maps/repositories, single-aggregate Application/ModuleApi slices, and module WebApi endpoints use that same plural folder name. Module HTTP endpoints live under WebApi/.",
+        compilationEnd: true);
+
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
     public static readonly DiagnosticDescriptor LS2001 = Create("LS2001", LayersCategory, ApplicationGuide,
         "Implementation type is not internal sealed",

@@ -36,6 +36,7 @@ dotnet_diagnostic.LS1036.severity = error
 dotnet_diagnostic.LS1037.severity = error
 dotnet_diagnostic.LS1038.severity = error
 dotnet_diagnostic.LS1039.severity = error
+dotnet_diagnostic.LS1040.severity = error
 dotnet_diagnostic.LS2001.severity = error
 dotnet_diagnostic.LS2003.severity = error
 dotnet_diagnostic.LS2004.severity = error

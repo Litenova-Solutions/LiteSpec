@@ -252,6 +252,19 @@ internal static class RuleExamples
                 }
             }
             """),
+        ["LS1040"] = new(
+            """
+            // Domain/Entries/JournalEntry.cs
+            // Infrastructure/Persistence/Entries/JournalEntryDocumentMap.cs
+            // Application/Entries/PostEntry/PostJournalEntryCommandHandler.cs
+            // Mcp/Tokens/CreateMcpTokenEndpoint.cs
+            """,
+            """
+            // Domain/JournalEntries/JournalEntry.cs
+            // Infrastructure/Persistence/JournalEntries/JournalEntryDocumentMap.cs
+            // Application/JournalEntries/PostEntry/PostJournalEntryCommandHandler.cs
+            // WebApi/McpTokens/CreateMcpToken/CreateMcpTokenEndpoint.cs
+            """),
         ["LS2001"] = new(
             """
             public class PlaceOrderCommandHandler : ICommandHandler<PlaceOrderCommand, PlaceOrderCommandResult> { }

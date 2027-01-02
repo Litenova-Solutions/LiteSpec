@@ -4,7 +4,7 @@ The Domain layer inside each module (`apps/api/Modules/<Module>/<Product>.<Modul
 
 ## Concept-First Folder Structure
 
-Organize Domain by aggregate and Ubiquitous Language concept, never by technical bucket (`LS2103`):
+Organize Domain by aggregate and Ubiquitous Language concept, never by technical bucket (`LS2103`). Every `AggregateRoot<T>` sits directly in `Domain/<PluralOfAggregateRoot>/<AggregateRoot>.cs`, and matching persistence maps/repositories, single-aggregate `Application/`/`ModuleApi/` slices, and `WebApi/` endpoints reuse that exact plural folder name (`LS1040`):
 
 ```text
 Domain/
