@@ -81,6 +81,42 @@ internal static class Rulebooks
     public static bool IsSetCompilation(Compilation compilation) =>
         IsSetProject(compilation.AssemblyName ?? string.Empty) && HoldsProject(compilation) && ReferencesModel(compilation);
 
+    /// <summary>Returns true when the type lives in a rulebook model or variant set (in source or in a referenced assembly); otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <returns>True when the type belongs to a Rulebooks model or variant set project; otherwise false.</returns>
+    public static bool IsRulebookType(INamedTypeSymbol type, Compilation compilation)
+    {
+        if (CodeMap.SourceFileOf(type, compilation) is string file)
+        {
+            return IsModelFile(file) || IsSetFile(file);
+        }
+
+        if (type.ContainingAssembly is not { } assembly)
+        {
+            return false;
+        }
+
+        if (compilation.GetMetadataReference(assembly) is PortableExecutableReference pe
+            && ProjectOf(pe.FilePath) is not null)
+        {
+            return true;
+        }
+
+        if (compilation.GetMetadataReference(assembly) is CompilationReference compRef)
+        {
+            foreach (var tree in compRef.Compilation.SyntaxTrees)
+            {
+                if (ProjectOf(tree.FilePath) is not null)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Returns the variant set holding the type, or null when no set does.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>

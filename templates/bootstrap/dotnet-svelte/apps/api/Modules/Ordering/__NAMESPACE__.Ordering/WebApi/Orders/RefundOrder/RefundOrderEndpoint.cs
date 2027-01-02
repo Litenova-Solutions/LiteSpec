@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Ordering.Application.Orders.RefundOrder;
-using __NAMESPACE__.Ordering.Contracts.Orders;
 
 namespace __NAMESPACE__.Ordering.WebApi.Orders.RefundOrder;
 
@@ -38,7 +37,7 @@ internal sealed class RefundOrderEndpoint : IOrderingEndpoint
     {
         var command = new RefundOrderCommand
         {
-            OrderId = OrderId.From(orderId),
+            OrderId = orderId,
             Amount = request.Amount,
         };
 
@@ -47,10 +46,10 @@ internal sealed class RefundOrderEndpoint : IOrderingEndpoint
             httpContext,
             static value => TypedResults.Ok(new RefundOrderResponse
             {
-                OrderId = value!.OrderId.Value,
+                OrderId = value!.OrderId,
                 State = value.State,
-                RefundedAmount = value.RefundedAmount.Amount,
-                RemainingRefundable = value.RemainingRefundable.Amount,
+                RefundedAmount = value.RefundedAmount,
+                RemainingRefundable = value.RemainingRefundable,
                 RefundedAt = value.RefundedAt,
             }));
     }

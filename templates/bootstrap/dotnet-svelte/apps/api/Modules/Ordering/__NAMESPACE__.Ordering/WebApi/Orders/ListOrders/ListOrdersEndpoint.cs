@@ -33,13 +33,13 @@ internal sealed class ListOrdersEndpoint : IOrderingEndpoint
         {
             yield return new ListOrdersResponseItem
             {
-                OrderId = item.OrderId.Value,
+                OrderId = item.OrderId,
                 Reference = item.Reference,
-                Subtotal = item.Subtotal.Amount,
-                VatAmount = item.VatAmount.Amount,
-                GrossTotal = item.GrossTotal.Amount,
-                RefundedAmount = item.RefundedAmount.Amount,
-                Currency = item.GrossTotal.Currency.Code,
+                Subtotal = item.Subtotal,
+                VatAmount = item.VatAmount,
+                GrossTotal = item.GrossTotal,
+                RefundedAmount = item.RefundedAmount,
+                Currency = item.Currency,
                 State = item.State,
                 PlacedAt = item.PlacedAt,
             };

@@ -1,6 +1,3 @@
-using __NAMESPACE__.Kernel.Values;
-using __NAMESPACE__.Ordering.Contracts.Orders;
-
 namespace __NAMESPACE__.Ordering.Application.Orders.ListOrders;
 
 /// <summary>
@@ -12,7 +9,7 @@ internal sealed class ListOrdersQueryResult
     /// <summary>
     ///     Order identifier.
     /// </summary>
-    public required OrderId OrderId { get; init; }
+    public required Guid OrderId { get; init; }
 
     /// <summary>
     ///     Order reference text.
@@ -22,22 +19,27 @@ internal sealed class ListOrdersQueryResult
     /// <summary>
     ///     Net subtotal before VAT.
     /// </summary>
-    public required Money Subtotal { get; init; }
+    public required decimal Subtotal { get; init; }
 
     /// <summary>
     ///     Calculated VAT amount.
     /// </summary>
-    public required Money VatAmount { get; init; }
+    public required decimal VatAmount { get; init; }
 
     /// <summary>
     ///     Captured gross total including VAT.
     /// </summary>
-    public required Money GrossTotal { get; init; }
+    public required decimal GrossTotal { get; init; }
 
     /// <summary>
     ///     Cumulative gross amount refunded so far.
     /// </summary>
-    public required Money RefundedAmount { get; init; }
+    public required decimal RefundedAmount { get; init; }
+
+    /// <summary>
+    ///     ISO 4217 currency code.
+    /// </summary>
+    public required string Currency { get; init; }
 
     /// <summary>
     ///     Current lifecycle state code.

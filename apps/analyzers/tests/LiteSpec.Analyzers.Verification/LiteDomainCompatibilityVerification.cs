@@ -168,12 +168,12 @@ public sealed class LiteDomainCompatibilityVerification
         Expect.That(busDiags.Count(d => d.Id == "LS1001")).IsEqualTo(1);
     }
 
-    /// <summary>Verifies LS2018 allows Application and WebApi files to reference LiteDomain types such as DomainException and IAggregateRoot.</summary>
+    /// <summary>Verifies LS2018 allows Application files to reference LiteDomain types, allows WebApi IFaultRefusalClassifier to reference DomainException, and rejects IAggregateRoot in WebApi endpoints.</summary>
     /// <returns>A task representing the asynchronous verification.</returns>
     [Test]
     public static async Task LS2018_AllowsLiteDomainReferencesInApplicationAndWebApiAsync()
     {
-        var refs = BuildLiteDomainReferences(out var liteDomainRef, out var litePersistRef, out _, out _);
+        var refs = BuildLiteDomainReferences(out var liteDomainRef, out var litePersistRef, out var liteBusRef, out _);
         const string appSource = """
             namespace Storefront.Ordering.Application.Orders.GetOrder;
             using LiteDomain;
@@ -185,14 +185,40 @@ public sealed class LiteDomainCompatibilityVerification
             }
             """;
 
-        const string webApiSource = """
+        const string webApiClassifierSource = """
+            namespace LiteBus.Messaging.Abstractions
+            {
+                public readonly struct Refusal { }
+                public interface IFaultRefusalClassifier
+                {
+                    bool TryClassify(System.Exception exception, out Refusal refusal);
+                }
+            }
+
+            namespace Storefront.Ordering.WebApi
+            {
+                using System;
+                using LiteBus.Messaging.Abstractions;
+                using LiteDomain;
+
+                internal sealed class OrderingRefusalClassifier : IFaultRefusalClassifier
+                {
+                    public bool TryClassify(Exception exception, out Refusal refusal)
+                    {
+                        refusal = default;
+                        return exception is DomainException;
+                    }
+                }
+            }
+            """;
+
+        const string webApiEndpointLeakSource = """
             namespace Storefront.Ordering.WebApi.Orders.GetOrder;
             using LiteDomain;
 
             internal sealed class GetOrderEndpoint
             {
                 public bool IsAggregate(object value) => value is IAggregateRoot;
-                public bool IsDomainFault(System.Exception error) => error is DomainException;
             }
             """;
 
@@ -201,17 +227,25 @@ public sealed class LiteDomainCompatibilityVerification
             "/repo/apps/api/Modules/Ordering/Storefront.Ordering/Application/Orders/GetOrder/GetOrderQueryHandler.cs",
             [new LayerDirectionAnalyzer()],
             "Storefront.Ordering",
-            [.. refs, liteDomainRef, litePersistRef]).ConfigureAwait(false);
+            [.. refs, liteDomainRef, litePersistRef, liteBusRef]).ConfigureAwait(false);
 
-        var webApiDiags = await RunWithReferencesAsync(
-            webApiSource,
+        var classifierDiags = await RunWithReferencesAsync(
+            webApiClassifierSource,
+            "/repo/apps/api/Modules/Ordering/Storefront.Ordering/WebApi/OrderingRefusalClassifier.cs",
+            [new LayerDirectionAnalyzer()],
+            "Storefront.Ordering",
+            [.. refs, liteDomainRef, litePersistRef, liteBusRef]).ConfigureAwait(false);
+
+        var endpointLeakDiags = await RunWithReferencesAsync(
+            webApiEndpointLeakSource,
             "/repo/apps/api/Modules/Ordering/Storefront.Ordering/WebApi/Orders/GetOrder/GetOrderEndpoint.cs",
             [new LayerDirectionAnalyzer()],
             "Storefront.Ordering",
-            [.. refs, liteDomainRef, litePersistRef]).ConfigureAwait(false);
+            [.. refs, liteDomainRef, litePersistRef, liteBusRef]).ConfigureAwait(false);
 
         Expect.That(appDiags.Count(d => d.Id == "LS2018")).IsEqualTo(0);
-        Expect.That(webApiDiags.Count(d => d.Id == "LS2018")).IsEqualTo(0);
+        Expect.That(classifierDiags.Count(d => d.Id == "LS2018")).IsEqualTo(0);
+        Expect.That(endpointLeakDiags.Count(d => d.Id == "LS2018")).IsEqualTo(1);
     }
 
     /// <summary>Verifies LS1009 exempts Guid.CreateVersion7() inside ITypedId.New() while still flagging it inside ordinary aggregate methods.</summary>

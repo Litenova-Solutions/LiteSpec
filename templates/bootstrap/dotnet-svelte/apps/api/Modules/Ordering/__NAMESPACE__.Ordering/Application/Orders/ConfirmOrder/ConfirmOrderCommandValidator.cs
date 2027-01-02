@@ -13,7 +13,7 @@ internal sealed class ConfirmOrderCommandValidator : ICommandValidator<ConfirmOr
     public Task<Validity> ValidateAsync(ConfirmOrderCommand message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
-        if (message.OrderId.Value == Guid.Empty)
+        if (message.OrderId == Guid.Empty)
         {
             return Task.FromResult(Validity.Invalid([new ValidationFailure("OrderId is required.", nameof(message.OrderId), "required")]));
         }

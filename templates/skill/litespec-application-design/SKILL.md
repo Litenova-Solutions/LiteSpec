@@ -1,14 +1,14 @@
 ---
 name: litespec-application-design
-description: Design an Application use case, handler, validator, Options class, LitePersist document/table map, or vertical-slice WebApi endpoint in a LiteSpec .NET backend. Load before adding or restructuring Application, Options, Persistence, or WebApi code.
+description: Design an Application use case, handler, validator, Options class, Dated Rulebook, or LitePersist document/table map in a LiteSpec .NET backend. Load before adding or restructuring Application, Contracts, ModuleApi, Options, Rulebooks, or Persistence code (for WebApi and Mcp endpoints, load litespec-webapi-design).
 metadata:
   generated-by: litespec
 __LITESPEC_RELEASE_METADATA__
 ---
 
-# Application, Options, Persistence, and WebApi Skill
+# Application, Contracts, Options, Rulebooks, and Persistence Skill
 
-This skill governs every non-Domain production layer in a LiteSpec .NET backend built on LiteBus and LitePersist. For `*.Verification` suites, load `litespec-verification-design`.
+This skill governs Application use cases, `*.Contracts`, `ModuleApi`, `Options`, Dated Rulebooks, and LitePersist persistence in a LiteSpec .NET backend built on LiteBus and LitePersist. For HTTP endpoints, wire DTOs, webhooks, and MCP transport, load `litespec-webapi-design`. For pure Domain modeling, load `litespec-domain-design`. For `*.Verification` suites, load `litespec-verification-design`.
 
 ## Module Directory Layout
 
@@ -42,6 +42,7 @@ apps/api/Modules/<Module>/
   - Commands: `<UseCase>Command`, `<UseCase>CommandResult`, `<UseCase>CommandHandler`, optional `<UseCase>CommandValidator`.
   - Queries: `<UseCase>Query`, `<UseCase>QueryResult` (plus `<UseCase>QueryResultItem` for lists/pages), `<UseCase>QueryHandler`, optional `<UseCase>QueryValidator`.
 - Keep EVERY `Application/` command, query, result, validator, and handler `internal sealed` inside its own `Application/<Aggregate>/<UseCase>/` folder (never move internal Application messages into `<Module>.Contracts`; only `<Module>.Contracts` types, `Options/*Options`, `WebApi` Request/Response contracts, and `<Module>Module` stay `public`). Use explicit constructors (`private readonly` fields) and explicit `required` + `init` properties on models/messages; never use primary constructors on any `class`, `struct`, `record`, or `record struct` (`LS3005`).
+- **Primitive carrier boundary (`LS2111`):** Keep every Application carrier (`*Command`, `*Query`, `*CommandResult`, `*QueryResult`, nested item DTOs) and every cross-module message (`*Operation`, `*OperationResult`, `*IntegrationEvent`) strictly on CLR wire primitives (`Guid`, `string`, `int`, `long`, `decimal`, `bool`, `DateOnly`, `DateTimeOffset`) and plain primitive carrier DTOs. Never place `IAggregateRoot`, `IEntity`, `IValueObject`, `IClosedCode`, `IClosedCodeValue`, `ITypedId`, `Domain.*`, `Kernel.*`, or `Rulebooks.*` types on carrier properties. Handlers are the anti-corruption seam: parse `Guid`s and raw strings through Typed IDs (`*Id.From(...)`) and Domain factories inside the LiteBus pipeline (so every invalid input flows through `ICommandValidator<T>` and `IFaultRefusalClassifier` into RFC 9457 `422`), and project Domain values back to primitives on results. Typed IDs (`*Id`) still live in `Kernel` and `*.Contracts` so foreign Domain aggregates and repositories hold strongly-typed identities cleanly, while `*.Contracts` message projects stay leaf-level with zero references to `Rulebooks` or foreign `*.Contracts`.
 - Cross-module operations belong in `*.Contracts` + `ModuleApi/`:
   - Publish `<UseCase>Operation` (`: IProducesResult<<UseCase>OperationResult>`, plus `: IReadOnlyMessage` for read-only operations) and `<UseCase>OperationResult` inside `<Product>.<Module>.Contracts/<Aggregate>/<UseCase>/`. Keep `*.Contracts` free of `LiteBus.Commands.Abstractions` and `LiteBus.Queries.Abstractions` (reference `LiteBus.Messaging.Abstractions` and `LiteBus.Events.Abstractions` only).
   - Implement one thin `internal sealed` `<UseCase>OperationHandler` (`: IAsyncMessageHandler<<UseCase>Operation, <UseCase>OperationResult>`) in `ModuleApi/<Aggregate>/<UseCase>/`, translating boundary fields and delegating to internal `Application/` through `ICommandMediator`, `IQueryMediator`, or `ICommandBatchMediator`.
@@ -83,19 +84,9 @@ Statutory laws, tax rates, thresholds, filing deadlines, retention periods, and 
   - Share `public static readonly ConstraintName` and `UniqueScope` constants between the map and `<Module>Module.Configure<Module>Refusals(...)` so constraint names never drift.
 - Repositories are thin adapters: named `<Aggregate>Repository` (not `LitePersist<Aggregate>Repository`), implementing `I<Aggregate>Repository` in 15 to 40 lines over `IWriteSession` / `IReadSession`.
 
-## WebApi Layer: Vertical-Slice ASP.NET Core Minimal APIs
+## WebApi and MCP Transport
 
-- Keep HTTP endpoints as pure ASP.NET Core Minimal APIs in vertical-slice folders `WebApi/<Aggregate>/<UseCase>/`:
-  - `<UseCase>Endpoint.cs` implementing `I<Module>Endpoint` (`void MapEndpoint(IEndpointRouteBuilder routes)`).
-  - `<UseCase>Request.cs` (only when the endpoint takes a JSON body; never accept tenant or actor IDs from request bodies, bind them from route or auth context).
-  - `<UseCase>Response.cs` (dedicated HTTP wire model using primitives and `MoneyDto`; never return `CommandResult`, `QueryResult`, domain IDs, or `Page<T>` directly onto the HTTP wire).
-- Zero dead boilerplate files: do not create per-endpoint `*EndpointContract`, `*Permissions`, `*RefusalCodes`, or `WebApi/Refusals/*RefusalFields` files, and do not wrap single files in `Requests/` or `Responses/` subfolders.
-- Wire LiteBus HTTP bridges cleanly:
-  - Use `commands.TrySendAsync(...)` / `queries.TryQueryAsync(...)` plus `result.ToHttpResult(httpContext, ...)` from `LiteBus.Extensions.AspNetCore`.
-  - Attach `.RequireAuthorization(<Module>Permissions.*)` (or explicit `.AllowAnonymous()`), `.WithIdempotencyKey()` plus `new CommandMediationSettings().WithIdempotencyKey(httpContext)` on monetary writes, and `.Produces<TResponse>(...)` / `.ProducesProblem(...)`.
-  - Register all module refusal codes once in `IRefusalProblemCatalog` and classify `DomainException`s via `IFaultRefusalClassifier` (using `AddLiteDomainRefusalClassification()` / `DomainExceptionRefusalClassifier` from `LiteDomain.LiteBus` in Host/WebApi composition).
-  - Keep `LiteDomain.LitePersist` (`IPersistedEntityId<TSelf>`) in `Kernel/` and `*.Contracts` typed IDs (and organize `<Product>.Kernel` into topic folders such as `Identities/`, domain-specific topic folders, and `Values/` with at most 10 files per folder and zero 1-file folders). Keep `Domain/` free of `LiteDomain.LitePersist` and `LiteDomain.LiteBus` imports.
-  - External webhooks live in `WebApi/Webhooks/<Webhook>/` with constant-time HMAC signature and replay window verification and act as the provider anti-corruption boundary, translating vendor-native statuses and payloads into canonical provider-agnostic Application commands (such as `SyncExternalSubscriptionCommand`) so zero vendor names enter `Application/` or `Domain/` and zero `Domain/` types enter `WebApi/`.
+Load `litespec-webapi-design` for vertical-slice Minimal API endpoints, primitive HTTP Request/Response contracts (`LS2018`, `LS2111`), `LiteBus.Extensions.AspNetCore` wiring, refusal catalogs (`LS2035`), external webhooks (`LS2105`), and MCP transport adapters (`LS2056`). Keep `LiteDomain.LitePersist` (`IPersistedEntityId<TSelf>`) in `Kernel/` and `*.Contracts` typed IDs (and organize `<Product>.Kernel` into topic folders such as `Identities/`, domain-specific topic folders, and `Values/` with at most 10 files per folder and zero 1-file folders). Keep `Domain/` free of `LiteDomain.LitePersist` and `LiteDomain.LiteBus` imports.
 
 ## Verification Layer: `LiteVerify` Beside the Module
 

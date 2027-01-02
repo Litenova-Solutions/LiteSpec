@@ -15,7 +15,7 @@ internal sealed class RefundOrderCommandValidator : ICommandValidator<RefundOrde
         ArgumentNullException.ThrowIfNull(message);
         var failures = new List<ValidationFailure>();
 
-        if (message.OrderId.Value == Guid.Empty)
+        if (message.OrderId == Guid.Empty)
         {
             failures.Add(new ValidationFailure("OrderId is required.", nameof(message.OrderId), "required"));
         }

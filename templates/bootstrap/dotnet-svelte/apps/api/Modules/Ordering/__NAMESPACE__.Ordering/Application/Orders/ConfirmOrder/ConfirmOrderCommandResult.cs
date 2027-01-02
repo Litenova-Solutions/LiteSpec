@@ -1,5 +1,3 @@
-using __NAMESPACE__.Ordering.Contracts.Orders;
-
 namespace __NAMESPACE__.Ordering.Application.Orders.ConfirmOrder;
 
 /// <summary>
@@ -11,7 +9,7 @@ internal sealed class ConfirmOrderCommandResult
     /// <summary>
     ///     Confirmed order identifier.
     /// </summary>
-    public required OrderId OrderId { get; init; }
+    public required Guid OrderId { get; init; }
 
     /// <summary>
     ///     Updated lifecycle state code (<c>confirmed</c>).

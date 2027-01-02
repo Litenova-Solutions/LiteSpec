@@ -312,11 +312,11 @@ internal static class Descriptors
         "Handler '{0}' takes '{1}', which the pipeline owns",
         "A command or query handler takes no pipeline-owned collaborator through its constructor; the unit of work, idempotency store, outbox, and uniqueness claim service belong to the pipeline.");
 
-    /// <summary>The LS2018 descriptor: Application, Ports or WebApi names a type outside its layer.</summary>
+    /// <summary>The LS2018 descriptor: Application, Ports, WebApi, ModuleApi, or Mcp names a type outside its layer.</summary>
     public static readonly DiagnosticDescriptor LS2018 = Create("LS2018", LayersCategory, ApplicationGuide,
         "File names a type outside its layer",
         "{0} uses '{1}', {2}",
-        "An Application file names no Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A Ports file names no Application, Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A WebApi file names no Infrastructure or Ports type, no repository, and no Domain type other than typed identifiers and shared-kernel values.");
+        "An Application file names no Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A Ports file names no Application, Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A WebApi, ModuleApi, or Mcp file names no Infrastructure, Ports, Rulebooks, Domain, Kernel, ITypedId, IValueObject, or closed-code type, and no Application result type.");
 
     /// <summary>The LS2019 descriptor: Use case names a type of another use case.</summary>
     public static readonly DiagnosticDescriptor LS2019 = Create("LS2019", LayersCategory, ApplicationGuide,
@@ -611,6 +611,12 @@ internal static class Descriptors
         "Command handler invokes multiple distinct mutating methods on one aggregate",
         "Command handler '{0}' invokes multiple distinct mutating methods ({2}) on aggregate '{1}'; combine them into one cohesive atomic aggregate method",
         "Calling two or more distinct mutating methods on the same aggregate instance inside one ICommandHandler risks partial in-memory mutation if a later invariant fails. Expose one cohesive aggregate method that validates all invariants before mutating state.");
+
+    /// <summary>The LS2111 descriptor: Boundary carrier or HTTP wire DTO leaks a Domain, Kernel, Rulebooks, ValueObject, or TypedId type.</summary>
+    public static readonly DiagnosticDescriptor LS2111 = Create("LS2111", LayersCategory, WebApiGuide,
+        "Carrier or wire DTO leaks Domain, Kernel, Rulebooks, ValueObject, or TypedId type",
+        "Carrier '{0}' property '{1}' exposes '{2}', {3}; use CLR wire primitives or plain carrier DTOs instead",
+        "WebApi requests, responses, and DTOs, Application commands, queries, and results, and Contracts operations, operation results, and integration events carry CLR primitives and plain carrier DTOs only. Never expose aggregates, entities, domain states, value objects, closed codes, typed identifiers, Kernel types, or Rulebooks types across Application, Contracts, or HTTP wire boundaries.");
 
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AnalyzersGuide,

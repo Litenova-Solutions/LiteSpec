@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
-/// <summary>LS2018: an Application, Ports, ReadModels, WebApi or Mcp file names no type outside its layer, and a Domain file names no ReadModels type. A WebApi file names no Rulebooks type and no Application result type, and a Ports file names no ReadModels type, read database context, database context or Entity Framework Core type. A transport Mcp file reads as WebApi. A Ports file may name a module-wide generated refusal-code catalog in Application/Refusals.</summary>
+/// <summary>LS2018: an Application, Ports, ReadModels, WebApi, ModuleApi, or Mcp file names no type outside its layer, and a Domain file names no ReadModels type. A WebApi, ModuleApi, or Mcp file names no Rulebooks, Domain, Kernel, ITypedId, IValueObject, closed-code, or Application result type (only an IFaultRefusalClassifier in WebApi may reference DomainException). A Ports file names no ReadModels type, read database context, database context, or Entity Framework Core type, and may name a module-wide generated refusal-code catalog in Application/Refusals.</summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 {
@@ -66,9 +66,10 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 
         var directSymbol = References.GetSymbol(context, node);
         var isTypeReference = directSymbol is ITypeSymbol;
-        if (!References.TryResolve(context, node, type => ViolationOf(type, source, sourceModule, map, context.Compilation, isTypeReference) is not null, out var name, out var type)
+        var isRefusalClassifier = IsContainingRefusalClassifier(context);
+        if (!References.TryResolve(context, node, type => ViolationOf(type, source, sourceModule, map, context.Compilation, isTypeReference, isRefusalClassifier) is not null, out var name, out var type)
             || type is null
-            || ViolationOf(type, source, sourceModule, map, context.Compilation, isTypeReference) is not string reason)
+            || ViolationOf(type, source, sourceModule, map, context.Compilation, isTypeReference, isRefusalClassifier) is not string reason)
         {
             return;
         }
@@ -90,8 +91,9 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
     /// <param name="map">The architectural home of every source file.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
     /// <param name="isTypeReference">True when the syntax node names a type directly rather than a member accessed on an inferred result value.</param>
+    /// <param name="isRefusalClassifier">True when the syntax node sits inside a type implementing <c>IFaultRefusalClassifier</c>.</param>
     /// <returns>The reason clause, or null when the layer may name the type.</returns>
-    private static string? ViolationOf(INamedTypeSymbol type, ArchitectureLayer source, string? sourceModule, CodeMap map, Compilation compilation, bool isTypeReference)
+    private static string? ViolationOf(INamedTypeSymbol type, ArchitectureLayer source, string? sourceModule, CodeMap map, Compilation compilation, bool isTypeReference, bool isRefusalClassifier)
     {
         if (source == ArchitectureLayer.Domain)
         {
@@ -201,7 +203,7 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             return "which is a repository";
         }
 
-        if (CodeMap.SourceFileOf(type, compilation) is string file && IsRulebooksFile(file))
+        if (global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsRulebookType(type, compilation))
         {
             return "which lives in the Rulebooks layer";
         }
@@ -235,9 +237,29 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
             return "which lives in the " + target + " layer";
         }
 
-        if (target == ArchitectureLayer.Domain && !IsIdentifier(type) && !IsKernel(type, map, compilation))
+        if (isRefusalClassifier && IsDomainExceptionType(type))
         {
-            return "which is a Domain type outside typed identifiers and shared-kernel values";
+            return null;
+        }
+
+        if (ImplementsTypedId(type))
+        {
+            return "which is a typed Domain identifier; use Guid at WebApi, ModuleApi, and Mcp boundaries";
+        }
+
+        if (ImplementsValueObjectOrClosedCode(type))
+        {
+            return "which is a Domain value object or closed code; use CLR wire primitives at WebApi, ModuleApi, and Mcp boundaries";
+        }
+
+        if (target == ArchitectureLayer.Domain)
+        {
+            return "which lives in the Domain layer";
+        }
+
+        if (IsKernelAssembly(type.ContainingAssembly?.Name))
+        {
+            return "which lives in the Kernel or LiteDomain layer; keep WebApi, ModuleApi, and Mcp on CLR primitives";
         }
 
         return null;
@@ -354,11 +376,87 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is a typed identifier; otherwise false.</summary>
+    /// <summary>Returns true when the enclosing type implements <c>IFaultRefusalClassifier</c>; otherwise false.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <returns>True when the containing type classifies faults into refusals.</returns>
+    private static bool IsContainingRefusalClassifier(SyntaxNodeAnalysisContext context)
+    {
+        for (var current = context.ContainingSymbol; current is not null; current = current.ContainingSymbol)
+        {
+            if (current is INamedTypeSymbol type)
+            {
+                foreach (var iface in type.AllInterfaces)
+                {
+                    if (iface.Name.Equals("IFaultRefusalClassifier", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is <c>DomainException</c> or derives from it; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is a typed identifier; otherwise false.</returns>
-    private static bool IsIdentifier(INamedTypeSymbol type) =>
-        type.Name.EndsWith("Id", StringComparison.Ordinal);
+    /// <returns>True when the type is a domain exception base or subclass.</returns>
+    private static bool IsDomainExceptionType(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.Name.Equals("DomainException", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type implements <c>ITypedId</c>, <c>IEntityId</c>, or <c>IPersistedEntityId</c>; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a strongly-typed domain identifier.</returns>
+    private static bool ImplementsTypedId(INamedTypeSymbol type)
+    {
+        if (type.Name is "ITypedId" or "IEntityId" or "IPersistedEntityId")
+        {
+            return true;
+        }
+
+        foreach (var iface in type.AllInterfaces)
+        {
+            if (iface.Name is "ITypedId" or "IEntityId" or "IPersistedEntityId")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type implements <c>IValueObject</c>, <c>IClosedCode</c>, or <c>IClosedCodeValue</c>; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a domain value object or closed code.</returns>
+    private static bool ImplementsValueObjectOrClosedCode(INamedTypeSymbol type)
+    {
+        if (type.Name is "IValueObject" or "IClosedCode" or "IClosedCodeFactory" or "IClosedCodeValue")
+        {
+            return true;
+        }
+
+        foreach (var iface in type.AllInterfaces)
+        {
+            if (iface.Name is "IValueObject" or "IClosedCode" or "IClosedCodeFactory" or "IClosedCodeValue")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the type lives in the Kernel; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
@@ -455,13 +553,6 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
 
         return false;
     }
-
-    /// <summary>Returns true when the file declares a rulebook model or variant set; otherwise false.</summary>
-    /// <param name="file">The source file path as the host reports it.</param>
-    /// <returns>True when a Rulebooks model or set project holds the file.</returns>
-    private static bool IsRulebooksFile(string file) =>
-        global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsModelFile(file)
-        || global::LiteSpec.Analyzers.LayerMap.Rulebooks.IsSetFile(file);
 
     /// <summary>Returns true when the namespace is an Entity Framework Core namespace; otherwise false.</summary>
     /// <param name="containing">The containing namespace, or null when the compilation does not provide it.</param>

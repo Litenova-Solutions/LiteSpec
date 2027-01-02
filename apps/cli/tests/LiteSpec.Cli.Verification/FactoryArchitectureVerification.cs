@@ -178,6 +178,9 @@ public sealed class FactoryArchitectureVerification
         var domainFile = Path.Combine(tempDir, "apps", "api", "Modules", "Ordering", "Storefront.Ordering", "Domain", "Orders", "Order.cs");
         Directory.CreateDirectory(Path.GetDirectoryName(domainFile)!);
         File.WriteAllText(domainFile, "namespace Storefront.Ordering.Domain.Orders; internal sealed class Order { }");
+        var webApiFile = Path.Combine(tempDir, "apps", "api", "Modules", "Ordering", "Storefront.Ordering", "WebApi", "Orders", "PlaceOrder", "PlaceOrderEndpoint.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(webApiFile)!);
+        File.WriteAllText(webApiFile, "namespace Storefront.Ordering.WebApi.Orders.PlaceOrder; internal sealed class PlaceOrderEndpoint { }");
 
         try
         {
@@ -186,6 +189,12 @@ public sealed class FactoryArchitectureVerification
             Expect.That(pathOut.Contains("Guide: docs/architecture/domain.md", StringComparison.Ordinal)).IsTrue();
             Expect.That(pathOut.Contains("Skill: litespec-domain-design", StringComparison.Ordinal)).IsTrue();
             Expect.That(pathOut.Contains("LS1002", StringComparison.Ordinal)).IsTrue();
+
+            var (webApiExit, webApiOut, _) = RunCli(["record", "rules", "--root", tempDir, webApiFile, "--all"]);
+            Expect.That(webApiExit).IsEqualTo(0);
+            Expect.That(webApiOut.Contains("Guide: docs/architecture/webapi.md", StringComparison.Ordinal)).IsTrue();
+            Expect.That(webApiOut.Contains("Skill: litespec-webapi-design", StringComparison.Ordinal)).IsTrue();
+            Expect.That(webApiOut.Contains("LS2111", StringComparison.Ordinal)).IsTrue();
 
             var (ruleExit, ruleOut, _) = RunCli(["record", "rules", "LS2104"]);
             Expect.That(ruleExit).IsEqualTo(0);

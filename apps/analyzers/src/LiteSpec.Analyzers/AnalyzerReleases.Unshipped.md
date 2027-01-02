@@ -22,6 +22,7 @@ LS2107 | LiteSpec.Layers | Error | Descriptors
 LS2108 | LiteSpec.Layers | Error | Descriptors
 LS2109 | LiteSpec.Layers | Error | Descriptors
 LS2110 | LiteSpec.Layers | Error | Descriptors
+LS2111 | LiteSpec.Layers | Error | Descriptors
 LS3012 | LiteSpec.Style | Error | Descriptors
 
 ### Removed Rules

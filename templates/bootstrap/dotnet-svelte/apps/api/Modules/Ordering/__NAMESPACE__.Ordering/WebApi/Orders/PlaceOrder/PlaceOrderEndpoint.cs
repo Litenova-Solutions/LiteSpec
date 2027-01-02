@@ -43,13 +43,13 @@ internal sealed class PlaceOrderEndpoint : IOrderingEndpoint
         return result.ToHttpResult(
             httpContext,
             static value => TypedResults.Created(
-                $"/api/ordering/orders/{value!.OrderId.Value:D}",
+                $"/api/ordering/orders/{value!.OrderId:D}",
                 new PlaceOrderResponse
                 {
-                    OrderId = value.OrderId.Value,
+                    OrderId = value.OrderId,
                     Reference = value.Reference,
-                    VatAmount = value.VatAmount.Amount,
-                    GrossTotal = value.GrossTotal.Amount,
+                    VatAmount = value.VatAmount,
+                    GrossTotal = value.GrossTotal,
                     State = value.State,
                 }));
     }

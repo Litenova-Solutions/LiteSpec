@@ -54,10 +54,11 @@ internal sealed class PlaceOrderCommandHandler : ICommandHandler<PlaceOrderComma
 
         return Task.FromResult(new PlaceOrderCommandResult
         {
-            OrderId = order.Id,
+            OrderId = order.Id.Value,
             Reference = order.Reference.Value,
-            VatAmount = order.Totals.VatAmount,
-            GrossTotal = order.Totals.GrossTotal,
+            VatAmount = order.Totals.VatAmount.Amount,
+            GrossTotal = order.Totals.GrossTotal.Amount,
+            CurrencyCode = order.Totals.GrossTotal.Currency.Code,
             State = order.State.Code,
         });
     }

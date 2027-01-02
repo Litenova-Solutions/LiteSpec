@@ -1,4 +1,5 @@
 using LiteBus.Commands.Abstractions;
+using __NAMESPACE__.Ordering.Contracts.Orders;
 using __NAMESPACE__.Ordering.Domain.Orders;
 
 namespace __NAMESPACE__.Ordering.Application.Orders.ConfirmOrder;
@@ -32,14 +33,14 @@ internal sealed class ConfirmOrderCommandHandler : ICommandHandler<ConfirmOrderC
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var order = await _orders.GetByIdAsync(command.OrderId, cancellationToken).ConfigureAwait(false);
+        var order = await _orders.GetByIdAsync(OrderId.From(command.OrderId), cancellationToken).ConfigureAwait(false);
         var confirmedAt = _clock.GetUtcNow();
         order.Confirm(confirmedAt);
         _orders.Store(order);
 
         return new ConfirmOrderCommandResult
         {
-            OrderId = order.Id,
+            OrderId = order.Id.Value,
             State = order.State.Code,
             ConfirmedAt = confirmedAt,
         };

@@ -1,6 +1,3 @@
-using __NAMESPACE__.Kernel.Values;
-using __NAMESPACE__.Ordering.Contracts.Orders;
-
 namespace __NAMESPACE__.Ordering.Application.Orders.PlaceOrder;
 
 /// <summary>
@@ -12,7 +9,7 @@ internal sealed class PlaceOrderCommandResult
     /// <summary>
     ///     Identifier of the newly placed order.
     /// </summary>
-    public required OrderId OrderId { get; init; }
+    public required Guid OrderId { get; init; }
 
     /// <summary>
     ///     Normalized order reference.
@@ -22,12 +19,17 @@ internal sealed class PlaceOrderCommandResult
     /// <summary>
     ///     Calculated VAT amount.
     /// </summary>
-    public required Money VatAmount { get; init; }
+    public required decimal VatAmount { get; init; }
 
     /// <summary>
     ///     Calculated gross total including VAT.
     /// </summary>
-    public required Money GrossTotal { get; init; }
+    public required decimal GrossTotal { get; init; }
+
+    /// <summary>
+    ///     ISO 4217 currency code.
+    /// </summary>
+    public required string CurrencyCode { get; init; }
 
     /// <summary>
     ///     Initial lifecycle state code (<c>draft</c>).

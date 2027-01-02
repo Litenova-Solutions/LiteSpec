@@ -96,6 +96,7 @@ dotnet_diagnostic.LS2107.severity = error
 dotnet_diagnostic.LS2108.severity = error
 dotnet_diagnostic.LS2109.severity = error
 dotnet_diagnostic.LS2110.severity = error
+dotnet_diagnostic.LS2111.severity = error
 dotnet_diagnostic.LS3001.severity = error
 dotnet_diagnostic.LS3002.severity = error
 dotnet_diagnostic.LS3003.severity = error

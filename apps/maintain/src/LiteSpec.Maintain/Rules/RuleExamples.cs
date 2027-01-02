@@ -557,6 +557,23 @@ internal static class RuleExamples
                 }
             }
             """),
+        ["LS2111"] = new(
+            """
+            public sealed class BankAccountDto
+            {
+                public required BankAccountId BankAccountId { get; init; }
+                public required Iban Iban { get; init; }
+                public required Money CurrentBalance { get; init; }
+            }
+            """,
+            """
+            public sealed class BankAccountDto
+            {
+                public required Guid BankAccountId { get; init; }
+                public required string Iban { get; init; }
+                public required MoneyDto CurrentBalance { get; init; }
+            }
+            """),
         ["LS3011"] = new(
             """
             // Placeholder file with comments only and zero type declarations.

@@ -1,5 +1,4 @@
 using LiteBus.Commands.Abstractions;
-using __NAMESPACE__.Ordering.Contracts.Orders;
 
 namespace __NAMESPACE__.Ordering.Application.Orders.RefundOrder;
 
@@ -12,7 +11,7 @@ internal sealed class RefundOrderCommand : ICommand<RefundOrderCommandResult>
     /// <summary>
     ///     Identifier of the confirmed order to refund.
     /// </summary>
-    public required OrderId OrderId { get; init; }
+    public required Guid OrderId { get; init; }
 
     /// <summary>
     ///     Strictly positive gross monetary amount to refund.

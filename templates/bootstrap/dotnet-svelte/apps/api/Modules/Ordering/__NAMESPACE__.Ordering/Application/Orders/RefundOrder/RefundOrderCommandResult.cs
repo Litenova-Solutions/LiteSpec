@@ -1,6 +1,3 @@
-using __NAMESPACE__.Kernel.Values;
-using __NAMESPACE__.Ordering.Contracts.Orders;
-
 namespace __NAMESPACE__.Ordering.Application.Orders.RefundOrder;
 
 /// <summary>
@@ -12,7 +9,7 @@ internal sealed class RefundOrderCommandResult
     /// <summary>
     ///     Refunded order identifier.
     /// </summary>
-    public required OrderId OrderId { get; init; }
+    public required Guid OrderId { get; init; }
 
     /// <summary>
     ///     Current lifecycle state code (<c>confirmed</c> for partial refund, <c>refunded</c> once fully refunded).
@@ -22,12 +19,12 @@ internal sealed class RefundOrderCommandResult
     /// <summary>
     ///     Cumulative gross amount refunded after this operation.
     /// </summary>
-    public required Money RefundedAmount { get; init; }
+    public required decimal RefundedAmount { get; init; }
 
     /// <summary>
     ///     Remaining gross amount still refundable after this operation.
     /// </summary>
-    public required Money RemainingRefundable { get; init; }
+    public required decimal RemainingRefundable { get; init; }
 
     /// <summary>
     ///     UTC timestamp when the refund was recorded.

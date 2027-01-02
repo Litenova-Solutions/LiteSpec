@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using __NAMESPACE__.Ordering.Application.Orders.ConfirmOrder;
-using __NAMESPACE__.Ordering.Contracts.Orders;
 
 namespace __NAMESPACE__.Ordering.WebApi.Orders.ConfirmOrder;
 
@@ -34,13 +33,13 @@ internal sealed class ConfirmOrderEndpoint : IOrderingEndpoint
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        var command = new ConfirmOrderCommand { OrderId = OrderId.From(orderId) };
+        var command = new ConfirmOrderCommand { OrderId = orderId };
         var result = await commands.TrySendAsync(command, cancellationToken: cancellationToken).ConfigureAwait(false);
         return result.ToHttpResult(
             httpContext,
             static value => TypedResults.Ok(new ConfirmOrderResponse
             {
-                OrderId = value!.OrderId.Value,
+                OrderId = value!.OrderId,
                 State = value.State,
                 ConfirmedAt = value.ConfirmedAt,
             }));

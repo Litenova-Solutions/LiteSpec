@@ -1,6 +1,6 @@
 {
-  "count": 510,
-  "roslynCount": 117,
+  "count": 511,
+  "roslynCount": 118,
   "cliCount": 393,
   "codeFixCount": 13,
   "rules": [
@@ -630,7 +630,7 @@
       "category": "LiteSpec.Layers",
       "severity": "Error",
       "title": "File names a type outside its layer",
-      "summary": "An Application file names no Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A Ports file names no Application, Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A WebApi file names no Infrastructure or Ports type, no repository, and no Domain type other than typed identifiers and shared-kernel values.",
+      "summary": "An Application file names no Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A Ports file names no Application, Infrastructure or WebApi type, no ASP.NET Core type, and no HttpContext. A WebApi, ModuleApi, or Mcp file names no Infrastructure, Ports, Rulebooks, Domain, Kernel, ITypedId, IValueObject, or closed-code type, and no Application result type.",
       "guidance": "{0} uses \u0027{1}\u0027, {2}",
       "hasCodeFix": false,
       "analyzerClass": "LayerDirectionAnalyzer",
@@ -1286,6 +1286,22 @@
       "examples": {
         "invalid": "internal sealed class UpdateBusinessCommandHandler : ICommandHandler\u003CUpdateBusinessCommand, Result\u003E\n{\n    public async Task\u003CResult\u003E HandleAsync(UpdateBusinessCommand cmd, CancellationToken ct)\n    {\n        var business = await _businesses.GetByIdAsync(cmd.BusinessId, ct);\n        business.UpdateIdentity(cmd.LegalName, cmd.TradeName, address);\n        business.UpdateTaxProfile(taxSettings, invoicingDefaults, legalFormProfile, _clock.GetUtcNow());\n        _businesses.Store(business);\n        return new Result();\n    }\n}",
         "valid": "internal sealed class UpdateBusinessCommandHandler : ICommandHandler\u003CUpdateBusinessCommand, Result\u003E\n{\n    public async Task\u003CResult\u003E HandleAsync(UpdateBusinessCommand cmd, CancellationToken ct)\n    {\n        var business = await _businesses.GetByIdAsync(cmd.BusinessId, ct);\n        business.UpdateProfile(update, _clock.GetUtcNow());\n        _businesses.Store(business);\n        return new Result();\n    }\n}"
+      }
+    },
+    {
+      "id": "LS2111",
+      "engine": "roslyn",
+      "category": "LiteSpec.Layers",
+      "severity": "Error",
+      "title": "Carrier or wire DTO leaks Domain, Kernel, Rulebooks, ValueObject, or TypedId type",
+      "summary": "WebApi requests, responses, and DTOs, Application commands, queries, and results, and Contracts operations, operation results, and integration events carry CLR primitives and plain carrier DTOs only. Never expose aggregates, entities, domain states, value objects, closed codes, typed identifiers, Kernel types, or Rulebooks types across Application, Contracts, or HTTP wire boundaries.",
+      "guidance": "Carrier \u0027{0}\u0027 property \u0027{1}\u0027 exposes \u0027{2}\u0027, {3}; use CLR wire primitives or plain carrier DTOs instead",
+      "hasCodeFix": false,
+      "analyzerClass": "CarrierDomainLeakAnalyzer",
+      "docPage": "architecture/webapi",
+      "examples": {
+        "invalid": "public sealed class BankAccountDto\n{\n    public required BankAccountId BankAccountId { get; init; }\n    public required Iban Iban { get; init; }\n    public required Money CurrentBalance { get; init; }\n}",
+        "valid": "public sealed class BankAccountDto\n{\n    public required Guid BankAccountId { get; init; }\n    public required string Iban { get; init; }\n    public required MoneyDto CurrentBalance { get; init; }\n}"
       }
     },
     {

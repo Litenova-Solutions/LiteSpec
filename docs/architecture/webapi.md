@@ -20,7 +20,7 @@ WebApi/
 
 - **No MVC controllers:** Never derive from `Controller` or `ControllerBase` (`LS2003`).
 - **Endpoint naming and PascalCase OpenAPI IDs:** Every endpoint class implements `IEndpoint`, is `internal sealed` (`LS2001`), ends in `Endpoint` (`LS2006`), and calls `.WithName("<UseCase>")` with a PascalCase operation name matching the OpenAPI contract.
-- **Dedicated transport contracts:** Always return dedicated `*Response` models from endpoints; never leak internal `*CommandResult`, `*QueryResult`, Domain entities, or Infrastructure types across HTTP boundaries (`LS2018`).
+- **Dedicated primitive transport contracts (`LS2018`, `LS2111`):** Always return dedicated primitive `*Response` and `*Dto` models from endpoints and carry CLR primitives across Application and Contracts carriers. Never expose `*CommandResult`, `*QueryResult`, Domain entities, Value Objects, closed codes, typed IDs, Kernel types, Rulebooks types, or Infrastructure types across HTTP, ModuleApi, or Mcp boundaries, and never call `ValueObject.Parse(...)` or `TypedId.From(...)` inside endpoints before LiteBus runs.
 - **Keep internal commands private:** Commands invoked only by reactions, scheduled jobs, or internal pipelines stay out of `WebApi/`.
 
 ## LiteBus ASP.NET Core Wiring
@@ -33,10 +33,10 @@ return result.ToHttpResult(
     httpContext,
     ok => TypedResults.Ok(new RefundOrderResponse
     {
-        OrderId = ok.OrderId.Value,
+        OrderId = ok.OrderId,
         State = ok.State,
-        RefundedAmount = ok.RefundedAmount.Amount,
-        RemainingRefundable = ok.RemainingRefundable.Amount,
+        RefundedAmount = ok.RefundedAmount,
+        RemainingRefundable = ok.RemainingRefundable,
         RefundedAt = ok.RefundedAt,
     }));
 ```

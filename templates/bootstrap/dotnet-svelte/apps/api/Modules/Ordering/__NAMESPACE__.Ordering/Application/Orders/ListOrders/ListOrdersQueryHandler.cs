@@ -31,12 +31,13 @@ internal sealed class ListOrdersQueryHandler : IStreamQueryHandler<ListOrdersQue
             .StreamAsync(cancellationToken)
             .Select(static o => new ListOrdersQueryResult
             {
-                OrderId = o.Id,
+                OrderId = o.Id.Value,
                 Reference = o.Reference.Value,
-                Subtotal = o.Totals.Subtotal,
-                VatAmount = o.Totals.VatAmount,
-                GrossTotal = o.Totals.GrossTotal,
-                RefundedAmount = o.Totals.RefundedAmount,
+                Subtotal = o.Totals.Subtotal.Amount,
+                VatAmount = o.Totals.VatAmount.Amount,
+                GrossTotal = o.Totals.GrossTotal.Amount,
+                RefundedAmount = o.Totals.RefundedAmount.Amount,
+                Currency = o.Totals.GrossTotal.Currency.Code,
                 State = o.State.Code,
                 PlacedAt = o.PlacedAt,
             });
