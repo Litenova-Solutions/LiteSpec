@@ -28,7 +28,18 @@ internal static class Rulebooks
         {
             if (segments[index].Equals("Rulebooks", StringComparison.Ordinal))
             {
-                return segments[index + 1];
+                var next = segments[index + 1];
+                if (SegmentsOf(next) >= 2)
+                {
+                    return next;
+                }
+
+                if (index + 3 < segments.Length && SegmentsOf(segments[index + 2]) >= 2)
+                {
+                    return segments[index + 2];
+                }
+
+                return next;
             }
         }
 

@@ -198,7 +198,9 @@ public sealed class VariantSetLogicAnalyzer : LayerAnalyzer
     private static bool IsValueFactory(InvocationExpressionSyntax invocation) =>
         invocation.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax or QualifiedNameSyntax or GenericNameSyntax } access
         && access.Name.Identifier.ValueText is "Parse" or "From" or "FromCode" or "Of" or "Create"
-        && invocation.ArgumentList.Arguments.All(static argument => argument.Expression is LiteralExpressionSyntax);
+        && invocation.ArgumentList.Arguments.All(static argument =>
+            argument.Expression is LiteralExpressionSyntax
+            || argument.Expression is PrefixUnaryExpressionSyntax { Operand: LiteralExpressionSyntax });
 
     /// <summary>Returns true when an accessor body declares logic; otherwise false.</summary>
     /// <param name="accessors">The accessor list, or null when the property has none.</param>

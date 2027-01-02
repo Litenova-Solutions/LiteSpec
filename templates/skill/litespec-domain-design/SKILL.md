@@ -185,6 +185,7 @@ Domain aggregates, value objects, events, and domain services must never hardcod
 - Every state transition raises an immutable past-tense domain event `sealed class` with `required ... { get; init; }` properties in `Events/` (for example `PlanPublishedDomainEvent`, `CreditNoteIssuedDomainEvent`).
 - Every violated business invariant throws a dedicated `DomainException` subclass in `Domain/<AggregateOrConcept>/Exceptions/` (never module-root `Domain/Exceptions/`, `LS1006`; kernel projects may use `Kernel/Domain/Exceptions/`) carrying a stable refusal code from `<Module>RefusalCodes` (for example `CreditNoteExceedsInvoiceDomainException`) and no HTTP status flags (`IsNotFound`, `IsUnprocessable`, `StatusCode`, `HttpStatusCode`).
 - Keep aggregates inside a strict cohesion budget (at most 500 executable lines and 25 public members; `LS1028`).
+- Keep dated statutory rules, rates, thresholds, deadlines, and starter charts out of Domain constants and out of variant-set logic: read them through narrow, Model-owned rulebook interfaces (`LS2038`, `LS2039`, `LS2040`; see `litespec-application-design`).
 
 ## Refuse Common Shortcuts
 
