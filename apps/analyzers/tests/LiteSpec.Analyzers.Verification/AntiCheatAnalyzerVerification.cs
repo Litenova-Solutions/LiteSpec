@@ -394,7 +394,7 @@ public sealed class AntiCheatAnalyzerVerification
         Expect.That(infraDiags.Count(d => d.Id == "LS2105")).IsEqualTo(0);
     }
 
-    /// <summary>Verifies modernized Domain rules: stateless aggregate passes LS1003, hand-written exception in Domain/Exceptions passes LS1006, required/init event passes LS1007, public VO ctor fails LS1015, and polymorphic union passes LS1025.</summary>
+    /// <summary>Verifies modernized Domain rules: stateless aggregate passes LS1003, hand-written exception in Domain/Invoices/Exceptions passes LS1006, required/init event passes LS1007, public VO ctor fails LS1015, and polymorphic union passes LS1025.</summary>
     /// <returns>A task representing the asynchronous verification.</returns>
     [Test]
     public static async Task ModernizedV1DomainRulesMatchReferenceBlueprintAsync()
@@ -408,7 +408,7 @@ public sealed class AntiCheatAnalyzerVerification
             """;
 
         const string handwrittenException = StubContracts + """
-            namespace Storefront.Billing.Domain.Exceptions
+            namespace Storefront.Billing.Domain.Invoices.Exceptions
             {
                 using Storefront.Kernel.Domain;
                 internal sealed class InvoicePartyAddressRequiredDomainException : DomainException
@@ -463,7 +463,7 @@ public sealed class AntiCheatAnalyzerVerification
 
         var ls1006 = await RunAsync(
             handwrittenException,
-            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Exceptions/InvoicePartyAddressRequiredDomainException.cs",
+            "/repo/apps/api/Modules/Billing/Storefront.Billing/Domain/Invoices/Exceptions/InvoicePartyAddressRequiredDomainException.cs",
             new DomainExceptionAnalyzer()).ConfigureAwait(false);
 
         var ls1007 = await RunAsync(

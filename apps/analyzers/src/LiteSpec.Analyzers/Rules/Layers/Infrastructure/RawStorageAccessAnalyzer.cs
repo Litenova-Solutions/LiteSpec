@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Infrastructure;
 
-/// <summary>LS2090: raw storage access stays inside sanctioned Persistence slots. A string literal naming a raw document table, a raw SQL invocation, or an NpgsqlCommand creation outside Infrastructure/Persistence or Platform/Persistence is reported. Generated files and test projects are skipped.</summary>
+/// <summary>LS2090: raw storage access stays inside sanctioned Persistence slots. A string literal naming a raw document table, sqlite_master, or a PRAGMA statement, a raw SQL invocation, or an NpgsqlCommand/SqliteCommand/SqliteConnection creation outside Infrastructure/Persistence or Platform/Persistence is reported. Generated files and test projects are skipped.</summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class RawStorageAccessAnalyzer : LayerAnalyzer
 {
@@ -26,6 +26,13 @@ public sealed class RawStorageAccessAnalyzer : LayerAnalyzer
         "ExecuteSqlInterpolated",
         "ExecuteSqlInterpolatedAsync",
         "ExecuteSqlAsync");
+
+    /// <summary>The database command and connection type names banned outside sanctioned Persistence slots.</summary>
+    private static readonly ImmutableHashSet<string> RawConnectionTypes = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "NpgsqlCommand",
+        "SqliteCommand",
+        "SqliteConnection");
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
@@ -57,7 +64,7 @@ public sealed class RawStorageAccessAnalyzer : LayerAnalyzer
     private static void AnalyzeStringLiteral(SyntaxNodeAnalysisContext context, FileScope scope)
     {
         var literal = (LiteralExpressionSyntax)context.Node;
-        if (!IsReportableFile(context, scope) || !literal.Token.ValueText.Contains("mt_doc_"))
+        if (!IsReportableFile(context, scope) || !IsRawStorageLiteral(literal.Token.ValueText))
         {
             return;
         }
@@ -72,7 +79,7 @@ public sealed class RawStorageAccessAnalyzer : LayerAnalyzer
     private static void AnalyzeInterpolatedText(SyntaxNodeAnalysisContext context, FileScope scope)
     {
         var text = (InterpolatedStringTextSyntax)context.Node;
-        if (!IsReportableFile(context, scope) || !text.TextToken.ValueText.Contains("mt_doc_"))
+        if (!IsReportableFile(context, scope) || !IsRawStorageLiteral(text.TextToken.ValueText))
         {
             return;
         }
@@ -84,6 +91,14 @@ public sealed class RawStorageAccessAnalyzer : LayerAnalyzer
             OwnerName(context.ContainingSymbol),
             text.TextToken.ValueText));
     }
+
+    /// <summary>Returns true when a string literal references raw Postgres or SQLite storage internals.</summary>
+    /// <param name="value">The literal text to inspect.</param>
+    /// <returns>True when the literal names mt_doc_, sqlite_master, or starts with PRAGMA .</returns>
+    private static bool IsRawStorageLiteral(string value) =>
+        value.Contains("mt_doc_", StringComparison.Ordinal)
+        || value.IndexOf("sqlite_master", StringComparison.OrdinalIgnoreCase) >= 0
+        || value.StartsWith("PRAGMA ", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Analyzes the invocation.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
@@ -116,7 +131,7 @@ public sealed class RawStorageAccessAnalyzer : LayerAnalyzer
         }
 
         var creation = (IObjectCreationOperation)context.Operation;
-        if (creation.Type is null || !creation.Type.Name.Equals("NpgsqlCommand", StringComparison.Ordinal))
+        if (creation.Type is null || !RawConnectionTypes.Contains(creation.Type.Name))
         {
             return;
         }

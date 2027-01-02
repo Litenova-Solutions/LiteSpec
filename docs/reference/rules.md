@@ -1,6 +1,6 @@
 # Executable Rules
 
-LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 114 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
+LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain rules`: 115 compile-time Roslyn analyzer rules (13 with CodeFixes) and 393 cross-repository CLI checks. Inspect any rule offline with `litespec explain <rule-id>`.
 
 ## Roslyn Analyzer Rules
 
@@ -11,7 +11,7 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `LS1003` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Aggregate has no State record |
 | `LS1004` | `LiteSpec.Domain` | Error | yes | [architecture/domain](../architecture/domain.md) | State case is not sealed |
 | `LS1005` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain throws a non-Domain exception |
-| `LS1006` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain exception is open, lacks Code, is nested, or is outside the flat Exceptions folder |
+| `LS1006` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain exception violates DomainException contract |
 | `LS1007` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain event is not an immutable sealed class |
 | `LS1008` | `LiteSpec.Domain` | Error | yes | [architecture/domain](../architecture/domain.md) | Domain uses binary floating point |
 | `LS1009` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain reads a nondeterministic value |
@@ -25,7 +25,7 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `LS1018` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Static helper class in Domain |
 | `LS1019` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Asynchronous method in Domain |
 | `LS1022` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain aggregate type lacks its aggregate root prefix |
-| `LS1023` | `LiteSpec.Domain` | Error | no | [architecture/application](../architecture/application.md) | Domain service name or placement is wrong |
+| `LS1023` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain service folder or suffix is forbidden |
 | `LS1024` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Domain exception lacks DomainException suffix |
 | `LS1025` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Closed-set record lacks Code or FromCode contract |
 | `LS1026` | `LiteSpec.Domain` | Error | no | [architecture/domain](../architecture/domain.md) | Shared Domain contract declared outside Kernel |
@@ -98,6 +98,7 @@ LiteSpec compiles every enforceable rule into one catalog via `litespec-maintain
 | `LS2105` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Payment processor vendor leaked into Domain or Application |
 | `LS2106` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Host project declares a persistence map or domain entity |
 | `LS2107` | `LiteSpec.Layers` | Error | no | [architecture/application](../architecture/application.md) | Command handler dispatches across multiple aggregate mutations by discriminator |
+| `LS2108` | `LiteSpec.Layers` | Error | no | [architecture/persistence](../architecture/persistence.md) | Persistence map uses inline string literal instead of constant |
 | `LS3001` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | Asynchronous method name lacks Async |
 | `LS3002` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | CancellationToken is not the last parameter |
 | `LS3003` | `LiteSpec.Style` | Error | yes | [architecture/analyzers](../architecture/analyzers.md) | File does not match its primary type |

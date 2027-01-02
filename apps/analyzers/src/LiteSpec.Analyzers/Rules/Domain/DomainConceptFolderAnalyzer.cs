@@ -21,7 +21,6 @@ public sealed class DomainConceptFolderAnalyzer : LayerAnalyzer
         "Exceptions",
         "States",
         "Policies",
-        "Services",
     };
 
     /// <inheritdoc />

@@ -96,7 +96,7 @@ internal static class Aggregates
         return false;
     }
 
-    /// <summary>Returns true when the type derives from the generic aggregate root base; otherwise false.</summary>
+    /// <summary>Returns true when the type derives from the generic aggregate root base or implements IAggregateRoot; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <returns>True when the type is an aggregate root.</returns>
     public static bool IsRoot(INamedTypeSymbol type)
@@ -110,10 +110,22 @@ internal static class Aggregates
             }
         }
 
+        if (type.TypeKind != TypeKind.Interface)
+        {
+            foreach (var contract in type.AllInterfaces)
+            {
+                if (contract.OriginalDefinition.Name == "IAggregateRoot"
+                    && (contract.OriginalDefinition.Arity == 0 || contract.OriginalDefinition.Arity == 1))
+                {
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 
-    /// <summary>Returns true when the type derives from the generic entity base; otherwise false.</summary>
+    /// <summary>Returns true when the type derives from the generic entity base or implements IEntity of one type argument; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <returns>True when the type is a child entity.</returns>
     public static bool IsEntity(INamedTypeSymbol type)
@@ -124,6 +136,18 @@ internal static class Aggregates
             if (definition.Name == "Entity" && definition.Arity == 1)
             {
                 return true;
+            }
+        }
+
+        if (type.TypeKind != TypeKind.Interface)
+        {
+            foreach (var contract in type.AllInterfaces)
+            {
+                if (contract.OriginalDefinition.Name == "IEntity"
+                    && contract.OriginalDefinition.Arity == 1)
+                {
+                    return true;
+                }
             }
         }
 

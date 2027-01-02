@@ -1,5 +1,6 @@
 using LitePersist.Abstractions.Documents;
 using __NAMESPACE__.Ordering.Domain.Orders;
+using __NAMESPACE__.Ordering.Infrastructure.Persistence;
 
 namespace __NAMESPACE__.Ordering.Infrastructure.Persistence.Orders;
 
@@ -12,12 +13,12 @@ internal sealed partial class OrderDocumentMap : IDocumentMap<Order>
     /// <inheritdoc />
     public void Configure(DocumentBuilder<Order> order)
     {
-        order.ToTable("orders", schema: "ordering")
+        order.ToTable(OrderingPersistenceSchema.OrdersTable, schema: OrderingPersistenceSchema.SchemaName)
             .Global()
             .Id(static o => o.Id.Value)
-            .Column("state_code", static o => o.State.Code, out var stateCode)
-            .Column("placed_at", static o => o.PlacedAt, out var placedAt)
-            .Index("ix_orders_state_placed", stateCode.Asc(), placedAt.Desc())
+            .Column(OrderingPersistenceSchema.Columns.StateCode, static o => o.State.Code, out var stateCode)
+            .Column(OrderingPersistenceSchema.Columns.PlacedAt, static o => o.PlacedAt, out var placedAt)
+            .Index(OrderingPersistenceSchema.Indexes.OrdersStatePlaced, stateCode.Asc(), placedAt.Desc())
             .DomainEvents(static o => o.DomainEvents, static o => o.ClearDomainEvents());
     }
 }

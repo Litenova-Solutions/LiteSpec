@@ -485,6 +485,27 @@ internal static class RuleExamples
                 public Task<Result> HandleAsync(ConfirmOrderCommand cmd, CancellationToken ct) { order.Confirm(); ... }
             }
             """),
+        ["LS2108"] = new(
+            """
+            internal sealed partial class OrderDocumentMap : IDocumentMap<Order>
+            {
+                public void Configure(DocumentBuilder<Order> order)
+                {
+                    order.ToTable("orders", schema: "ordering")
+                        .Column("state_code", static o => o.State.Code);
+                }
+            }
+            """,
+            """
+            internal sealed partial class OrderDocumentMap : IDocumentMap<Order>
+            {
+                public void Configure(DocumentBuilder<Order> order)
+                {
+                    order.ToTable(OrderingPersistenceSchema.OrdersTable, schema: OrderingPersistenceSchema.SchemaName)
+                        .Column(OrderingPersistenceSchema.Columns.StateCode, static o => o.State.Code);
+                }
+            }
+            """),
         ["LS3011"] = new(
             """
             // Placeholder file with comments only and zero type declarations.

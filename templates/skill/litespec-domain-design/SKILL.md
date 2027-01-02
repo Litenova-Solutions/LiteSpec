@@ -16,7 +16,7 @@ Ask these questions in order. The first yes names the home.
 
 1. Does one aggregate own the invariant or state transition? Place the method directly on the aggregate root in `Domain/<PluralOfAggregateRoot>/<AggregateRoot>.cs`.
 2. Does it validate, parse, or compute on a single value or value hierarchy? Place a single-file VO directly beside its aggregate root in `Domain/<PluralOfAggregateRoot>/` (or at module-level `Domain/` when shared across 2+ aggregates), and promote any multi-file value union or sub-concept into its own PascalCase concept folder (`Domain/<PluralOfAggregateRoot>/<Concept>/` or `Domain/<Concept>/`, such as `Invoices/Lines/` or `Domain/Vat/`).
-3. Does a stateless business rule or calculation span multiple values with no single owner? Place it in `Domain/<PluralOfAggregateRoot>/Policies/` (or rarely `Domain/Services/`).
+3. Does a stateless business rule or calculation span multiple values with no single owner? Place it in `Domain/<PluralOfAggregateRoot>/Policies/` or a concept folder (`Domain/<Concept>/`) as a stateless `*Policy`, `*Calculator`, `*Factory`, `*Resolver`, or `*Evaluator`. Never create `Domain/Services/` or `*DomainService` (`LS1023`, `LS1035`).
 4. Is it a dated statutory constant (tax rate, threshold, legal calendar) with no behavior? Place it in `Rulebooks/` as plain concrete data with zero interfaces and zero dependency injection.
 
 If none fits, stop and name the missing domain concept before writing code.
@@ -29,7 +29,7 @@ Keep universal aggregate-root lifecycle mechanics in fixed folders (`Events/`, `
 Domain/
   <SharedVo>.cs                   # Pure algebraic module-shared VOs used by 2+ aggregates (e.g. BillingPeriod; never composite party wrappers)
   <SharedConcept>/                # Multi-file module-shared concepts (e.g. Vat/ with VatRegistration*, VatTreatment*, VatBreakdown)
-  Exceptions/                     # Module-shared DomainException subclasses (when used across aggregates)
+  <SharedConcept>/Exceptions/     # Concept-owned DomainException subclasses (module-root Domain/Exceptions/ is banned by LS1006)
   <PluralOfAggregateRoot>/
     <AggregateRoot>.cs            # Aggregate root (single file, no UseCases/ partial splits)
     I<AggregateRoot>Repository.cs # Single repository port per aggregate root
@@ -119,8 +119,11 @@ Never share `IEntity` types across aggregates; reference other aggregates strict
 
 Mark domain concepts with their kernel role interfaces so any reader can distinguish an entity, a value object, and a lifecycle state at a glance:
 
-- Aggregate roots inherit `AggregateRoot<TId>` (which implements `IEntity`).
-- Child entities implement `IEntity` (with their own typed ID).
+- Aggregate roots inherit `AggregateRoot<TId>` (implementing `IAggregateRoot<out TId> : IAggregateRoot, IEntity<TId>`), which keeps a lazy `List<IDomainEvent>?` buffer and exposes `DomainEvents`, `ClearDomainEvents()`, and `DrainDomainEvents()`.
+- Child entities inherit `Entity<TId>` (implementing `IEntity<out TId>` with `protected init` `Id`, empty-ID guard, and identity equality) or implement `IEntity<TId>`.
+- Strongly typed IDs implement `IEntityId<TSelf> : ITypedId, ISpanParsable<TSelf>, IEquatable<TSelf>` with static `New()` and `From(Guid)` factories (`LS1012`).
+- Explicit per-aggregate repository interfaces (`I<AggregateRoot>Repository`) stay in Domain (`LS1010`). Never add a generic `IRepository<T>` to the Kernel.
+- `DomainException` carries only `Code` and a non-empty message guard, with zero HTTP transport status properties (`IsNotFound`, `IsUnprocessable`, `StatusCode`, `HttpStatusCode`) on bases or subclasses (`LS1006`).
 - Value objects and closed value hierarchies implement `IValueObject`.
 - Lifecycle state hierarchies implement `IDomainState`.
 
@@ -178,7 +181,7 @@ Domain aggregates, value objects, events, and domain services must never hardcod
 ## Raise Immutable Facts and Specific Domain Exceptions
 
 - Every state transition raises an immutable past-tense domain event `sealed class` with `required ... { get; init; }` properties in `Events/` (for example `PlanPublishedDomainEvent`, `CreditNoteIssuedDomainEvent`).
-- Every violated business invariant throws a dedicated `DomainException` subclass in `Exceptions/` (or module-level `Domain/Exceptions/` for module-shared VOs) carrying a stable refusal code from `<Module>RefusalCodes` (for example `CreditNoteExceedsInvoiceDomainException`).
+- Every violated business invariant throws a dedicated `DomainException` subclass in `Domain/<AggregateOrConcept>/Exceptions/` (never module-root `Domain/Exceptions/`, `LS1006`; kernel projects may use `Kernel/Domain/Exceptions/`) carrying a stable refusal code from `<Module>RefusalCodes` (for example `CreditNoteExceedsInvoiceDomainException`) and no HTTP status flags (`IsNotFound`, `IsUnprocessable`, `StatusCode`, `HttpStatusCode`).
 - Keep aggregates inside a strict cohesion budget (at most 500 executable lines and 25 public members; `LS1028`).
 
 ## Refuse Common Shortcuts

@@ -11,7 +11,7 @@ public abstract class DomainException : Exception
     /// </summary>
     /// <param name="message">The violated rule in business language.</param>
     protected DomainException(string message)
-        : base(message)
+        : base(ValidateMessage(message))
     {
     }
 
@@ -19,4 +19,10 @@ public abstract class DomainException : Exception
     ///     Stable caller-safe refusal code in <c>{module}.{reason}</c> format.
     /// </summary>
     public abstract string Code { get; }
+
+    private static string ValidateMessage(string message)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        return message;
+    }
 }

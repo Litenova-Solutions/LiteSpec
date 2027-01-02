@@ -1,6 +1,6 @@
 {
-  "count": 507,
-  "roslynCount": 114,
+  "count": 508,
+  "roslynCount": 115,
   "cliCount": 393,
   "codeFixCount": 13,
   "rules": [
@@ -73,9 +73,9 @@
       "engine": "roslyn",
       "category": "LiteSpec.Domain",
       "severity": "Error",
-      "title": "Domain exception is open, lacks Code, is nested, or is outside the flat Exceptions folder",
-      "summary": "A DomainException subclass is sealed, non-partial, inherits DomainException, exposes its stable refusal Code property, is declared top-level, and sits directly in a flat Domain/{Aggregate}/Exceptions/ or Domain/Exceptions/ folder. LS1024 owns the DomainException suffix.",
-      "guidance": "Domain exception \u0027{0}\u0027 must be sealed, inherit DomainException, carry a stable Code property, be top-level (not nested), and sit directly in a flat Domain/{{Aggregate}}/Exceptions/ or Domain/Exceptions/ folder",
+      "title": "Domain exception violates DomainException contract",
+      "summary": "A DomainException subclass is sealed, non-partial, inherits DomainException, exposes its stable refusal Code property, declares no HTTP transport status properties (IsNotFound, IsUnprocessable, StatusCode, HttpStatusCode) on bases or subclasses, is declared top-level, and sits directly in Domain/{AggregateOrConcept}/Exceptions/ (module-root Domain/Exceptions/ is banned). Kernel projects may place exceptions in Kernel/Domain/Exceptions/. LS1024 owns the DomainException suffix.",
+      "guidance": "Domain exception \u0027{0}\u0027 must be sealed, non-partial, inherit DomainException, carry a stable Code property, declare no HTTP status properties, be top-level, and sit directly in Domain/{{AggregateOrConcept}}/Exceptions/ (or Kernel/Domain/Exceptions/ for kernel projects)",
       "hasCodeFix": false,
       "analyzerClass": "DomainExceptionAnalyzer",
       "docPage": "architecture/domain"
@@ -154,8 +154,8 @@
       "category": "LiteSpec.Domain",
       "severity": "Error",
       "title": "Identifier is not a strongly typed value",
-      "summary": "An aggregate identity is a readonly record struct wrapping one version 7 Guid, implementing ITypedId and IParsable\u003CTId\u003E, with only a private constructor, a Guid.Empty guard, and no implicit conversion, primitive alias, or public parameterless creation path.",
-      "guidance": "Identifier \u0027{0}\u0027 must be a readonly record struct wrapping one Guid, implementing ITypedId and IParsable, with only a private constructor, a Guid.Empty guard, and no implicit conversion",
+      "summary": "An aggregate identity is a readonly record struct wrapping one version 7 Guid, implementing ITypedId and ISpanParsable\u003CTId\u003E (for example via IEntityId\u003CTId\u003E), with static New() and From(Guid) factories, only a private constructor, a Guid.Empty guard, and no implicit conversion, primitive alias, or public parameterless creation path.",
+      "guidance": "Identifier \u0027{0}\u0027 must be a readonly record struct wrapping one Guid, implementing ITypedId and ISpanParsable, with static New() and From(Guid) factories, only a private constructor, a Guid.Empty guard, and no implicit conversion",
       "hasCodeFix": false,
       "analyzerClass": "TypedIdentifierAnalyzer",
       "docPage": "architecture/domain",
@@ -257,12 +257,12 @@
       "engine": "roslyn",
       "category": "LiteSpec.Domain",
       "severity": "Error",
-      "title": "Domain service name or placement is wrong",
-      "summary": "Every domain service class in Domain/Services/ ends in DomainService with no stacked ServiceDomainService suffix, is sealed and not static, holds no mutable instance state, injects no I*Repository interface and no Ports interface and no other outer-layer dependency, takes at most 3 Domain-only constructor dependencies, declares at most 3 public methods, and holds at most 150 executable lines; no type outside Domain/Services/ ends in DomainService.",
+      "title": "Domain service folder or suffix is forbidden",
+      "summary": "The Domain/Services/ folder and *DomainService type suffix are forbidden. Place behavior on the owning aggregate root, or extract a stateless *Policy, *Calculator, *Factory, *Resolver, or *Evaluator inside Domain/\u003CPluralOfAggregateRoot\u003E/ or Domain/\u003CConcept\u003E/.",
       "guidance": "\u0027{0}\u0027 {1}",
       "hasCodeFix": false,
       "analyzerClass": "DomainServiceAnalyzer",
-      "docPage": "architecture/application"
+      "docPage": "architecture/domain"
     },
     {
       "id": "LS1024",
@@ -1050,7 +1050,7 @@
       "category": "LiteSpec.Layers",
       "severity": "Error",
       "title": "Raw storage access outside sanctioned Persistence slot",
-      "summary": "Bans raw document-table literals and FromSql/ExecuteSql/NpgsqlCommand outside sanctioned Infrastructure/Persistence and Platform/Persistence slots.",
+      "summary": "Bans raw Postgres and SQLite storage literals (mt_doc_, sqlite_master, PRAGMA ) and FromSql/ExecuteSql/NpgsqlCommand/SqliteCommand/SqliteConnection outside sanctioned Infrastructure/Persistence and Platform/Persistence slots.",
       "guidance": "\u0027{0}\u0027 accesses raw storage \u0027{1}\u0027 outside a sanctioned Persistence slot",
       "hasCodeFix": false,
       "analyzerClass": "RawStorageAccessAnalyzer",
@@ -1238,6 +1238,22 @@
       "examples": {
         "invalid": "internal sealed class UpdateOrderCommandHandler : ICommandHandler\u003CUpdateOrderCommand, Result\u003E\n{\n    public Task\u003CResult\u003E HandleAsync(UpdateOrderCommand cmd, CancellationToken ct) =\u003E\n        cmd.Action switch\n        {\n            \u0022confirm\u0022 =\u003E Call(order.Confirm),\n            \u0022cancel\u0022 =\u003E Call(order.Cancel),\n            \u0022refund\u0022 =\u003E Call(order.Refund),\n            _ =\u003E throw new UnreachableException(),\n        };\n}",
         "valid": "// Split into ConfirmOrderCommandHandler, CancelOrderCommandHandler, and RefundOrderCommandHandler.\ninternal sealed class ConfirmOrderCommandHandler : ICommandHandler\u003CConfirmOrderCommand, Result\u003E\n{\n    public Task\u003CResult\u003E HandleAsync(ConfirmOrderCommand cmd, CancellationToken ct) { order.Confirm(); ... }\n}"
+      }
+    },
+    {
+      "id": "LS2108",
+      "engine": "roslyn",
+      "category": "LiteSpec.Layers",
+      "severity": "Error",
+      "title": "Persistence map uses inline string literal instead of constant",
+      "summary": "IDocumentMap\u003CT\u003E and ITableMap\u003CT\u003E classes reference constants or static readonly fields (TableName, SchemaName, Columns.*, Indexes.*, ConstraintName, UniqueScope) in ToTable, Column, GeneratedColumn, Index, UniqueIndex, Unique, PrimaryKey, and HasConstraintName calls so physical names never drift from refusal mappings or migrations.",
+      "guidance": "Persistence map \u0027{0}\u0027 passes inline string literal \u0027{2}\u0027 to \u0027{1}\u0027; reference a shared schema constant or static readonly field",
+      "hasCodeFix": false,
+      "analyzerClass": "PersistenceMapConstantsAnalyzer",
+      "docPage": "architecture/persistence",
+      "examples": {
+        "invalid": "internal sealed partial class OrderDocumentMap : IDocumentMap\u003COrder\u003E\n{\n    public void Configure(DocumentBuilder\u003COrder\u003E order)\n    {\n        order.ToTable(\u0022orders\u0022, schema: \u0022ordering\u0022)\n            .Column(\u0022state_code\u0022, static o =\u003E o.State.Code);\n    }\n}",
+        "valid": "internal sealed partial class OrderDocumentMap : IDocumentMap\u003COrder\u003E\n{\n    public void Configure(DocumentBuilder\u003COrder\u003E order)\n    {\n        order.ToTable(OrderingPersistenceSchema.OrdersTable, schema: OrderingPersistenceSchema.SchemaName)\n            .Column(OrderingPersistenceSchema.Columns.StateCode, static o =\u003E o.State.Code);\n    }\n}"
       }
     },
     {

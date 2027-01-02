@@ -11,10 +11,19 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed top-level non-partial DomainException subclasses carrying a Code property in a flat Domain/{Aggregate}/Exceptions/ or Domain/Exceptions/ folder. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
+/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed top-level non-partial DomainException subclasses carrying a Code property in a flat Domain/{AggregateOrConcept}/Exceptions/ folder (or Kernel/Domain/Exceptions/ for kernel projects), without HTTP transport status properties on DomainException bases or subclasses. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainExceptionAnalyzer : LayerAnalyzer
 {
+    /// <summary>Transport status property names banned on DomainException bases and subclasses.</summary>
+    private static readonly HashSet<string> BannedHttpProperties = new(StringComparer.Ordinal)
+    {
+        "IsNotFound",
+        "IsUnprocessable",
+        "StatusCode",
+        "HttpStatusCode",
+    };
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.LS1005, Descriptors.LS1006);
@@ -73,18 +82,43 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
     /// <param name="exceptionType">The exception type supplied for the check, or null when the compilation does not provide it.</param>
     private static void AnalyzeType(SymbolAnalysisContext context, FileScope scope, INamedTypeSymbol? exceptionType)
     {
-        if (!scope.AppliesTo(context.Symbol))
-        {
-            return;
-        }
-
         var type = (INamedTypeSymbol)context.Symbol;
-        if (type.TypeKind != TypeKind.Class || type.IsAbstract)
+        if (type.TypeKind != TypeKind.Class || exceptionType is null)
         {
             return;
         }
 
-        if (exceptionType is null || !HasDomainExceptionAncestor(type.BaseType, exceptionType))
+        var isKernel = IsKernelAssembly(scope.AssemblyName) || IsDeclaredInKernel(type);
+        if (!scope.AppliesTo(context.Symbol) && !isKernel)
+        {
+            return;
+        }
+
+        if (!HasDomainExceptionAncestor(type, exceptionType))
+        {
+            return;
+        }
+
+        // Report HTTP transport status properties on both abstract DomainException bases and concrete subclasses.
+        foreach (var member in type.GetMembers())
+        {
+            if (member is IPropertySymbol property
+                && !property.IsStatic
+                && BannedHttpProperties.Contains(property.Name))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.LS1006,
+                    property.Locations.Length > 0 ? property.Locations[0] : type.Locations[0],
+                    $"{type.Name}.{property.Name}"));
+            }
+        }
+
+        if (type.IsAbstract)
+        {
+            return;
+        }
+
+        if (isKernel)
         {
             return;
         }
@@ -93,6 +127,57 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1006, type.Locations[0], type.Name));
         }
+    }
+
+    /// <summary>Returns true when the assembly is a Kernel project; otherwise false.</summary>
+    /// <param name="assemblyName">The compilation assembly name.</param>
+    /// <returns>True for a Kernel assembly.</returns>
+    private static bool IsKernelAssembly(string? assemblyName) =>
+        !string.IsNullOrEmpty(assemblyName)
+        && (assemblyName!.Equals("Kernel", StringComparison.Ordinal)
+            || assemblyName.EndsWith(".Kernel", StringComparison.Ordinal));
+
+    /// <summary>Returns true when any source declaration of the type sits inside a Kernel project folder; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when declared inside a Kernel folder.</returns>
+    private static bool IsDeclaredInKernel(INamedTypeSymbol type)
+    {
+        foreach (var location in type.Locations)
+        {
+            if (!location.IsInSource || location.SourceTree is null)
+            {
+                continue;
+            }
+
+            if (HasKernelSegment(location.SourceTree.FilePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the path contains a Kernel or *.Kernel segment; otherwise false.</summary>
+    /// <param name="filePath">The file path as the host reports it.</param>
+    /// <returns>True when a segment equals Kernel or ends with .Kernel.</returns>
+    private static bool HasKernelSegment(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        foreach (var segment in filePath!.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Equals("Kernel", StringComparison.Ordinal)
+                || segment.EndsWith(".Kernel", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when any declaration of the type carries the partial modifier; otherwise false.</summary>
@@ -117,9 +202,9 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is top-level and every source part sits directly in a flat Domain/{Aggregate}/Exceptions/ or Domain/Exceptions/ folder; otherwise false.</summary>
+    /// <summary>Returns true when the type is top-level and every source part sits directly in a flat Domain/{AggregateOrConcept}/Exceptions/ folder (or Kernel/Domain/Exceptions/, or Rulebooks); otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when no part is nested or outside the flat Exceptions folder.</returns>
+    /// <returns>True when no part is nested or outside an allowed flat Exceptions folder.</returns>
     private static bool IsDeclaredInFlatExceptionsFolder(INamedTypeSymbol type)
     {
         if (type.ContainingType is not null)
@@ -145,9 +230,9 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         return sawSourceFile;
     }
 
-    /// <summary>Returns true when the path ends Domain/{Aggregate}/Exceptions/{File}.cs or Domain/Exceptions/{File}.cs with no folder between Exceptions and the file; otherwise false.</summary>
+    /// <summary>Returns true when the path is a Rulebooks file, Kernel/Domain/Exceptions/{File}.cs, or Domain/{AggregateOrConcept}/Exceptions/{File}.cs with no subfolder under Exceptions; otherwise false.</summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
-    /// <returns>True for a file directly in a flat Exceptions folder.</returns>
+    /// <returns>True for a file directly in an allowed flat Exceptions folder.</returns>
     private static bool IsFlatExceptionsFile(string? filePath)
     {
         if (string.IsNullOrEmpty(filePath))
@@ -164,33 +249,50 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             }
         }
 
-        if (segments.Count >= 3
-            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+        if (!segments[segments.Count - 1].EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (segments.Contains("Rulebooks"))
+        {
+            return true;
+        }
+
+        // Kernel projects may declare exceptions in Kernel/Domain/Exceptions/{File}.cs or *.Kernel/Domain/Exceptions/{File}.cs.
+        if (segments.Count >= 4
             && segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal)
-            && segments[segments.Count - 3].Equals("Domain", StringComparison.Ordinal))
+            && segments[segments.Count - 3].Equals("Domain", StringComparison.Ordinal)
+            && (segments[segments.Count - 4].Equals("Kernel", StringComparison.Ordinal)
+                || segments[segments.Count - 4].EndsWith(".Kernel", StringComparison.Ordinal)))
         {
             return true;
         }
 
-        if (segments.Contains("Rulebooks")
-            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (segments.Count < 4)
+        // Module Domain exceptions must sit directly in Domain/{AggregateOrConcept}/Exceptions/{File}.cs.
+        // Module-root Domain/Exceptions/{File}.cs is banned.
+        if (segments.Count < 4
+            || !segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal))
         {
             return false;
         }
 
-        if (!segments[segments.Count - 1].EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-            || !segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal)
-            || !segments[segments.Count - 4].Equals("Domain", StringComparison.Ordinal))
+        var domainIndex = -1;
+        for (var i = segments.Count - 4; i >= 0; i--)
+        {
+            if (segments[i].Equals("Domain", StringComparison.Ordinal))
+            {
+                domainIndex = i;
+                break;
+            }
+        }
+
+        if (domainIndex < 0)
         {
             return false;
         }
 
-        var aggregate = segments[segments.Count - 3];
+        var aggregate = segments[domainIndex + 1];
         return aggregate.Length > 0 && !NotAggregateFolders.Contains(aggregate);
     }
 

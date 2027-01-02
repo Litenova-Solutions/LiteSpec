@@ -5,7 +5,7 @@ namespace __NAMESPACE__.Ordering.Contracts.Orders;
 /// <summary>
 ///     Strongly typed unique identifier for an <c>Order</c> aggregate.
 /// </summary>
-public readonly record struct OrderId : ITypedId, IParsable<OrderId>
+public readonly record struct OrderId : IEntityId<OrderId>
 {
     private OrderId(Guid value)
     {
@@ -15,17 +15,10 @@ public readonly record struct OrderId : ITypedId, IParsable<OrderId>
     /// <inheritdoc />
     public Guid Value { get; }
 
-    /// <summary>
-    ///     Allocates a new time-ordered UUIDv7 order identifier.
-    /// </summary>
-    /// <returns>The newly created <see cref="OrderId" />.</returns>
+    /// <inheritdoc />
     public static OrderId New() => new(Guid.CreateVersion7());
 
-    /// <summary>
-    ///     Reconstructs an <see cref="OrderId" /> from an existing non-empty UUID.
-    /// </summary>
-    /// <param name="value">The non-empty UUID value.</param>
-    /// <returns>The validated <see cref="OrderId" />.</returns>
+    /// <inheritdoc />
     public static OrderId From(Guid value)
     {
         if (value == Guid.Empty)
@@ -43,7 +36,17 @@ public readonly record struct OrderId : ITypedId, IParsable<OrderId>
             : throw new FormatException($"'{s}' is not a valid OrderId.");
 
     /// <inheritdoc />
-    public static bool TryParse(string? s, IFormatProvider? provider, out OrderId result)
+    public static bool TryParse(string? s, IFormatProvider? provider, out OrderId result) =>
+        TryParse(s.AsSpan(), provider, out result);
+
+    /// <inheritdoc />
+    public static OrderId Parse(ReadOnlySpan<char> s, IFormatProvider? provider) =>
+        TryParse(s, provider, out var result)
+            ? result
+            : throw new FormatException($"'{s}' is not a valid OrderId.");
+
+    /// <inheritdoc />
+    public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out OrderId result)
     {
         if (Guid.TryParse(s, provider, out var parsed) && parsed != Guid.Empty)
         {

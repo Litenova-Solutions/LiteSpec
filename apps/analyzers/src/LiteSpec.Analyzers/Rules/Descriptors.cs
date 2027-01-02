@@ -65,11 +65,11 @@ internal static class Descriptors
         "Domain throws '{0}'; reject a business violation with a DomainException subclass",
         "A rejected business rule throws a DomainException subclass named {DomainType}{Reason}DomainException with a stable code. Argument guards may throw ArgumentException and its subclasses.");
 
-    /// <summary>The LS1006 descriptor: Domain exception is open, lacks Code, is nested, or is outside a flat Exceptions folder.</summary>
+    /// <summary>The LS1006 descriptor: Domain exception is open, lacks Code, is nested, is outside a flat aggregate/concept Exceptions folder, or declares HTTP status properties.</summary>
     public static readonly DiagnosticDescriptor LS1006 = Create("LS1006", DomainCategory, DomainGuide,
-        "Domain exception is open, lacks Code, is nested, or is outside the flat Exceptions folder",
-        "Domain exception '{0}' must be sealed, inherit DomainException, carry a stable Code property, be top-level (not nested), and sit directly in a flat Domain/{{Aggregate}}/Exceptions/ or Domain/Exceptions/ folder",
-        "A DomainException subclass is sealed, non-partial, inherits DomainException, exposes its stable refusal Code property, is declared top-level, and sits directly in a flat Domain/{Aggregate}/Exceptions/ or Domain/Exceptions/ folder. LS1024 owns the DomainException suffix.");
+        "Domain exception violates DomainException contract",
+        "Domain exception '{0}' must be sealed, non-partial, inherit DomainException, carry a stable Code property, declare no HTTP status properties, be top-level, and sit directly in Domain/{{AggregateOrConcept}}/Exceptions/ (or Kernel/Domain/Exceptions/ for kernel projects)",
+        "A DomainException subclass is sealed, non-partial, inherits DomainException, exposes its stable refusal Code property, declares no HTTP transport status properties (IsNotFound, IsUnprocessable, StatusCode, HttpStatusCode) on bases or subclasses, is declared top-level, and sits directly in Domain/{AggregateOrConcept}/Exceptions/ (module-root Domain/Exceptions/ is banned). Kernel projects may place exceptions in Kernel/Domain/Exceptions/. LS1024 owns the DomainException suffix.");
 
     /// <summary>The LS1007 descriptor: Domain event is not an immutable sealed class.</summary>
     public static readonly DiagnosticDescriptor LS1007 = Create("LS1007", DomainCategory, DomainGuide,
@@ -104,8 +104,8 @@ internal static class Descriptors
     /// <summary>The LS1012 descriptor: Identifier is not a strongly typed value.</summary>
     public static readonly DiagnosticDescriptor LS1012 = Create("LS1012", DomainCategory, DomainGuide,
         "Identifier is not a strongly typed value",
-        "Identifier '{0}' must be a readonly record struct wrapping one Guid, implementing ITypedId and IParsable, with only a private constructor, a Guid.Empty guard, and no implicit conversion",
-        "An aggregate identity is a readonly record struct wrapping one version 7 Guid, implementing ITypedId and IParsable<TId>, with only a private constructor, a Guid.Empty guard, and no implicit conversion, primitive alias, or public parameterless creation path.");
+        "Identifier '{0}' must be a readonly record struct wrapping one Guid, implementing ITypedId and ISpanParsable, with static New() and From(Guid) factories, only a private constructor, a Guid.Empty guard, and no implicit conversion",
+        "An aggregate identity is a readonly record struct wrapping one version 7 Guid, implementing ITypedId and ISpanParsable<TId> (for example via IEntityId<TId>), with static New() and From(Guid) factories, only a private constructor, a Guid.Empty guard, and no implicit conversion, primitive alias, or public parameterless creation path.");
 
     /// <summary>The LS1013 descriptor: Switch leaves a sealed case to its discard arm or uses a non-throwing fallback.</summary>
     public static readonly DiagnosticDescriptor LS1013 = Create("LS1013", DomainCategory, DomainGuide,
@@ -150,11 +150,11 @@ internal static class Descriptors
         "Type '{0}' sits under aggregate '{1}' and must start with '{2}'",
         "Every type declared under a Domain aggregate folder Domain/{Plural}/ starts with the aggregate root name (or I{AggregateRoot} for its repository interface). Module-shared Domain concept folders without an AggregateRoot stay module-scoped.");
 
-    /// <summary>The LS1023 descriptor: Domain service name or placement is wrong.</summary>
-    public static readonly DiagnosticDescriptor LS1023 = Create("LS1023", DomainCategory, ApplicationGuide,
-        "Domain service name or placement is wrong",
+    /// <summary>The LS1023 descriptor: Domain/Services/ folder and *DomainService suffix are forbidden.</summary>
+    public static readonly DiagnosticDescriptor LS1023 = Create("LS1023", DomainCategory, DomainGuide,
+        "Domain service folder or suffix is forbidden",
         "'{0}' {1}",
-        "Every domain service class in Domain/Services/ ends in DomainService with no stacked ServiceDomainService suffix, is sealed and not static, holds no mutable instance state, injects no I*Repository interface and no Ports interface and no other outer-layer dependency, takes at most 3 Domain-only constructor dependencies, declares at most 3 public methods, and holds at most 150 executable lines; no type outside Domain/Services/ ends in DomainService.");
+        "The Domain/Services/ folder and *DomainService type suffix are forbidden. Place behavior on the owning aggregate root, or extract a stateless *Policy, *Calculator, *Factory, *Resolver, or *Evaluator inside Domain/<PluralOfAggregateRoot>/ or Domain/<Concept>/.");
 
     /// <summary>The LS1024 descriptor: Domain exception lacks DomainException suffix.</summary>
     public static readonly DiagnosticDescriptor LS1024 = Create("LS1024", DomainCategory, DomainGuide,
@@ -520,7 +520,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2090 = Create("LS2090", LayersCategory, PersistenceGuide,
         "Raw storage access outside sanctioned Persistence slot",
         "'{0}' accesses raw storage '{1}' outside a sanctioned Persistence slot",
-        "Bans raw document-table literals and FromSql/ExecuteSql/NpgsqlCommand outside sanctioned Infrastructure/Persistence and Platform/Persistence slots.");
+        "Bans raw Postgres and SQLite storage literals (mt_doc_, sqlite_master, PRAGMA ) and FromSql/ExecuteSql/NpgsqlCommand/SqliteCommand/SqliteConnection outside sanctioned Infrastructure/Persistence and Platform/Persistence slots.");
 
     /// <summary>The LS2093 descriptor: Hand-written BackgroundService or IHostedService polling loop in a module.</summary>
     public static readonly DiagnosticDescriptor LS2093 = Create("LS2093", LayersCategory, ApplicationGuide,
@@ -593,6 +593,12 @@ internal static class Descriptors
         "Command handler dispatches across multiple aggregate mutations by discriminator",
         "Command handler '{0}' switches on discriminator '{1}' across {2} distinct aggregate mutations; split into explicit vertical-slice commands",
         "Avoid status-dispatcher command bags that switch on *Status, *Kind, *Action, *Mode, *Operation, or *Type to call 3 or more distinct mutating aggregate methods. Create one command per business action.");
+
+    /// <summary>The LS2108 descriptor: Persistence map uses inline string literals instead of schema constants.</summary>
+    public static readonly DiagnosticDescriptor LS2108 = Create("LS2108", LayersCategory, PersistenceGuide,
+        "Persistence map uses inline string literal instead of constant",
+        "Persistence map '{0}' passes inline string literal '{2}' to '{1}'; reference a shared schema constant or static readonly field",
+        "IDocumentMap<T> and ITableMap<T> classes reference constants or static readonly fields (TableName, SchemaName, Columns.*, Indexes.*, ConstraintName, UniqueScope) in ToTable, Column, GeneratedColumn, Index, UniqueIndex, Unique, PrimaryKey, and HasConstraintName calls so physical names never drift from refusal mappings or migrations.");
 
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AnalyzersGuide,

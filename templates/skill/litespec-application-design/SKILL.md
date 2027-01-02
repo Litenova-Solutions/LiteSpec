@@ -66,7 +66,8 @@ apps/api/Modules/<Module>/
   - Document aggregates implement `IDocumentMap<TDocument>` and are declared `partial` (`internal sealed partial class PlanDocumentMap : IDocumentMap<Plan>`). `LitePersist.SourceGen` transitively walks `TDocument`'s entire reachable graph (concrete types, single-scalar value objects/typed IDs, external factory values like `Money`, and closed polymorphic unions using `$type`) and generates zero-reflection `[UnsafeAccessor]` JSON converters automatically. Never write manual `*DocumentCodecs` files unless overriding one exotic wire format via `builder.ConfigureSerialization(...)`.
   - High-contention relational counter/table aggregates implement `ITableMap<TEntity>` using `TableBuilder<TEntity>`.
 - Unbroken fluent chains with typed `ColumnRef` handles (`out var`):
-  - Declare each physical PostgreSQL column name once in `.Column("col_name", static x => ...)`.
+  - Declare each physical table, schema, column, index, and constraint name once as a constant or `static readonly` field on a shared `*PersistenceSchema` class and reference it in `ToTable`, `Column`, `GeneratedColumn`, `Index`, `UniqueIndex`, `Unique`, `PrimaryKey`, and `HasConstraintName` calls; never pass inline string literals or interpolated strings (`LS2108`).
+  - Keep raw Postgres and SQLite access (`mt_doc_`, `sqlite_master`, `PRAGMA `, `FromSql*`, `ExecuteSql*`, `NpgsqlCommand`, `SqliteCommand`, `SqliteConnection`) inside sanctioned `Infrastructure/Persistence` or `Platform/Persistence` slots (`LS2090`).
   - Capture `out var col` only for columns reused in composite indexes, primary keys, tenant selectors, typed checks (`CheckNonNegative`, `CheckRange`, `CheckOneOf`), or `ReadWith(row => ...)`.
   - Use inline column callbacks (`static col => col.Precision(19, 4).UniqueIndex("...")`) for single-column modifiers and indexes.
   - Use `RowValues<TEntity>` (`row.Get(col)`) in `TableBuilder.ReadWith(...)` with zero magic numeric ordinals (`r.GetInt32(3)`).
