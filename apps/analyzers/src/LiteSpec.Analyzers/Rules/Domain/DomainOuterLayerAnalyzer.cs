@@ -287,7 +287,7 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         return !IsAllowedNamespace(namespaceName)
             && !IsKernelAssembly(type?.ContainingAssembly?.Name)
             && !IsKernelNamespace(namespaceName, root)
-            && !IsRulebookModelNamespace(containing, type, namespaceName);
+            && !IsRulebookModelNamespace(containing, type, namespaceName, root);
     }
 
     /// <summary>Returns true when the namespace is an allowed base class library or LiteSpec namespace; otherwise false.</summary>
@@ -304,7 +304,8 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         }
 
         return namespaceName == "LiteSpec"
-            || namespaceName.StartsWith("LiteSpec.", StringComparison.Ordinal);
+            || namespaceName.StartsWith("LiteSpec.", StringComparison.Ordinal)
+            || namespaceName == "LiteDomain";
     }
 
     /// <summary>Returns true when the namespace is a same-product Domain, Contracts or Kernel namespace, or a rulebook model namespace; otherwise false.</summary>
@@ -327,7 +328,7 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         var containing = type.ContainingNamespace;
         return containing is not null
             && !containing.IsGlobalNamespace
-            && IsRulebookModelNamespace(containing, type, namespaceName);
+            && IsRulebookModelNamespace(containing, type, namespaceName, root);
     }
 
     /// <summary>Returns true when the namespace is the same-product Kernel namespace: the Kernel segment second under the product root; otherwise false.</summary>
@@ -425,11 +426,14 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
     /// <param name="containing">The containing supplied for the check, or null when the compilation does not provide it.</param>
     /// <param name="type">The type under inspection, or null when the using names a namespace.</param>
     /// <param name="namespaceName">The namespace name the check resolved.</param>
+    /// <param name="root">The first segment of the compilation assembly name.</param>
     /// <returns>True when the namespace is a rulebook model namespace; otherwise false.</returns>
-    private static bool IsRulebookModelNamespace(INamespaceSymbol containing, INamedTypeSymbol? type, string namespaceName)
+    private static bool IsRulebookModelNamespace(INamespaceSymbol containing, INamedTypeSymbol? type, string namespaceName, string root)
     {
         var assemblyName = type?.ContainingAssembly?.Name ?? containing.ContainingAssembly?.Name;
         if (!string.IsNullOrEmpty(assemblyName)
+            && root.Length > 0
+            && RootSegment(assemblyName!) == root
             && Rulebooks.IsModelProject(assemblyName!)
             && (namespaceName == assemblyName
                 || namespaceName.StartsWith(assemblyName + ".", StringComparison.Ordinal)))
@@ -452,13 +456,14 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the assembly is the Kernel assembly; otherwise false.</summary>
+    /// <summary>Returns true when the assembly is the Kernel assembly or LiteDomain; otherwise false.</summary>
     /// <param name="assemblyName">The assembly name, or null when the compilation does not provide it.</param>
-    /// <returns>True when the assembly is the Kernel assembly; otherwise false.</returns>
+    /// <returns>True when the assembly is the Kernel assembly or LiteDomain; otherwise false.</returns>
     private static bool IsKernelAssembly(string? assemblyName) =>
         !string.IsNullOrEmpty(assemblyName)
         && (assemblyName!.Equals("Kernel", StringComparison.Ordinal)
-            || assemblyName.EndsWith(".Kernel", StringComparison.Ordinal));
+            || assemblyName.EndsWith(".Kernel", StringComparison.Ordinal)
+            || assemblyName.Equals("LiteDomain", StringComparison.Ordinal));
 
     /// <summary>Returns true when the namespace holds the segment; otherwise false.</summary>
     /// <param name="namespaceName">The namespace name the check resolved.</param>

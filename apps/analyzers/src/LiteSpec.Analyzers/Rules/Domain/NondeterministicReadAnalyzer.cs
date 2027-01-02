@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -104,8 +105,9 @@ public sealed class NondeterministicReadAnalyzer : LayerAnalyzer
             var method = invocation.TargetMethod;
             var containing = method.ContainingType;
             var name = method.Name;
+            var isGuidFactory = IsType(containing, _guid) && (name == "NewGuid" || name == "CreateVersion7");
             var nondeterministic =
-                IsType(containing, _guid) && (name == "NewGuid" || name == "CreateVersion7")
+                isGuidFactory
                 || IsType(containing, _stopwatch) && (name == "GetTimestamp" || name == "StartNew")
                 || IsType(containing, _randomNumberGenerator);
             if (!nondeterministic)
@@ -113,7 +115,39 @@ public sealed class NondeterministicReadAnalyzer : LayerAnalyzer
                 return;
             }
 
+            if (isGuidFactory && IsInsideTypedIdNewFactory(context.ContainingSymbol))
+            {
+                return;
+            }
+
             Report(context, invocation, InvocationLocation(invocation));
+        }
+
+        /// <summary>Returns true when the symbol is the static parameterless New() factory of a readonly record struct implementing ITypedId; otherwise false.</summary>
+        /// <param name="containingSymbol">The member symbol containing the invocation.</param>
+        /// <returns>True when the call sits inside a typed identifier New() factory; otherwise false.</returns>
+        private static bool IsInsideTypedIdNewFactory(ISymbol containingSymbol)
+        {
+            if (containingSymbol is not IMethodSymbol
+                {
+                    IsStatic: true,
+                    Name: "New",
+                    Parameters.Length: 0,
+                    ContainingType: { IsValueType: true, IsReadOnly: true, IsRecord: true } owner,
+                })
+            {
+                return false;
+            }
+
+            foreach (var contract in owner.AllInterfaces)
+            {
+                if (contract.Name.Equals("ITypedId", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Analyzes the creation.</summary>

@@ -92,7 +92,7 @@ Domain/Receipts/
 - Three-tier naming and placement:
   - Prefix every aggregate-owned type under `Domain/<Aggregate>/` (including inside concept subfolders such as `Invoices/Lines/`) with `{Aggregate}` (`PlanPricing`, `SubscriptionInterval`, `SubscriptionExternalReference`, `MonthlyUsageMetrics`, `InvoiceLine`, `InvoicePaidTicketFeeLine`).
   - Place module-shared algebraic concepts used by 2+ aggregates directly under `Domain/` (`BillingPeriod`, `Domain/Vat/*`) with standalone Ubiquitous Language names and no aggregate prefix. Never promote aggregate-composite wrappers such as `InvoiceParty`, `CustomerDetails`, or `SupplierDetails` to module-shared `Domain/`.
-  - Keep product-wide VOs in `<Product>.Kernel/Values/` (`Money`, `Country`, `EuVatNumber`, `DisplayName`, `PaymentProvider`).
+  - Keep product-wide VOs in `<Product>.Kernel/Values/` (`Money`, `Country`, `EuVatNumber`, `DisplayName`, `PaymentProvider`). Organize each product's `<Product>.Kernel` into topic folders (`Identities/`, domain-specific topic folders, and `Values/` -- at most 10 files per folder, zero 1-file folders) rather than mixing product classifications alongside tactical base types or creating a flat >10-file `Values/` bin.
 - Never create `Snapshots/`, `Events/Models/`, `*Facts`, `*Spec`, `*Helper`, `*Manager`, `*Util`, `*Common`, or `*Shared` inside `Domain/`.
 
 ## Decide When to Split an Aggregate Root (Five-Question Aggregate Split Gate)
@@ -117,7 +117,9 @@ Never share `IEntity` types across aggregates; reference other aggregates strict
 
 ## Mark Every Domain Role Explicitly
 
-Mark domain concepts with their kernel role interfaces so any reader can distinguish an entity, a value object, and a lifecycle state at a glance:
+Use the zero-dependency `LiteDomain` package for tactical DDD building blocks instead of hand-rolling base types in each product's `<Product>.Kernel`. `LiteDomain` provides `IEntity`, `IEntity<out TId>`, `Entity<TId>`, `IAggregateRoot`, `IAggregateRoot<out TId>`, `AggregateRoot<TId>`, `IDomainEvent`, `IDomainState`, `IValueObject`, `ITypedId`, `IEntityId<TSelf>`, and `DomainException`. Keep bridge packages out of `Domain/`: use `LiteDomain.LitePersist` (`IPersistedEntityId<TSelf>`) for LitePersist-backed typed IDs in `Kernel/` and `*.Contracts`, and `LiteDomain.LiteBus` (`DomainExceptionRefusalClassifier` / `AddLiteDomainRefusalClassification()`) for Host refusal classification.
+
+Mark domain concepts with their role interfaces so any reader can distinguish an entity, a value object, and a lifecycle state at a glance:
 
 - Aggregate roots inherit `AggregateRoot<TId>` (implementing `IAggregateRoot<out TId> : IAggregateRoot, IEntity<TId>`), which keeps a lazy `List<IDomainEvent>?` buffer and exposes `DomainEvents`, `ClearDomainEvents()`, and `DrainDomainEvents()`.
 - Child entities inherit `Entity<TId>` (implementing `IEntity<out TId>` with `protected init` `Id`, empty-ID guard, and identity equality) or implement `IEntity<TId>`.

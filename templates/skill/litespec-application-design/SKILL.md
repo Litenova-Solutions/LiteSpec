@@ -84,7 +84,8 @@ apps/api/Modules/<Module>/
 - Wire LiteBus HTTP bridges cleanly:
   - Use `commands.TrySendAsync(...)` / `queries.TryQueryAsync(...)` plus `result.ToHttpResult(httpContext, ...)` from `LiteBus.Extensions.AspNetCore`.
   - Attach `.RequireAuthorization(<Module>Permissions.*)` (or explicit `.AllowAnonymous()`), `.WithIdempotencyKey()` plus `new CommandMediationSettings().WithIdempotencyKey(httpContext)` on monetary writes, and `.Produces<TResponse>(...)` / `.ProducesProblem(...)`.
-  - Register all module refusal codes once in `IRefusalProblemCatalog` and classify `DomainException`s via `IFaultRefusalClassifier`.
+  - Register all module refusal codes once in `IRefusalProblemCatalog` and classify `DomainException`s via `IFaultRefusalClassifier` (using `AddLiteDomainRefusalClassification()` / `DomainExceptionRefusalClassifier` from `LiteDomain.LiteBus` in Host/WebApi composition).
+  - Keep `LiteDomain.LitePersist` (`IPersistedEntityId<TSelf>`) in `Kernel/` and `*.Contracts` typed IDs (and organize `<Product>.Kernel` into topic folders such as `Identities/`, domain-specific topic folders, and `Values/` with at most 10 files per folder and zero 1-file folders). Keep `Domain/` free of `LiteDomain.LitePersist` and `LiteDomain.LiteBus` imports.
   - External webhooks live in `WebApi/Webhooks/<Webhook>/` with constant-time HMAC signature and replay window verification and act as the provider anti-corruption boundary, translating vendor-native statuses and payloads into canonical provider-agnostic Application commands (such as `SyncExternalSubscriptionCommand`) so zero vendor names enter `Application/` or `Domain/` and zero `Domain/` types enter `WebApi/`.
 
 ## Verification Layer: `LiteVerify` Beside the Module

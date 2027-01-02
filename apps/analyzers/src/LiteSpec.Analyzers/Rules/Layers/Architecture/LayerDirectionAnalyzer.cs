@@ -430,15 +430,15 @@ public sealed class LayerDirectionAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the assembly is the business kernel; otherwise false.</summary>
+    /// <summary>Returns true when the assembly is the business kernel or LiteDomain; otherwise false.</summary>
     /// <param name="assemblyName">The assembly name, or null when the compilation does not provide it.</param>
-    /// <returns>True when the assembly is the kernel.</returns>
+    /// <returns>True when the assembly is the kernel or LiteDomain.</returns>
     private static bool IsKernelAssembly(string? assemblyName) =>
         !string.IsNullOrEmpty(assemblyName)
         && (assemblyName!.Equals("Kernel", StringComparison.Ordinal)
             || assemblyName.EndsWith(".Kernel", StringComparison.Ordinal)
-            || assemblyName.Equals("Kernel", StringComparison.Ordinal)
-            || assemblyName.EndsWith(".Kernel", StringComparison.Ordinal));
+            || assemblyName.Equals("LiteDomain", StringComparison.Ordinal)
+            || assemblyName.Equals("LiteDomain.LitePersist", StringComparison.Ordinal));
 
     /// <summary>Returns true when the type is a database context; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
