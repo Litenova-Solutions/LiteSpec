@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>__NAMESPACE__.WebApi</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\__NAMESPACE__.Kernel\__NAMESPACE__.Kernel.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Ordering\__NAMESPACE__.Ordering\__NAMESPACE__.Ordering.csproj" />
+    <ProjectReference Include="..\..\..\Modules\Ordering\__NAMESPACE__.Ordering.Contracts\__NAMESPACE__.Ordering.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LiteBus.Commands" />
+    <PackageReference Include="LiteBus.Events" />
+    <PackageReference Include="LiteBus.Extensions.AspNetCore" />
+    <PackageReference Include="LiteBus.Extensions.Microsoft.DependencyInjection" />
+    <PackageReference Include="LiteBus.Messaging" />
+    <PackageReference Include="LiteBus.Queries" />
+    <PackageReference Include="LitePersist.LiteBus" />
+    <PackageReference Include="LitePersist.PostgreSql" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+</Project>

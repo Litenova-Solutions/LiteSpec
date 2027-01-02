@@ -1,6 +1,6 @@
 ---
 name: litespec
-description: Use when working in a repository that holds `.litespec/project.yaml`, for editing code, records, tests, or UI, for citing or looking up a LiteSpec provision, or for writing the completion report. Guides the agent through the LiteSpec task order, which reads the project agent protocol region, queries the model, asks the project tool for the provisions that govern each file, and reports how each was judged.
+description: Use when working in a repository that holds `.litespec/project.yaml`, for editing code, records, tests, or UI, for looking up an executable LiteSpec rule (`LSxxxx` or CLI finding code), or for writing the completion report. Guides the agent through the LiteSpec task order using the project agent protocol region, warm MCP model service, design skills, and verification gates.
 metadata:
   generated-by: litespec
 __LITESPEC_RELEASE_METADATA__
@@ -8,56 +8,70 @@ __LITESPEC_RELEASE_METADATA__
 
 # LiteSpec Skill
 
-This skill guides an agent through work in a repository that follows LiteSpec, the contract for one bounded-context business application. It states the order of a task, not the rules: the project's own tool states the rules.
+This skill guides an agent through work in a repository that follows LiteSpec, the Rule-as-Code contract for one bounded-context business application. It states the order of a task, not the rules themselves; the project's CLI, Roslyn analyzers, and design skills own the rules. That order is: read the project protocol, work through the warm model service, load the matching design skill (`litespec-domain-design`, `litespec-application-design`, `litespec-webapi-design`, `litespec-verification-design`, or `litespec-svelte-design`), verify with `dotnet build`, `litespec check`, and `litespec verify`, and report exact commands and outcomes.
 
-When this skill disagrees with `litespec rules`, `litespec model query`, or a record, the tool output and the record win; this skill only points to them.
+Tool output and records outrank this skill: when this skill disagrees with `litespec serve`, `litespec explain`, `litespec record rules`, `litespec record query`, or a YAML record, those win.
 
-Below, `litespec` stands for the project's command form. Read the form (`dotnet litespec` or `litespec`) and the release from the agent protocol region in the project's `AGENTS.md`, and use that form for every command.
+Below, `litespec` stands for the project's command form (`dotnet litespec` or `litespec`) recorded in the generated region of `AGENTS.md`. Use that form for every command.
 
 ## Before the Task
 
-Read the agent protocol region in the project's `AGENTS.md`. It names the release, the size, the shape, the stacks, the extensions, and the record layers, and it points to the selection index for the pages the task may touch.
+Read the generated region in the project's `AGENTS.md`. It names the release, size, shape, stacks, persistence binding (`postgresql` with `litepersist`), CLI commands, and MCP tools. The path-scoped rule files in `.agents/rules/` and design skills in `.agents/skills/` cover the files the task touches.
 
-Read `.litespec/project.yaml`. It states what the project claims: its size, shape, stacks, extensions, and layers.
+Read `.litespec/project.yaml`, which declares the project's size, shape, stacks, extensions, and claimed layers.
 
-Read `git status`, and leave unrelated work alone.
+Check `git status` and leave unrelated work alone.
+
+Prefer the warm model service over repeated shell calls. Start `litespec serve` once per session and call its five tools: `litespec_task_packet` before editing a target, `litespec_check` for open findings on touched paths, `litespec_impact` before renaming or changing a record, `litespec_verify_slice` to verify one use case slice, and `litespec_explain_rule` to look up any compiled Roslyn rule (`LSxxxx`) or CLI finding code. Each tool output is capped at 40,000 characters, so read the packet instead of loading unrelated files around the target.
 
 ## During the Task
 
-Query the model for each record the task touches, and follow its links before changing behavior it describes:
+Read the task packet before editing a target and follow the record links it names before changing behavior they describe. Without the MCP service, query the model directly:
 
 ```bash
-litespec model query <record-id>
+litespec record query <record-id>
 ```
 
-Run `litespec rules <path>` for each file before editing it. Read the pages `rules` cites, then look at neighboring code.
+Search records by text with `litespec record query --search <text>`, list every record of a type with `litespec record query --list <type>`, and inspect cross-module edges with `litespec record edges`.
 
-Read one provision in full when a statement is not enough:
+Run `litespec record rules <path>` before editing an unfamiliar area to see its owning architecture guide, design skill, project conventions, live waivers, and active compiled rules. Look up any Roslyn diagnostic (`LSxxxx`) or CLI finding code offline with:
 
 ```bash
-litespec rules <provision-id>
+litespec explain <rule-id>
 ```
 
-When two provisions conflict and nothing decides between them, stop. Quote both provision IDs and ask for a decision.
+Stop when two requirements or records conflict and nothing settles the question. Quote both IDs and ask for a decision.
 
-Never delete, skip, or weaken a test that proves a scenario, and never change its expected values unless the scenario changed in the same change. Report a test you believe is wrong instead of editing it.
+Build only what the specification states. Never delete, skip, or weaken a `LiteVerify` proof that verifies a scenario, and never change its expected values unless the scenario changed in the same change. If a proof looks wrong, report it instead of weakening it.
 
-See `references/commands.md` for every command form.
+Author Domain, Application, Options, LitePersist maps and repositories, vertical-slice WebApi endpoints, and `LiteVerify` suites cleanly following `litespec-domain-design`, `litespec-application-design`, `litespec-webapi-design`, and `litespec-verification-design`. Run `litespec sync` after YAML changes to format records at 88 columns, regenerate deterministic constants, and refresh `AGENTS.md`, `.agents/rules/`, and `.agents/skills/`.
+
+### Aggregate Boundary Checkpoint
+
+Before creating a new aggregate or adding any `*Kind`, `*Type`, `*Role`, or `*LegalForm` discriminator, verify the Five-Question Aggregate Split Gate and the Three-Tier VO Sharing Rule in `litespec-domain-design`, and record `states`, `invariants`, and `excludes` in `.litespec/.../aggregate.yaml`.
+
+An authorized structural or UX redesign updates `.litespec/` records, contracts, code, and proving tests together in one change.
+
+`references/commands.md` lists every command form.
 
 ## Before Reporting
 
-Run the checks over the change set, with `<base>` naming the commit the change starts from:
+Before reporting UI work done, run `litespec verify` and the multi-viewport browser checks at phone, tablet, and desktop widths in light and dark themes, and visually inspect the rendered routes.
+
+Run the static gate and pre-stop hook over the change set, where `<base>` names the starting commit:
 
 ```bash
-litespec model check --since <base>
-litespec rules --since <base>
+litespec check --since <base>
+litespec hook pre-stop
 ```
 
-Answer each judgment provision `rules --since <base>` lists. It prints a report skeleton with one Reviewed for question and one empty How judged line per provision.
+`pre-stop` prints blocking findings on files changed since `HEAD` and exits 2 while any remain open. With no changed files or no blocking findings, it prints one summary line and exits 0.
 
-Write the completion report in the shape `references/report.md` states.
+Narrow a check to one module with `litespec check --module <module>`, or to owned paths with `litespec check --only-paths <paths...>`. Missing, unknown, or unused links block, and planned Intent blocks in every run unless covered by a live waiver.
+
+Write the completion report in the shape `references/report.md` defines.
 
 ## References
 
-- `references/commands.md`: the command forms this skill names.
+- `references/commands.md`: every CLI command and MCP tool form.
 - `references/report.md`: the completion report shape.

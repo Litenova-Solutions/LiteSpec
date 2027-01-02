@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
@@ -11,11 +12,10 @@ namespace LiteSpec.Model;
 ///     Reads YAML into the same values <see cref="JsonText"/> holds, with the 1-based
 ///     line of every value. The reader accepts the YAML YamlDotNet reads, except it
 ///     refuses an empty document, a document that does not start at the first column,
-///     document markers, tabs in indentation, folded block scalars and duplicate keys,
+///     document markers, tabs in indentation and duplicate keys,
 ///     each with the line it sits on. Scalars resolve by the YAML 1.2 core schema; a
 ///     scalar the core schema reads as a number that JSON cannot hold is refused.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 public static class YamlText
 {
     /// <summary>A number JSON can hold.</summary>
@@ -34,75 +34,104 @@ public static class YamlText
     /// <exception cref="JsonTextException">The text is no YAML; the message names the line.</exception>
     public static JsonText Parse(string text)
     {
-        if (text.Length > 0 && text[0] == '\uFEFF')
+        var start = text.Length > 0 && text[0] == '\uFEFF' ? 1 : 0;
+        var end = text.Length;
+
+        // A block cut from a longer file (document frontmatter) can end on the
+        // carriage return of its last line; that one carriage return is not part
+        // of the document. A CRLF line end keeps both characters in the text:
+        // line slices end before the carriage return, and the YAML reader reads
+        // CRLF line ends itself. Lines are index ranges into the text, so no
+        // per-line string is built.
+        if (end > start && text[end - 1] == '\r')
         {
-            text = text.Substring(1);
+            end--;
         }
 
-        // A checkout may write CRLF line ends, and a block cut from a longer file
-        // (document frontmatter) can end on the carriage return of its last line.
-        text = text.Replace("\r\n", "\n");
+        var carriageLine = 0;
 
-        if (text.EndsWith("\r", StringComparison.Ordinal))
+        for (var scan = start; scan < end; scan++)
         {
-            text = text.Substring(0, text.Length - 1);
-        }
-
-        var carriage = text.IndexOf('\r');
-
-        if (carriage >= 0)
-        {
-            var carriageLine = 0;
-
-            for (var scan = 0; scan < carriage; scan++)
+            if (text[scan] == '\n')
             {
-                if (text[scan] == '\n')
-                {
-                    carriageLine++;
-                }
+                carriageLine++;
             }
-
-            throw Fail(carriageLine, "no carriage return inside a line");
+            else if (text[scan] == '\r' && (scan + 1 >= end || text[scan + 1] != '\n'))
+            {
+                throw Fail(carriageLine, "no carriage return inside a line");
+            }
         }
 
-        var lines = text.Split('\n');
         var first = -1;
+        var firstSpaces = 0;
+        var index = 0;
+        var pos = start;
 
-        for (var index = 0; index < lines.Length; index++)
+        while (true)
         {
-            var line = lines[index];
+            var breakAt = text.IndexOf('\n', pos, end - pos);
+            var lineEnd = breakAt < 0 ? end : breakAt;
+            var contentEnd = ContentEnd(text, pos, lineEnd);
 
-            if (line.Trim().Length == 0)
+            var trimmedStart = pos;
+
+            while (trimmedStart < contentEnd && char.IsWhiteSpace(text[trimmedStart]))
             {
-                continue;
+                trimmedStart++;
             }
 
-            var spaces = 0;
+            var trimmedEnd = contentEnd;
 
-            while (spaces < line.Length && line[spaces] == ' ')
+            while (trimmedEnd > trimmedStart && char.IsWhiteSpace(text[trimmedEnd - 1]))
             {
-                spaces++;
+                trimmedEnd--;
             }
 
-            if (spaces < line.Length && line[spaces] == '\t')
+            if (trimmedStart < trimmedEnd)
             {
-                throw Fail(index, "spaces, not tabs, for indentation");
-            }
+                var spaces = 0;
 
-            if (first < 0)
-            {
-                first = index;
-            }
-
-            if (spaces == 0)
-            {
-                var content = line.TrimEnd(' ');
-
-                if (content.StartsWith("---", StringComparison.Ordinal) || content.StartsWith("...", StringComparison.Ordinal))
+                while (pos + spaces < contentEnd && text[pos + spaces] == ' ')
                 {
-                    throw Fail(index, "one document with no --- or ... markers");
+                    spaces++;
+                }
+
+                if (pos + spaces < contentEnd && text[pos + spaces] == '\t')
+                {
+                    throw Fail(index, "spaces, not tabs, for indentation");
+                }
+
+                if (first < 0)
+                {
+                    first = index;
+                    firstSpaces = spaces;
+                }
+
+                if (spaces == 0)
+                {
+                    var markerEnd = contentEnd;
+
+                    while (markerEnd > pos && text[markerEnd - 1] == ' ')
+                    {
+                        markerEnd--;
+                    }
+
+                    if (markerEnd - pos >= 3
+                        && ((text[pos] == '-' && text[pos + 1] == '-' && text[pos + 2] == '-')
+                            || (text[pos] == '.' && text[pos + 1] == '.' && text[pos + 2] == '.')))
+                    {
+                        throw Fail(index, "one document with no --- or ... markers");
+                    }
                 }
             }
+
+            if (breakAt < 0)
+            {
+                break;
+            }
+
+            pos = lineEnd + 1;
+            index++;
         }
 
         if (first < 0)
@@ -110,25 +139,19 @@ public static class YamlText
             throw Fail(0, "a value; the document is empty");
         }
 
-        var firstSpaces = 0;
-
-        while (firstSpaces < lines[first].Length && lines[first][firstSpaces] == ' ')
-        {
-            firstSpaces++;
-        }
-
         if (firstSpaces != 0)
         {
             throw Fail(first, "the document to start at the first column");
         }
 
-        text = QuoteReservedIndicators(text);
+        var unchanged = start == 0 && end == text.Length ? text : text.Substring(start, end - start);
+        var parseText = QuoteReservedIndicators(text, start, end, unchanged);
 
         YamlDocument document;
 
         try
         {
-            using var reader = new StringReader(text);
+            using var reader = new StringReader(parseText);
             var stream = new YamlStream();
             stream.Load(reader);
 
@@ -164,6 +187,21 @@ public static class YamlText
         return ToValue(document.RootNode);
     }
 
+    /// <summary>The end of a line, before the carriage return of a CRLF line end.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="start">The offset of the line.</param>
+    /// <param name="end">The offset of the line end, at the line feed or the end of the text.</param>
+    /// <returns>The offset where the line content ends.</returns>
+    private static int ContentEnd(string text, int start, int end)
+    {
+        if (end > start && text[end - 1] == '\r')
+        {
+            end--;
+        }
+
+        return end;
+    }
+
     /// <summary>Whether the plain text would resolve to anything but a string.</summary>
     /// <param name="text">The scalar text.</param>
     /// <returns>True when the core schema reads it as null, a boolean or a number.</returns>
@@ -183,6 +221,101 @@ public static class YamlText
         var line = (int)exception.Start.Line - 1;
 
         return line < 0 ? 0 : line;
+    }
+
+    /// <summary>The hint for a parse failure on a line whose plain value holds ': ', or null when the line holds no such value.</summary>
+    /// <param name="text">The YAML text that failed to parse.</param>
+    /// <param name="line">The 1-based failing line.</param>
+    /// <returns>The hint naming the field, or null when the line holds no plain value with ': '.</returns>
+    public static string? ColonHint(string text, int line)
+    {
+        if (line < 1)
+        {
+            return null;
+        }
+
+        var pos = 0;
+        var current = 1;
+
+        while (current < line)
+        {
+            var breakAt = text.IndexOf('\n', pos);
+
+            if (breakAt < 0)
+            {
+                return null;
+            }
+
+            pos = breakAt + 1;
+            current++;
+        }
+
+        var lineBreak = text.IndexOf('\n', pos);
+        var lineEnd = lineBreak < 0 ? text.Length : lineBreak;
+
+        while (lineEnd > pos && text[lineEnd - 1] == '\r')
+        {
+            lineEnd--;
+        }
+
+        var trimmed = text.Substring(pos, lineEnd - pos).TrimStart(' ');
+
+        if (trimmed.StartsWith("- ", StringComparison.Ordinal))
+        {
+            trimmed = trimmed.Substring(2).TrimStart(' ');
+        }
+
+        var separator = trimmed.IndexOf(": ", StringComparison.Ordinal);
+
+        if (separator <= 0)
+        {
+            return null;
+        }
+
+        var key = trimmed.Substring(0, separator).TrimEnd(' ');
+
+        if (key.Length == 0 || !IsPlainKey(key))
+        {
+            return null;
+        }
+
+        var value = trimmed.Substring(separator + 2);
+
+        // A quoted or block value may hold ': ' legally, so the failure sits elsewhere.
+        if (value.Length > 0 && value[0] is '"' or '\'' or '|' or '>')
+        {
+            return null;
+        }
+
+        var comment = value.IndexOf(" #", StringComparison.Ordinal);
+
+        if (comment >= 0)
+        {
+            value = value.Substring(0, comment);
+        }
+
+        if (value.IndexOf(": ", StringComparison.Ordinal) < 0)
+        {
+            return null;
+        }
+
+        return $" The '{key}' value contains ': ', which YAML reads as a new key. Quote the value or rephrase it without the colon.";
+    }
+
+    /// <summary>Whether the text reads as one plain mapping key: no spaces, quotes, or comment marks.</summary>
+    /// <param name="text">The key text.</param>
+    /// <returns>True when the text reads as one plain key.</returns>
+    private static bool IsPlainKey(string text)
+    {
+        foreach (var character in text)
+        {
+            if (character is ' ' or '\t' or '#' or ':' or '"' or '\'')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The duplicate key a YAML error reports, or null when the error reports none.</summary>
@@ -206,95 +339,284 @@ public static class YamlText
 
     /// <summary>Quotes every block value opening with a reserved indicator, so it reads as a string.</summary>
     /// <param name="text">The YAML text.</param>
+    /// <param name="start">The offset where the document starts.</param>
+    /// <param name="end">The offset where the document ends.</param>
+    /// <param name="unchanged">The document text itself, returned when no value needs quoting.</param>
     /// <returns>The text with reserved values quoted, on the same lines.</returns>
-    private static string QuoteReservedIndicators(string text)
+    private static string QuoteReservedIndicators(string text, int start, int end, string unchanged)
     {
-        var lines = text.Split('\n');
+        var pos = start;
+        var blockIndent = -1;
+        var needsQuoting = false;
 
-        for (var index = 0; index < lines.Length; index++)
+        while (true)
         {
-            lines[index] = QuoteReservedValue(lines[index]);
+            var breakAt = text.IndexOf('\n', pos, end - pos);
+            var lineEnd = breakAt < 0 ? end : breakAt;
+            var contentEnd = ContentEnd(text, pos, lineEnd);
+
+            if (!IsInsideBlockScalar(text, pos, contentEnd, ref blockIndent)
+                && !TryStartBlockScalar(text, pos, contentEnd, ref blockIndent)
+                && ReservedValueOf(text, pos, contentEnd, out _, out _, out _))
+            {
+                needsQuoting = true;
+                break;
+            }
+
+            if (breakAt < 0)
+            {
+                break;
+            }
+
+            pos = lineEnd + 1;
         }
 
-        return string.Join("\n", lines);
+        if (!needsQuoting)
+        {
+            return unchanged;
+        }
+
+        var builder = new StringBuilder(end - start + 16);
+        pos = start;
+        blockIndent = -1;
+
+        while (true)
+        {
+            var breakAt = text.IndexOf('\n', pos, end - pos);
+            var lineEnd = breakAt < 0 ? end : breakAt;
+            var contentEnd = ContentEnd(text, pos, lineEnd);
+
+            if (!IsInsideBlockScalar(text, pos, contentEnd, ref blockIndent)
+                && !TryStartBlockScalar(text, pos, contentEnd, ref blockIndent)
+                && ReservedValueOf(text, pos, contentEnd, out var valueStart, out var valueEnd, out var commentStart))
+            {
+                builder.Append(text, pos, valueStart - pos);
+                builder.Append('"');
+
+                for (var at = valueStart; at < valueEnd; at++)
+                {
+                    var character = text[at];
+
+                    if (character is '\\' or '"')
+                    {
+                        builder.Append('\\');
+                    }
+
+                    builder.Append(character);
+                }
+
+                builder.Append('"');
+                builder.Append(text, commentStart, contentEnd - commentStart);
+            }
+            else
+            {
+                builder.Append(text, pos, contentEnd - pos);
+            }
+
+            if (breakAt < 0)
+            {
+                break;
+            }
+
+            // Keep the line end exactly as written, CRLF included.
+            builder.Append(text, contentEnd, lineEnd + 1 - contentEnd);
+            pos = lineEnd + 1;
+        }
+
+        return builder.ToString();
     }
 
-    /// <summary>Quotes the value when it opens with @ or a backtick, keeping any comment.</summary>
-    /// <param name="line">The line.</param>
-    /// <returns>The line with the value quoted, or the line unchanged.</returns>
-    private static string QuoteReservedValue(string line)
+    /// <summary>Checks whether a line belongs to an active block scalar and resets <paramref name="blockIndent"/> when it ends.</summary>
+    /// <param name="text">The YAML text.</param>
+    /// <param name="lineStart">The line start offset.</param>
+    /// <param name="contentEnd">The line content end offset.</param>
+    /// <param name="blockIndent">The owning key/item indentation, or -1 outside a block scalar.</param>
+    /// <returns>True when the line is content inside the active block scalar.</returns>
+    private static bool IsInsideBlockScalar(string text, int lineStart, int contentEnd, ref int blockIndent)
     {
-        var start = ValueStart(line);
-
-        if (start < 0 || start >= line.Length)
+        if (blockIndent < 0)
         {
-            return line;
+            return false;
         }
 
-        var opener = line[start];
+        var indent = 0;
+        var index = lineStart;
+
+        while (index < contentEnd && text[index] == ' ')
+        {
+            indent++;
+            index++;
+        }
+
+        if (index >= contentEnd)
+        {
+            return true;
+        }
+
+        if (indent > blockIndent)
+        {
+            return true;
+        }
+
+        blockIndent = -1;
+        return false;
+    }
+
+    /// <summary>Detects whether a line opens a literal (<c>|</c>) or folded (<c>&gt;</c>) block scalar.</summary>
+    /// <param name="text">The YAML text.</param>
+    /// <param name="lineStart">The line start offset.</param>
+    /// <param name="contentEnd">The line content end offset.</param>
+    /// <param name="blockIndent">Receives the owning indentation when a block scalar opens.</param>
+    /// <returns>True when the line opens a block scalar.</returns>
+    private static bool TryStartBlockScalar(string text, int lineStart, int contentEnd, ref int blockIndent)
+    {
+        var valueStart = ValueStart(text, lineStart, contentEnd);
+
+        if (valueStart < 0 || valueStart >= contentEnd)
+        {
+            return false;
+        }
+
+        // For sequence-entry mappings (`- key: >-`), ValueStart stops at `key`; advance to the mapping value.
+        if (text[valueStart] != '|' && text[valueStart] != '>')
+        {
+            var nestedValueStart = ValueStart(text, valueStart, contentEnd);
+            if (nestedValueStart < 0 || nestedValueStart >= contentEnd)
+            {
+                return false;
+            }
+
+            valueStart = nestedValueStart;
+        }
+
+        var ch = text[valueStart];
+        if (ch != '|' && ch != '>')
+        {
+            return false;
+        }
+
+        var scan = valueStart + 1;
+        while (scan < contentEnd && text[scan] is '+' or '-' || (scan < contentEnd && text[scan] is >= '1' and <= '9'))
+        {
+            scan++;
+        }
+
+        while (scan < contentEnd && text[scan] == ' ')
+        {
+            scan++;
+        }
+
+        if (scan < contentEnd && text[scan] != '#')
+        {
+            return false;
+        }
+
+        var leading = 0;
+        var i = lineStart;
+        while (i < contentEnd && text[i] == ' ')
+        {
+            leading++;
+            i++;
+        }
+
+        // For sequence-entry mappings (`- key: >-`), the block content indents past the key.
+        if (i < contentEnd && text[i] == '-' && i + 1 < contentEnd && text[i + 1] == ' ')
+        {
+            leading += 2;
+        }
+
+        blockIndent = leading;
+        return true;
+    }
+
+    /// <summary>The reserved value a line opens with, when one needs quoting.</summary>
+    /// <param name="text">The YAML text.</param>
+    /// <param name="lineStart">The offset of the line.</param>
+    /// <param name="lineEnd">The offset where the line content ends.</param>
+    /// <param name="valueStart">The offset where the value starts.</param>
+    /// <param name="valueEnd">The offset where the value ends, before trailing spaces or tabs.</param>
+    /// <param name="commentStart">The offset where the comment after the value starts, or the line end when there is none.</param>
+    /// <returns>True when the value opens with @ or a backtick and holds a character.</returns>
+    private static bool ReservedValueOf(string text, int lineStart, int lineEnd, out int valueStart, out int valueEnd, out int commentStart)
+    {
+        valueStart = ValueStart(text, lineStart, lineEnd);
+        valueEnd = valueStart;
+        commentStart = lineEnd;
+
+        if (valueStart < 0 || valueStart >= lineEnd)
+        {
+            return false;
+        }
+
+        var opener = text[valueStart];
 
         if (opener != '@' && opener != '`')
         {
-            return line;
+            return false;
         }
 
-        var end = line.IndexOf(" #", start, StringComparison.Ordinal);
-        string value;
-        string comment;
+        var commentAt = text.IndexOf(" #", valueStart, lineEnd - valueStart, StringComparison.Ordinal);
 
-        if (end >= 0)
+        if (commentAt >= 0)
         {
-            value = line.Substring(start, end - start).TrimEnd(' ');
-            comment = line.Substring(end);
+            valueEnd = commentAt;
+
+            while (valueEnd > valueStart && text[valueEnd - 1] == ' ')
+            {
+                valueEnd--;
+            }
+
+            commentStart = commentAt;
         }
         else
         {
-            value = line.Substring(start).TrimEnd(' ', '\t');
-            comment = string.Empty;
+            valueEnd = lineEnd;
+
+            while (valueEnd > valueStart && text[valueEnd - 1] is ' ' or '\t')
+            {
+                valueEnd--;
+            }
         }
 
-        if (value.Length == 0)
-        {
-            return line;
-        }
-
-        return line.Substring(0, start) + "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"" + comment;
+        return valueEnd > valueStart;
     }
 
     /// <summary>The offset where a block mapping or sequence value starts, or -1 when the line holds none.</summary>
-    /// <param name="line">The line.</param>
+    /// <param name="text">The YAML text.</param>
+    /// <param name="lineStart">The offset of the line.</param>
+    /// <param name="lineEnd">The offset where the line content ends.</param>
     /// <returns>The value offset, or -1.</returns>
-    private static int ValueStart(string line)
+    private static int ValueStart(string text, int lineStart, int lineEnd)
     {
-        var index = 0;
+        var index = lineStart;
 
-        while (index < line.Length && line[index] == ' ')
+        while (index < lineEnd && text[index] == ' ')
         {
             index++;
         }
 
-        if (index < line.Length && line[index] == '-' && index + 1 < line.Length && line[index + 1] == ' ')
+        if (index < lineEnd && text[index] == '-' && index + 1 < lineEnd && text[index + 1] == ' ')
         {
             var entry = index + 2;
 
-            while (entry < line.Length && line[entry] == ' ')
+            while (entry < lineEnd && text[entry] == ' ')
             {
                 entry++;
             }
 
-            return entry < line.Length ? entry : -1;
+            return entry < lineEnd ? entry : -1;
         }
 
         var inDouble = false;
         var inSingle = false;
 
-        for (var scan = index; scan < line.Length; scan++)
+        for (var scan = index; scan < lineEnd; scan++)
         {
-            var character = line[scan];
+            var character = text[scan];
 
             if (inDouble)
             {
-                if (character == '\\' && scan + 1 < line.Length)
+                if (character == '\\' && scan + 1 < lineEnd)
                 {
                     scan++;
                 }
@@ -308,7 +630,7 @@ public static class YamlText
 
             if (inSingle)
             {
-                if (character == '\'' && scan + 1 < line.Length && line[scan + 1] == '\'')
+                if (character == '\'' && scan + 1 < lineEnd && text[scan + 1] == '\'')
                 {
                     scan++;
                 }
@@ -328,16 +650,16 @@ public static class YamlText
             {
                 inSingle = true;
             }
-            else if (character == ':' && scan + 1 < line.Length && line[scan + 1] == ' ')
+            else if (character == ':' && scan + 1 < lineEnd && text[scan + 1] == ' ')
             {
                 var value = scan + 2;
 
-                while (value < line.Length && line[value] == ' ')
+                while (value < lineEnd && text[value] == ' ')
                 {
                     value++;
                 }
 
-                return value < line.Length ? value : -1;
+                return value < lineEnd ? value : -1;
             }
             else if (character == '#')
             {
@@ -416,21 +738,18 @@ public static class YamlText
         return JsonText.Of(JsonKind.Array, (int)sequence.Start.Line, string.Empty, null, items);
     }
 
-    /// <summary>Reads one YAML scalar by the core schema, refusing a folded block and a non-JSON number.</summary>
+    /// <summary>Reads one YAML scalar by the core schema, refusing a non-JSON number.</summary>
     /// <param name="scalar">The YAML scalar.</param>
     /// <returns>The scalar value.</returns>
     private static JsonText ToScalar(YamlScalarNode scalar)
     {
         var line = (int)scalar.Start.Line;
-
-        if (scalar.Style == ScalarStyle.Folded)
-        {
-            throw Fail(line - 1, "a | block; folded > blocks are not allowed");
-        }
-
         var value = scalar.Value ?? string.Empty;
 
-        if (scalar.Style == ScalarStyle.SingleQuoted || scalar.Style == ScalarStyle.DoubleQuoted || scalar.Style == ScalarStyle.Literal)
+        if (scalar.Style == ScalarStyle.SingleQuoted
+            || scalar.Style == ScalarStyle.DoubleQuoted
+            || scalar.Style == ScalarStyle.Literal
+            || scalar.Style == ScalarStyle.Folded)
         {
             return JsonText.Of(JsonKind.String, line, value);
         }

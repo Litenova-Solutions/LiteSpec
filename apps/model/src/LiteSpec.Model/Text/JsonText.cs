@@ -7,7 +7,6 @@ namespace LiteSpec.Model;
 /// <summary>
 ///     One JSON value with the 1-based line where it starts.
 /// </summary>
-/// <follows>litespec/core/model#compute-proof-statuses-in-the-builder</follows>
 public sealed class JsonText
 {
     /// <summary>The object's properties in file order.</summary>

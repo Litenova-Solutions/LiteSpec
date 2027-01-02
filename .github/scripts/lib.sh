@@ -53,7 +53,7 @@ sha256_command() {
 # Prints the SHA-256 of every file under a folder, in a stable order.
 #   sha256_tree <folder>
 sha256_tree() {
-  (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 $(sha256_command))
+  (cd "$1" && find . -path './.litespec/model/frontend-facts' -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 $(sha256_command))
 }
 
 # Serves a folder with serve.mjs in the background and waits until the server names its port. The

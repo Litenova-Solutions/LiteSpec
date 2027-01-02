@@ -1,0 +1,88 @@
+type: use-case
+id: use-case/ordering.list-orders
+title: List Orders
+summary: Streams customer orders directly through the LitePersist read session.
+kind: query
+access:
+  grant: permission/read-order
+  tenant: none
+  tenantReason: Single-company starter workspace.
+serves:
+- step/place-confirm-and-refund-order.review-orders
+via:
+- entry-point/__SCOPE__-web
+http:
+  method: GET
+  route: /api/ordering/orders
+outputs:
+  include:
+    rows:
+      fields:
+      - name: orders
+        meaning: Customer orders ordered newest first.
+        type: list
+        items:
+          fields:
+          - name: orderId
+            meaning: Order identifier.
+            type: id
+            identifies: aggregate/ordering.order
+            required: true
+          - name: reference
+            meaning: Short customer or catalog reference.
+            type: text
+            required: true
+          - name: subtotal
+            meaning: Net subtotal before VAT.
+            type: money
+            required: true
+          - name: vatAmount
+            meaning: Calculated VAT amount.
+            type: money
+            required: true
+          - name: grossTotal
+            meaning: Captured gross total including VAT.
+            type: money
+            required: true
+          - name: refundedAmount
+            meaning: Cumulative refunded balance.
+            type: money
+            required: true
+          - name: currency
+            meaning: ISO 4217 currency code.
+            type: text
+            required: true
+          - name: state
+            meaning: Lifecycle state code.
+            type: text
+            required: true
+          - name: placedAt
+            meaning: UTC timestamp when the order was placed.
+            type: date-time
+            required: true
+          unique:
+          - orderId
+      classification: internal
+      reads:
+      - aggregate/ordering.order
+      freshness:
+        mode: immediate
+paging:
+  mode: none
+  reason: Streams the starter workspace orders directly in one response.
+reads:
+- aggregate/ordering.order
+audit:
+  exemptBecause: Starter sample reads internal workspace orders without sensitive PII.
+results:
+- id: result/list-orders.streamed
+  title: Streamed
+  outcome: success
+  meaning: Streams all orders ordered newest first.
+scenarios:
+- id: scenario/list-orders.lists-newest-first
+  title: Lists Orders Newest First
+  given: Draft, confirmed, and refunded orders exist.
+  when: Caller runs ListOrders.
+  then: Orders are returned in descending placed timestamp order.
+  result: result/list-orders.streamed

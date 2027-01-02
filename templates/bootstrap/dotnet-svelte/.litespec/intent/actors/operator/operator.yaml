@@ -1,0 +1,13 @@
+type: actor
+id: actor/operator
+title: Operator
+summary: A fulfillment and support operator who confirms orders and issues capped refunds.
+kind: person
+belongsToTeam: true
+holds:
+- role/operator
+responsibilities:
+- Confirm placed orders ready for fulfillment.
+- Issue partial or full refunds without exceeding the captured order gross total.
+knowledge:
+- Knows VAT billing rules and cumulative refund limits.

@@ -1,23 +1,96 @@
 ---
 import Base from "../layouts/Base.astro";
-import "../styles/home.css";
-import { version } from "../lib/spec";
-import { softwareSource, website } from "../lib/seo";
 import Icon from "../components/Icon.astro";
+import "../styles/home.css";
+import { rulesExplorerUrl } from "../lib/areas";
+import { rulesCatalog } from "../lib/rules";
+import { softwareSource, website } from "../lib/seo";
+import { version } from "../lib/spec";
 
+const initCmd = "litespec init --preset dotnet-svelte --size small --bootstrap --name Storefront";
 const description =
-  "LiteSpec is a versioned specification for building business applications with AI coding agents: architecture, code, records, and tests, in a form agents can read and tools can verify.";
+  "LiteSpec is a Rule-as-Code software factory for .NET 11, PostgreSQL 18 / SQLite with LitePersist, LiteBus 8.4+, LiteVerify, and Svelte 5, combining compiled Roslyn analyzers, a NativeAOT CLI, and an MCP server.";
 ---
 
-<Base title="LiteSpec - Standard for Agent-Built Apps" description={description} jsonLd={[website, softwareSource]}>
+<Base title="LiteSpec - Rule-as-Code Software Factory" description={description} jsonLd={[website, softwareSource]}>
   <section class="hero">
     <div class="hero-body">
-      <a class="hero-ver" href="https://github.com/Litenova-Solutions/LiteSpec/blob/main/CHANGELOG.md"><span class="dot" aria-hidden="true"></span>LiteSpec v{version}<span class="hero-ver-more">What is new</span><Icon name="arrow" class="icon-sm" /></a>
-      <h1>The Specification Standard for Building Business Applications with AI Agents</h1>
-      <p class="tagline">LiteSpec is a versioned specification standard for building one bounded-context business application with AI coding agents. Agents load the rules that apply to your stack; tools check that the code follows them.</p>
-      <div class="actions">
-        <a class="btn btn-lg" href={`/${version}/learn/`}>Start learning</a>
-        <a class="btn btn-outline btn-lg" href={`/${version}/select/`}>Connect your agent</a>
+      <div class="hero-main">
+        <a class="hero-ver" href="https://github.com/Litenova-Solutions/LiteSpec/blob/main/CHANGELOG.md">
+          <span class="dot" aria-hidden="true"></span>LiteSpec v{version}<span class="hero-ver-more">Release notes</span><Icon name="arrow" class="icon-sm" />
+        </a>
+        <h1>Rule-as-Code Architecture for Human Teams and AI Agents</h1>
+        <p class="tagline">
+          LiteSpec pairs compact YAML specification records with {rulesCatalog.roslynCount} compile-time Roslyn analyzers,{" "}
+          {rulesCatalog.cliCount} NativeAOT CLI checks, and a warm MCP server for one unified stack: .NET 11, PostgreSQL 18 or SQLite,
+          LitePersist, LiteBus 8.4+, LiteVerify, and Svelte 5.
+        </p>
+        <div class="actions">
+          <a class="btn btn-lg" href={`/${version}/start/overview/`}>Get Started</a>
+          <a class="btn btn-outline btn-lg" href={rulesExplorerUrl()}>Explore {rulesCatalog.count} Rules</a>
+          <a class="btn btn-outline btn-lg" href={`/${version}/architecture/svelte/`}>Frontend Contract</a>
+        </div>
+        <div class="hero-cmd" aria-label="Quickstart command">
+          <span class="hero-cmd-prompt" aria-hidden="true">$</span>
+          <code>{initCmd}</code>
+          <button type="button" class="btn btn-outline btn-sm" data-copy={initCmd}>
+            <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="pillars" aria-label="Core capabilities">
+        <a class="pillar" href={rulesExplorerUrl()}>
+          <div class="pillar-top">
+            <span class="pillar-label">Compiled Enforcement</span>
+            <span class="badge badge-rule">{rulesCatalog.count} rules</span>
+          </div>
+          <h2>Roslyn Analyzers and CLI Checks</h2>
+          <p>
+            Every rule compiles from C# descriptors into build errors, {rulesCatalog.codeFixCount} automated IDE CodeFixes,
+            a generated <code>.globalconfig</code>, and <code>rules.json</code> with zero duplicate checks.
+          </p>
+          <span class="pillar-link">Browse Rules Explorer <Icon name="arrow" class="icon-sm" /></span>
+        </a>
+
+        <a class="pillar" href={`/${version}/architecture/domain/`}>
+          <div class="pillar-top">
+            <span class="pillar-label">Single Official Stack</span>
+            <span class="badge">.NET 11 + PG 18</span>
+          </div>
+          <h2>Zero Dialect Drift</h2>
+          <p>
+            Clean vertical slices on LitePersist, LiteBus 8.4+, cohesive Application + ModuleApi boundaries, LiteVerify proofs, and ASP.NET Core Minimal APIs.
+            Every skill, starter, and analyzer targets one cohesive architecture.
+          </p>
+          <span class="pillar-link">Read Architecture Guides <Icon name="arrow" class="icon-sm" /></span>
+        </a>
+
+        <a class="pillar" href={`/${version}/cli/serve/`}>
+          <div class="pillar-top">
+            <span class="pillar-label">Agent Runtime</span>
+            <span class="badge">5 MCP tools</span>
+          </div>
+          <h2>Sub-150 ms Daemon and MCP</h2>
+          <p>
+            Keep the workspace model warm in memory for instant <code>litespec check</code> feedback, offline
+            <code>litespec explain &lt;id&gt;</code> lookups, and structured agent task packets.
+          </p>
+          <span class="pillar-link">Inspect CLI and MCP <Icon name="arrow" class="icon-sm" /></span>
+        </a>
+
+        <a class="pillar" href={`/${version}/architecture/svelte/`}>
+          <div class="pillar-top">
+            <span class="pillar-label">Frontend Contracts</span>
+            <span class="badge">LiteUI + Svelte 5</span>
+          </div>
+          <h2>Behavioral Bridge to LiteUI</h2>
+          <p>
+            LiteSpec owns screen records, OpenAPI clients, refusal and permission tables, and navigation contracts while
+            delegating UI primitives, styling, and browser layout verification to LiteUI.
+          </p>
+          <span class="pillar-link">Read Frontend Guide <Icon name="arrow" class="icon-sm" /></span>
+        </a>
       </div>
     </div>
   </section>

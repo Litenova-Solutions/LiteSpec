@@ -1,65 +1,52 @@
-// The docs groups as the site presents them: order, label, icon and the areas of
-// docs/ each one holds. The sidebar, the breadcrumb and the page metadata all take
-// a group's label from here, and every page is named by its own title, so one
-// page has one name everywhere. The reading order inside each group lives in
-// lib/nav.ts.
+// The documentation groups and top-level sections of litespec.dev:
+// Start, Architecture, Rules, and CLI & Agent.
 import type { IconName } from "./icons.ts";
-import { pages, type Page } from "./spec.ts";
+import { pages, rulesUrl, type Page } from "./spec.ts";
 
 export interface Group {
   key: string;
   label: string;
   icon: IconName;
-  /** The first folders under docs/ this group holds, such as backend. */
+  /** The first folders under docs/ this group holds, such as architecture. */
   areas: string[];
 }
 
-// The five groups of the docs folders, in journey order: understand, do, look
-// up. The folders stay where they are, because provision IDs derive from page
-// paths; only the navigation groups them. docs/assets/ holds diagrams, not
-// pages. docs/intent/ holds LiteSpec's own research and decisions, so it sits
-// outside the groups with a footer link, and its pages keep their URLs.
 export const groups: Group[] = [
-  { key: "learn", label: "Learn", icon: "learn", areas: ["learn", "example"] },
-  { key: "tutorial", label: "Tutorial", icon: "start", areas: ["tutorial"] },
-  { key: "guides", label: "Guides", icon: "file", areas: ["guide"] },
-  { key: "standard", label: "Standard", icon: "core", areas: ["core", "backend", "frontend", "quality", "workspace", "ext"] },
-  { key: "reference", label: "Reference", icon: "book", areas: ["reference", "tools", "analyzers", "maintain"] },
+  { key: "start", label: "Start", icon: "start", areas: ["start"] },
+  { key: "architecture", label: "Architecture", icon: "core", areas: ["architecture", "packs"] },
+  { key: "cli", label: "CLI & Agent", icon: "terminal", areas: ["cli", "reference", "maintain"] },
 ];
+
+export const rulesLabel = "Rules";
+
+/** The URL of the Rules Explorer: /7.0.0/rules/ */
+export function rulesExplorerUrl(): string {
+  return rulesUrl();
+}
 
 export function groupOf(area: string): Group {
   return groups.find((group) => group.areas.includes(area)) ?? { key: area, label: areaLabel(area), icon: "file", areas: [area] };
 }
 
 const AREA_LABELS: Record<string, string> = {
-  core: "Core",
-  backend: "Backend",
-  frontend: "Frontend",
-  quality: "Quality",
-  workspace: "Workspace",
-  ext: "Extensions",
-  analyzers: "Analyzers",
+  start: "Start",
+  architecture: "Architecture",
+  packs: "Svelte Stack Pack",
+  cli: "CLI Commands",
   reference: "Reference",
-  tools: "CLI Commands",
   maintain: "Maintainer Tool",
-  learn: "Learn",
-  guide: "Guides",
-  tutorial: "Tutorial",
-  example: "Worked Example: Claimwick",
-  intent: "Research and Decisions",
 };
 
-/** The display label of one docs area, such as Backend. */
+/** The display label of one docs area. */
 export function areaLabel(area: string): string {
   return AREA_LABELS[area] ?? area.charAt(0).toUpperCase() + area.slice(1);
 }
 
 const byFile = new Map(pages.map((page) => [page.file, page]));
 
-/** A folder's overview page: its stack page, its README, or the page beside the
- *  folder that carries its name, such as frontend/patterns.md for frontend/patterns/. */
+/** A folder's overview page: its README, stack page, or sibling page. */
 export function folderOverview(dir: string): Page | undefined {
-  return byFile.get(`${dir}/stack.md`) ?? byFile.get(`${dir}/README.md`) ?? byFile.get(`${dir}.md`);
+  return byFile.get(`${dir}/README.md`) ?? byFile.get(`${dir}/stack.md`) ?? byFile.get(`${dir}.md`);
 }
 
 /** A group's overview page: the README of the first of its areas that has one. */
@@ -75,15 +62,12 @@ export function groupOverview(group: Group): Page | undefined {
 export function folderLabel(dir: string): { label: string; stack: boolean } {
   const stack = byFile.get(`${dir}/stack.md`);
   if (stack) return { label: stack.title.replace(/ Stack$/, ""), stack: true };
-  if (dir === "docs/example") return { label: areaLabel("example"), stack: false };
   const name = dir.slice(dir.lastIndexOf("/") + 1);
   if (name === "ext") return { label: "Extensions", stack: false };
   return { label: name.charAt(0).toUpperCase() + name.slice(1), stack: false };
 }
 
-/** A page's name where it appears without its group around it: in the browser
- *  tab, search results and Previous / Next cards. An overview page is titled
- *  Overview, so there it carries its area's or folder's name: Backend Overview. */
+/** A page's display name where it appears without its group around it. */
 export function pageName(page: Page): string {
   if (page.style !== "index" || !page.file.endsWith("/README.md")) return page.title;
   const dir = page.file.slice(0, -"/README.md".length);

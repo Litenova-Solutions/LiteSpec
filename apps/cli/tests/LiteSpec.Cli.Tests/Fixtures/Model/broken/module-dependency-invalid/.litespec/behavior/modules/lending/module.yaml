@@ -1,5 +1,0 @@
-type: module
-id: module/lending
-title: Lending
-dependsOn:
-  - module/finance

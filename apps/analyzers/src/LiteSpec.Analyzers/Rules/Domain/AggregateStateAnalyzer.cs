@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1003 and LS1004: an aggregate exposes one State property over an abstract state record with sealed cases.</summary>
-/// <follows>litespec/backend/dotnet/domain#model-every-aggregate-lifecycle-with-state-records</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateStateAnalyzer : LayerAnalyzer
 {
@@ -58,7 +57,9 @@ public sealed class AggregateStateAnalyzer : LayerAnalyzer
         var stateBases = FindStateBases(types, aggregates);
         foreach (var aggregate in aggregates)
         {
-            if (scope.AppliesTo(aggregate) && !HasAbstractRecordState(aggregate))
+            if (scope.AppliesTo(aggregate)
+                && RequiresLifecycleState(aggregate, stateBases, context.Compilation)
+                && !HasAbstractRecordState(aggregate))
             {
                 context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1003, aggregate.Locations[0], aggregate.Name));
             }
@@ -119,6 +120,57 @@ public sealed class AggregateStateAnalyzer : LayerAnalyzer
             if (definition.TypeKind == TypeKind.Class && definition.Arity == 1 && definition.Name == "AggregateRoot")
             {
                 return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Returns true when the aggregate models a lifecycle state and therefore must expose an
+    ///     abstract record <c>State</c> property: either it declares a <c>State</c> property, or
+    ///     its compilation defines a <c>{Aggregate}State</c> type or files under a sibling <c>States/</c> folder.
+    ///     Stateless counter or ledger aggregates with neither a <c>State</c> property nor a <c>States/</c>
+    ///     folder stay exempt so they need no dummy state record.
+    /// </summary>
+    /// <param name="aggregate">The aggregate type under inspection.</param>
+    /// <param name="stateBases">The abstract state base records declared in the compilation.</param>
+    /// <param name="compilation">The compilation whose syntax trees place state files.</param>
+    /// <returns>True when the aggregate must expose an abstract record State property; otherwise false.</returns>
+    private static bool RequiresLifecycleState(
+        INamedTypeSymbol aggregate,
+        HashSet<INamedTypeSymbol> stateBases,
+        Compilation compilation)
+    {
+        if (FindStateProperty(aggregate) is not null)
+        {
+            return true;
+        }
+
+        var expectedStateName = aggregate.Name + "State";
+        foreach (var stateBase in stateBases)
+        {
+            if (stateBase.Name.Equals(expectedStateName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        if (CodeMap.SourceFileOf(aggregate, compilation) is string file)
+        {
+            var normalized = file.Replace('\\', '/');
+            var slash = normalized.LastIndexOf('/');
+            if (slash > 0)
+            {
+                var statesPrefix = normalized.Substring(0, slash) + "/States/";
+                foreach (var tree in compilation.SyntaxTrees)
+                {
+                    if (!string.IsNullOrEmpty(tree.FilePath)
+                        && tree.FilePath.Replace('\\', '/').StartsWith(statesPrefix, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
             }
         }
 

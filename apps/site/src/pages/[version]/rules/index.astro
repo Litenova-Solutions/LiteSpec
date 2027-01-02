@@ -1,0 +1,266 @@
+---
+// Interactive Rules Explorer at /<version>/rules/: searchable, filterable catalog of all
+// compiled Roslyn analyzers (LSxxxx) and cross-repository CLI checks from rules.json.
+import Base from "../../../layouts/Base.astro";
+import Breadcrumbs from "../../../components/Breadcrumbs.astro";
+import Icon from "../../../components/Icon.astro";
+import "../../../styles/docs.css";
+import "../../../styles/rules.css";
+import { ruleCategories, ruleSeverities, rules, rulesCatalog } from "../../../lib/rules";
+import { breadcrumbs, pageTitle, webPage } from "../../../lib/seo";
+import { rulesJsonUrl, rulesUrl, ruleUrl, version } from "../../../lib/spec";
+
+export function getStaticPaths() {
+  return [{ params: { version } }];
+}
+
+export const prerender = true;
+
+const categories = ruleCategories();
+const severities = ruleSeverities();
+const pagePath = rulesUrl();
+const title = pageTitle("Rules Explorer");
+const description = `Search and filter all ${rulesCatalog.count} compiled LiteSpec ${version} executable rules: ${rulesCatalog.roslynCount} Roslyn analyzers, ${rulesCatalog.cliCount} CLI checks, and ${rulesCatalog.codeFixCount} automated CodeFixes.`;
+
+function severityTone(severity: string): string {
+  const lower = severity.toLowerCase();
+  if (lower === "error") return "badge-warn";
+  if (lower === "warning") return "badge-rule";
+  return "badge-pattern";
+}
+---
+
+<Base
+  title={title}
+  description={description}
+  active="rules"
+  jsonLd={[
+    webPage({ title: "Rules Explorer", description, path: pagePath }),
+    breadcrumbs([
+      { name: "LiteSpec", path: "/" },
+      { name: "Rules", path: pagePath },
+    ]),
+  ]}
+>
+  <div class="rules-page" data-pagefind-body data-pagefind-meta="group:Rules">
+    <div class="rules-head">
+      <Breadcrumbs items={[]} icon="shield" current="Rules" />
+      <div class="rules-title-row">
+        <div>
+          <h1 data-pagefind-meta="title:Rules Explorer">Rules Explorer</h1>
+          <p class="rules-lead">
+            Every architectural rule in LiteSpec compiles from executable C# Roslyn analyzers and CLI checks into a
+            single machine-readable catalog. Filter by engine, category, severity, or CodeFix support, or inspect any
+            rule locally with <code>dotnet litespec explain &lt;id&gt;</code>.
+          </p>
+        </div>
+        <div class="rules-head-actions" data-pagefind-ignore>
+          <a class="btn btn-outline btn-sm" href={rulesJsonUrl()}>
+            <Icon name="code" class="icon-sm" />rules.json
+          </a>
+        </div>
+      </div>
+
+      <dl class="rules-stats" aria-label="Compiled rule counts">
+        <div class="rules-stat">
+          <dt>Total Rules</dt>
+          <dd>{rulesCatalog.count}</dd>
+        </div>
+        <div class="rules-stat">
+          <dt>Roslyn Analyzers</dt>
+          <dd>{rulesCatalog.roslynCount}</dd>
+        </div>
+        <div class="rules-stat">
+          <dt>CLI Checks</dt>
+          <dd>{rulesCatalog.cliCount}</dd>
+        </div>
+        <div class="rules-stat">
+          <dt>Automated CodeFixes</dt>
+          <dd>{rulesCatalog.codeFixCount}</dd>
+        </div>
+      </dl>
+    </div>
+
+    <section class="rules-controls" aria-label="Filter rules" data-pagefind-ignore>
+      <div class="rules-search-row">
+        <label class="rules-search-wrap">
+          <span class="visually-hidden">Search rules by ID, title, summary, or analyzer class</span>
+          <Icon name="search" class="icon rules-search-icon" />
+          <input
+            type="search"
+            id="rules-search"
+            class="rules-search-input"
+            placeholder="Search by rule ID (LS2104), title, category, or keyword..."
+            autocomplete="off"
+          />
+        </label>
+
+        <div class="rules-engine-seg" role="group" aria-label="Filter by engine">
+          <button type="button" class="rules-seg-btn" data-engine="all" aria-pressed="true">All ({rulesCatalog.count})</button>
+          <button type="button" class="rules-seg-btn" data-engine="roslyn" aria-pressed="false">Roslyn ({rulesCatalog.roslynCount})</button>
+          <button type="button" class="rules-seg-btn" data-engine="cli" aria-pressed="false">CLI ({rulesCatalog.cliCount})</button>
+        </div>
+      </div>
+
+      <div class="rules-filter-row">
+        <label class="rules-select-field">
+          <span>Category</span>
+          <select id="rules-category">
+            <option value="all">All categories ({categories.length})</option>
+            {categories.map((cat) => <option value={cat}>{cat}</option>)}
+          </select>
+        </label>
+
+        <label class="rules-select-field">
+          <span>Severity</span>
+          <select id="rules-severity">
+            <option value="all">All severities</option>
+            {severities.map((sev) => <option value={sev.toLowerCase()}>{sev}</option>)}
+          </select>
+        </label>
+
+        <label class="rules-check-field">
+          <input type="checkbox" id="rules-codefix" />
+          <span>Has CodeFix only ({rulesCatalog.codeFixCount})</span>
+        </label>
+
+        <div class="rules-count-wrap">
+          <span id="rules-count" class="rules-count" aria-live="polite">
+            Showing {rulesCatalog.count} of {rulesCatalog.count} rules
+          </span>
+          <button type="button" id="rules-reset" class="btn btn-ghost btn-sm" hidden>Reset filters</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="rules-list" id="rules-list" role="list">
+      {rules.map((rule) => (
+        <a
+          class="rule-row"
+          role="listitem"
+          href={ruleUrl(rule.id)}
+          data-engine={rule.engine}
+          data-category={rule.category}
+          data-severity={rule.severity.toLowerCase()}
+          data-codefix={rule.hasCodeFix ? "true" : "false"}
+          data-search={`${rule.id} ${rule.title} ${rule.summary} ${rule.category} ${rule.docPage} ${rule.analyzerClass ?? ""}`.toLowerCase()}
+        >
+          <div class="rule-row-main">
+            <div class="rule-row-top">
+              <code class="rule-id">{rule.id}</code>
+              <span class="rule-title">{rule.title}</span>
+            </div>
+            <p class="rule-summary">{rule.summary}</p>
+          </div>
+          <div class="rule-row-meta">
+            <span class="badge">{rule.category}</span>
+            <span class={`badge ${rule.engine === "roslyn" ? "badge-convention" : "badge-pattern"}`}>
+              {rule.engine === "roslyn" ? "Roslyn" : "CLI"}
+            </span>
+            <span class={`badge ${severityTone(rule.severity)}`}>{rule.severity}</span>
+            {rule.hasCodeFix && <span class="badge badge-rule">CodeFix</span>}
+          </div>
+        </a>
+      ))}
+    </div>
+
+    <div class="rules-empty" id="rules-empty" hidden>
+      <p>No rules match the current filters.</p>
+      <button type="button" class="btn btn-outline btn-sm" id="rules-empty-reset">Clear all filters</button>
+    </div>
+  </div>
+
+  <script is:inline>
+    (function () {
+      var searchInput = document.getElementById("rules-search");
+      var categorySelect = document.getElementById("rules-category");
+      var severitySelect = document.getElementById("rules-severity");
+      var codefixInput = document.getElementById("rules-codefix");
+      var engineButtons = Array.prototype.slice.call(document.querySelectorAll("[data-engine].rules-seg-btn"));
+      var rows = Array.prototype.slice.call(document.querySelectorAll("#rules-list .rule-row"));
+      var countEl = document.getElementById("rules-count");
+      var resetBtn = document.getElementById("rules-reset");
+      var emptyEl = document.getElementById("rules-empty");
+      var emptyResetBtn = document.getElementById("rules-empty-reset");
+      if (!(searchInput instanceof HTMLInputElement)) return;
+
+      var activeEngine = "all";
+      var total = rows.length;
+
+      function applyUrlParams() {
+        var params = new URLSearchParams(window.location.search);
+        var q = params.get("q");
+        var engine = params.get("engine");
+        var cat = params.get("category");
+        var sev = params.get("severity");
+        var fix = params.get("codefix");
+        if (q) searchInput.value = q;
+        if (engine === "roslyn" || engine === "cli") activeEngine = engine;
+        if (cat && categorySelect instanceof HTMLSelectElement) categorySelect.value = cat;
+        if (sev && severitySelect instanceof HTMLSelectElement) severitySelect.value = sev.toLowerCase();
+        if (fix === "true" && codefixInput instanceof HTMLInputElement) codefixInput.checked = true;
+        syncEngineButtons();
+      }
+
+      function syncEngineButtons() {
+        engineButtons.forEach(function (btn) {
+          btn.setAttribute("aria-pressed", btn.getAttribute("data-engine") === activeEngine ? "true" : "false");
+        });
+      }
+
+      function filter() {
+        var query = searchInput.value.trim().toLowerCase();
+        var category = categorySelect instanceof HTMLSelectElement ? categorySelect.value : "all";
+        var severity = severitySelect instanceof HTMLSelectElement ? severitySelect.value : "all";
+        var codefixOnly = codefixInput instanceof HTMLInputElement && codefixInput.checked;
+
+        var visible = 0;
+        for (var i = 0; i < rows.length; i++) {
+          var row = rows[i];
+          var okEngine = activeEngine === "all" || row.getAttribute("data-engine") === activeEngine;
+          var okCategory = category === "all" || row.getAttribute("data-category") === category;
+          var okSeverity = severity === "all" || row.getAttribute("data-severity") === severity;
+          var okFix = !codefixOnly || row.getAttribute("data-codefix") === "true";
+          var okQuery = query === "" || (row.getAttribute("data-search") || "").indexOf(query) >= 0;
+          var show = okEngine && okCategory && okSeverity && okFix && okQuery;
+          row.hidden = !show;
+          if (show) visible++;
+        }
+
+        if (countEl) {
+          countEl.textContent = "Showing " + visible + " of " + total + " rules";
+        }
+        var filtered = query !== "" || activeEngine !== "all" || category !== "all" || severity !== "all" || codefixOnly;
+        if (resetBtn instanceof HTMLButtonElement) resetBtn.hidden = !filtered;
+        if (emptyEl instanceof HTMLElement) emptyEl.hidden = visible > 0;
+      }
+
+      function resetAll() {
+        searchInput.value = "";
+        activeEngine = "all";
+        if (categorySelect instanceof HTMLSelectElement) categorySelect.value = "all";
+        if (severitySelect instanceof HTMLSelectElement) severitySelect.value = "all";
+        if (codefixInput instanceof HTMLInputElement) codefixInput.checked = false;
+        syncEngineButtons();
+        filter();
+      }
+
+      searchInput.addEventListener("input", filter);
+      if (categorySelect) categorySelect.addEventListener("change", filter);
+      if (severitySelect) severitySelect.addEventListener("change", filter);
+      if (codefixInput) codefixInput.addEventListener("change", filter);
+      engineButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          activeEngine = btn.getAttribute("data-engine") || "all";
+          syncEngineButtons();
+          filter();
+        });
+      });
+      if (resetBtn) resetBtn.addEventListener("click", resetAll);
+      if (emptyResetBtn) emptyResetBtn.addEventListener("click", resetAll);
+
+      applyUrlParams();
+      filter();
+    })();
+  </script>
+</Base>

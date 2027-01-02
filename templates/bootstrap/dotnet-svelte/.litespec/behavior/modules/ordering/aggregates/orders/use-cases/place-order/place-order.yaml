@@ -1,0 +1,94 @@
+type: use-case
+id: use-case/ordering.place-order
+title: Place Order
+summary: Places a new customer order and calculates half-up VAT and gross totals.
+kind: command
+access:
+  grant: permission/place-order
+  tenant: none
+  tenantReason: Single-company starter workspace.
+serves:
+- step/place-confirm-and-refund-order.place-order
+via:
+- entry-point/__SCOPE__-web
+http:
+  method: POST
+  route: /api/ordering/orders
+inputs:
+- name: reference
+  meaning: Short customer or catalog summary identifying the order.
+  type: text
+  origin: caller
+  classification: internal
+  required: true
+- name: subtotal
+  meaning: Strictly positive net subtotal before VAT.
+  type: money
+  origin: caller
+  classification: internal
+  required: true
+- name: currencyCode
+  meaning: ISO 4217 currency code (defaults to EUR).
+  type: text
+  origin: caller
+  classification: internal
+  required: false
+outputs:
+- name: orderId
+  meaning: Newly created order identifier.
+  type: id
+  identifies: aggregate/ordering.order
+  required: true
+- name: reference
+  meaning: Normalized order reference.
+  type: text
+  required: true
+- name: vatAmount
+  meaning: Calculated half-up VAT amount.
+  type: money
+  required: true
+- name: grossTotal
+  meaning: Calculated gross total including VAT.
+  type: money
+  required: true
+- name: state
+  meaning: Initial lifecycle state code.
+  type: text
+  required: true
+raises:
+- domain-event/order.placed
+steps:
+- statement: Ordering validates the reference and net subtotal, calculates half-up VAT and gross totals, and stores the draft order.
+  cites:
+  - rule/order.vat-and-total-calculation
+writes:
+- aggregate/ordering.order
+idempotency:
+  mode: none
+  reason: Placing a new draft order allocates a fresh client-visible order identifier on each submission.
+audit:
+  exemptBecause: Starter sample omits an audit log store; domain events record order creation.
+results:
+- id: result/place-order.placed
+  title: Placed
+  outcome: success
+  meaning: Order was placed in Draft state with exact VAT and gross totals.
+- id: result/place-order.reference-invalid
+  title: Order Reference Invalid
+  outcome: refusal
+  refusal: refusal/ordering.order-reference-invalid
+  message: Enter a non-blank order reference of at most 160 characters.
+- id: result/place-order.amount-invalid
+  title: Order Amount Invalid
+  outcome: refusal
+  refusal: refusal/ordering.order-amount-invalid
+  message: Enter a net subtotal strictly greater than zero.
+scenarios:
+- id: scenario/place-order.places-valid-order
+  title: Places Valid Order With 21 Percent VAT
+  given: A customer supplies a valid reference and EUR 100.00 net subtotal.
+  when: Customer runs PlaceOrder.
+  then: The order is created in Draft state with EUR 21.00 VAT and EUR 121.00 gross total.
+  result: result/place-order.placed
+  exercises:
+  - rule/order.vat-and-total-calculation

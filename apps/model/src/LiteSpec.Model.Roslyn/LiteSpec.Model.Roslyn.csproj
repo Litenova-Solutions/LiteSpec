@@ -22,7 +22,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <InternalsVisibleTo Include="LiteSpec.Model.Tests" />
+        <InternalsVisibleTo Include="LiteSpec.Model.Verification" />
     </ItemGroup>
 
 </Project>

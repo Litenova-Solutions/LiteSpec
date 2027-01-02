@@ -1,0 +1,198 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ordering API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/ordering/orders": {
+      "get": {
+        "tags": ["Ordering"],
+        "summary": "Streams all customer orders ordered newest first.",
+        "operationId": "ListOrders",
+        "responses": {
+          "200": {
+            "description": "Customer orders list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListOrdersResponseItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Ordering"],
+        "summary": "Places a new customer order and calculates VAT totals.",
+        "operationId": "PlaceOrder",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Placed customer order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceOrderResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ordering/orders/{orderId}/confirm": {
+      "post": {
+        "tags": ["Ordering"],
+        "summary": "Confirms a drafted customer order for fulfillment.",
+        "operationId": "ConfirmOrder",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Confirmed customer order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmOrderResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ordering/orders/{orderId}/refund": {
+      "post": {
+        "tags": ["Ordering"],
+        "summary": "Issues a partial or full refund capped at the order gross total.",
+        "operationId": "RefundOrder",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated customer order refund totals.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundOrderResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PlaceOrderRequest": {
+        "type": "object",
+        "required": ["reference", "subtotal"],
+        "properties": {
+          "reference": { "type": "string" },
+          "subtotal": { "type": "number" },
+          "currencyCode": { "type": "string", "default": "EUR" }
+        }
+      },
+      "PlaceOrderResponse": {
+        "type": "object",
+        "required": ["orderId", "reference", "vatAmount", "grossTotal", "state"],
+        "properties": {
+          "orderId": { "type": "string", "format": "uuid" },
+          "reference": { "type": "string" },
+          "vatAmount": { "type": "number" },
+          "grossTotal": { "type": "number" },
+          "state": { "type": "string" }
+        }
+      },
+      "ConfirmOrderResponse": {
+        "type": "object",
+        "required": ["orderId", "state", "confirmedAt"],
+        "properties": {
+          "orderId": { "type": "string", "format": "uuid" },
+          "state": { "type": "string" },
+          "confirmedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RefundOrderRequest": {
+        "type": "object",
+        "required": ["amount"],
+        "properties": {
+          "amount": { "type": "number" }
+        }
+      },
+      "RefundOrderResponse": {
+        "type": "object",
+        "required": ["orderId", "state", "refundedAmount", "remainingRefundable", "refundedAt"],
+        "properties": {
+          "orderId": { "type": "string", "format": "uuid" },
+          "state": { "type": "string" },
+          "refundedAmount": { "type": "number" },
+          "remainingRefundable": { "type": "number" },
+          "refundedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ListOrdersResponseItem": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "reference",
+          "subtotal",
+          "vatAmount",
+          "grossTotal",
+          "refundedAmount",
+          "currency",
+          "state",
+          "placedAt"
+        ],
+        "properties": {
+          "orderId": { "type": "string", "format": "uuid" },
+          "reference": { "type": "string" },
+          "subtotal": { "type": "number" },
+          "vatAmount": { "type": "number" },
+          "grossTotal": { "type": "number" },
+          "refundedAmount": { "type": "number" },
+          "currency": { "type": "string" },
+          "state": { "type": "string" },
+          "placedAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

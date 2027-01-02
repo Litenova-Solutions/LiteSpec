@@ -1,106 +1,51 @@
 # LiteSpec.Analyzers
 
-## Audience
-
-Developers who add the LiteSpec analyzers to a .NET application, and who read why a diagnostic appears on a line.
-
-
-## What It Is
-
-Roslyn analyzers that check a .NET application against the [LiteSpec](https://litespec.dev) standard. Each error names the provision it enforces and links to it.
+Compile-time Roslyn analyzers and automated `CodeFixProvider`s for LiteSpec .NET 11 applications built with PostgreSQL 18, LitePersist, LiteBus 8.3+, LiteVerify, and ASP.NET Core Minimal APIs.
 
 ## Quick Start
 
-Add the package to each application project, or once in `Directory.Build.props`:
+Add `LiteSpec.Analyzers` to `Directory.Packages.props` and reference it once in `Directory.Build.props`:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="LiteSpec.Analyzers" Version="6.0.0" PrivateAssets="all" />
+  <PackageReference Include="LiteSpec.Analyzers" Version="7.0.0" PrivateAssets="all" />
 </ItemGroup>
 ```
 
-The package needs the .NET 9.0.300 SDK, Visual Studio 17.14, or later.
+`LiteSpec.Analyzers` is a development-only dependency (`PrivateAssets="all"`). It ships a generated `buildTransitive/LiteSpec.Analyzers.globalconfig` that sets every compiled `LSxxxx` rule to `Error` by default alongside automated IDE CodeFixes.
 
-## Layout
+## Rule Categories
 
-### How a File Gets Its Layer
+All 117 Roslyn rules compile from one C# catalog into the analyzer assembly, `.globalconfig`, `rules.json`, and the interactive Rules Explorer at [litespec.dev/7.0.0/rules/](https://litespec.dev/7.0.0/rules/):
 
-A rule runs only on the files of the layers its provision covers. Each file's layer comes from its nearest layer folder (`Domain/`, `Application/`, `Infrastructure/`, `WebApi/`, with `Contracts/` reading as `Application`), or, in a use case, reaction, or job folder, from the file's role suffix: `Endpoint`, `RequestModel`, and `ResponseModel` are `WebApi`; `Command`, `Query`, `Result`, `Handler`, `Validator`, `Job`, and `Worker` are `Application`. A host project is `WebApi` or `Worker` by its assembly name, and a test project is `Test`.
+| Category | ID Range | Scope |
+|:---|:---|:---|
+| `LiteSpec.Domain` | `LS1001`-`LS1040`, `LS2080`-`LS2095` | Domain purity, closed polymorphic states with throwing switch discard arms (`LS1013`), typed IDs, private value object factories, domain exceptions, domain events, cohesion budgets, no bare `DateTime` (`LS1029`), zero nullable properties (`LS1030`), value object equality (`LS1031`), no closed-code string checks (`LS1032`), primitive obsession warnings (`LS1033`), boolean property traps (`LS1034`), recursive concept-folder organization (`LS1035`), aggregate discriminator smells (`LS1036`), external enums in Domain (`LS1038`), unreachable aggregate mutations (`LS1039`), and cross-layer aggregate folder parity (`LS1040`). |
+| `LiteSpec.Layers` | `LS2001`-`LS2110`, `LS1037` | Layer direction, module and use-case boundaries, thin command handlers with private-helper enforcement (`LS2100`), no Domain-invariant throws in command handlers (`LS2109`), single atomic mutation per aggregate instance (`LS2110`), single mutated aggregate type per command handler (`LS1037`), direct `IReadSession` queries (`LS2101`), banned technical buckets (`LS2103`), module-root `Options/` contracts (`LS2104`), provider-agnostic cores (`LS2105`), no host persistence maps or entities (`LS2106`), no command discriminator dispatch bags (`LS2107`), persistence map constants (`LS2108`), LitePersist concurrency, and Minimal API hygiene. |
+| `LiteSpec.Style` | `LS3001`-`LS3012` | Async naming, cancellation token placement, file-to-type matching, sealed leaf types, constructor style, parameter budgets, specific naming, and no redundant `Utc` tokens on `DateTimeOffset`. |
+| `LiteSpec.Tests` | `LS4001`-`LS4007` | Meaningful assertions and zero tautologies in verification suites. |
+| `LiteSpec.Traceability` | `LS5009`-`LS5017` | Source-generated constants, unambiguous handler mapping, and classified module files. |
 
-A consumer on the layer-projects extension keeps one layer per project instead: the analyzers read the layer from the assembly name suffix (`Shop.Domain`, `Shop.Application.Abstractions`, `Shop.Application`, `Shop.Infrastructure`, `Shop.WebApi`, `Shop.Worker`, `Shop.Domain.Tests`), and any other assembly is not analyzed. The build props set the layout from the project's selected extensions, so a project states nothing itself.
+Inspect any rule offline from the terminal or through the MCP server:
 
-To name the layer yourself, set `LiteSpecLayer` in the project file:
-
-```xml
-<PropertyGroup>
-  <LiteSpecLayer>Domain</LiteSpecLayer>
-</PropertyGroup>
+```bash
+litespec explain LS2104
+litespec explain --list --engine roslyn
 ```
 
-The values are `Domain`, `Application.Abstractions`, `Application`, `Infrastructure`, `WebApi`, `Worker`, `Test`, and `None`. A declared value applies to every file in the project. `None` turns the whole package off for that project: no analyzer rule runs, and the generator writes no source and reports no diagnostic. A file the rules cannot place stays quiet in the same way. A declared value that names no known layer still reports `LS2017`.
+Browse every rule with before/after C# examples and filter by category or CodeFix support at [litespec.dev/7.0.0/rules/](https://litespec.dev/7.0.0/rules/).
 
-### Rules
+## Layer Classification
 
-| ID | Layer | What it reports | Provision |
-|:---|:---|:---|:---|
-| LS1001 | Domain | A persistence, web, messaging, mediator, logging, configuration, injection, or serialization type, or an Application, Infrastructure, or WebApi type | [Keep Domain free of outer-layer concerns](https://litespec.dev/6.0.0/backend/dotnet/domain/#keep-domain-free-of-outer-layer-concerns) |
-| LS1002 | Domain | An enum | [Model every closed set of domain values without enums](https://litespec.dev/6.0.0/backend/dotnet/domain/#model-every-closed-set-of-domain-values-without-enums) |
-| LS1003 | Domain | An aggregate with no `State` property typed as an abstract record | [Model every aggregate lifecycle with state records](https://litespec.dev/6.0.0/backend/dotnet/domain/#model-every-aggregate-lifecycle-with-state-records) |
-| LS1004 | Domain | A state case record that is not sealed | [Model every aggregate lifecycle with state records](https://litespec.dev/6.0.0/backend/dotnet/domain/#model-every-aggregate-lifecycle-with-state-records) |
-| LS1005 | Domain | A thrown exception that is not a `DomainException` or an argument guard | [Reject business violations with Domain exceptions](https://litespec.dev/6.0.0/backend/dotnet/domain/#reject-business-violations-with-domain-exceptions) |
-| LS1006 | Domain | A `DomainException` subclass that is not sealed or not named `...Exception` | [Reject business violations with Domain exceptions](https://litespec.dev/6.0.0/backend/dotnet/domain/#reject-business-violations-with-domain-exceptions) |
-| LS1007 | Domain | A domain event that is not an immutable record named `...Event` | [Raise immutable domain facts](https://litespec.dev/6.0.0/backend/dotnet/domain/#raise-immutable-domain-facts) |
-| LS1008 | Domain | A `double` or `float` | [Keep binary floating point out of exact quantities](https://litespec.dev/6.0.0/backend/domain/#keep-binary-floating-point-out-of-exact-quantities) |
-| LS1009 | Domain | A read of the clock, randomness, or a new identifier | [Pass nondeterministic values into Domain](https://litespec.dev/6.0.0/backend/domain/#pass-nondeterministic-values-into-domain) |
-| LS1010 | Domain | A repository that exposes `IQueryable`, a session, or a generic surface | [Keep repository interfaces in Domain](https://litespec.dev/6.0.0/backend/dotnet/domain/#keep-repository-interfaces-in-domain) |
-| LS1011 | Domain | A public type or member without XML documentation | [Document every public Domain contract](https://litespec.dev/6.0.0/backend/dotnet/domain/#document-every-public-domain-contract) |
-| LS1012 | Domain | An identifier that is not a `readonly record struct` wrapping one `Guid` | [Use strongly typed version 7 identifiers](https://litespec.dev/6.0.0/backend/dotnet/domain/#use-strongly-typed-version-7-identifiers) |
-| LS1013 | Domain | A switch that leaves a sealed case of a state or closed-set record hierarchy to its discard arm | [Model every aggregate lifecycle with state records](https://litespec.dev/6.0.0/backend/dotnet/domain/#model-every-aggregate-lifecycle-with-state-records) |
-| LS2001 | Application, Infrastructure, WebApi, Worker | A handler, validator, endpoint, or persistence implementation that is not `internal sealed` | [Keep implementation types internal](https://litespec.dev/6.0.0/backend/dotnet/architecture/#keep-implementation-types-internal) |
-| LS2003 | WebApi | An MVC controller | [Exclude MVC controllers from the stack](https://litespec.dev/6.0.0/backend/dotnet/api/#exclude-mvc-controllers-from-the-stack) |
-| LS2004 | Application, Infrastructure, Worker | A command handler that writes through a document session or `DbContext` | [Stage aggregate writes through repositories](https://litespec.dev/6.0.0/backend/dotnet/persistence/#stage-aggregate-writes-through-repositories) |
-| LS2005 | Application, Infrastructure, Worker | A command or query handler whose name lacks its role suffix | [Use architectural suffixes](https://litespec.dev/6.0.0/workspace/naming/#use-architectural-suffixes) |
-| LS2006 | WebApi | An endpoint whose name does not end in `Endpoint` | [Use architectural suffixes](https://litespec.dev/6.0.0/workspace/naming/#use-architectural-suffixes) |
-| LS2007 | Application, Infrastructure, Worker | A reaction or job whose name hides its kind | [Use architectural suffixes](https://litespec.dev/6.0.0/workspace/naming/#use-architectural-suffixes) |
-| LS2009 | Application, Infrastructure, Worker | A result part not named after its `{UseCase}QueryResult` or `{UseCase}CommandResult` | [Name result parts after their result](https://litespec.dev/6.0.0/workspace/naming/#name-result-parts-after-their-result) |
-| LS2010 | Application, Infrastructure, Worker | A repository parameter, field, or local not named after its interface | [Name repository variables after their interface](https://litespec.dev/6.0.0/workspace/naming/#name-repository-variables-after-their-interface) |
-| LS2011 | Application, Infrastructure, Worker | A query handler that takes a repository | [Project queries directly](https://litespec.dev/6.0.0/backend/application/#project-queries-directly) |
-| LS2012 | Application, Infrastructure, Worker | A handler that throws a forbidden refusal | [Enforce target authorization in the pipeline](https://litespec.dev/6.0.0/backend/application/#enforce-target-authorization-in-the-pipeline) |
-| LS2013 | Application, Infrastructure, Worker | An audit value read from the message in the handler | [Declare audit values beside the message](https://litespec.dev/6.0.0/backend/application/#declare-audit-values-beside-the-message) |
-| LS2014 | Application, Infrastructure, Worker | A command handler that finds or creates | [Implement one outcome path per command](https://litespec.dev/6.0.0/backend/application/#implement-one-outcome-path-per-command) |
-| LS2015 | Application, Infrastructure, Worker | A command handler that changes records in a loop | [Issue per-record work from a job](https://litespec.dev/6.0.0/backend/application/#issue-per-record-work-from-a-job) |
-| LS2016 | Application, Infrastructure, Worker | A handler that takes a pipeline-owned collaborator | [Keep uniqueness out of handlers](https://litespec.dev/6.0.0/backend/persistence/#keep-uniqueness-out-of-handlers) |
-| LS2017 | Every layer | A declared layer value that names no known layer | [Use five application projects](https://litespec.dev/6.0.0/backend/dotnet/ext/layer-projects/#use-five-application-projects) |
-| LS2018 | Application, WebApi | A type outside the file's layer: Infrastructure or WebApi from Application, ASP.NET Core or HttpContext from Application, or a Domain type or repository from WebApi | [Follow layer direction in every file](https://litespec.dev/6.0.0/backend/dotnet/architecture/#follow-layer-direction-in-every-file) |
-| LS2019 | Every layer | A type declared in another use case, reaction, or job folder | [Keep use case folders isolated](https://litespec.dev/6.0.0/backend/dotnet/architecture/#keep-use-case-folders-isolated) |
-| LS2020 | Every layer | A type of another module declared outside its Contracts folder | [Reach another module only through Contracts](https://litespec.dev/6.0.0/backend/dotnet/architecture/#reach-another-module-only-through-contracts) |
-| LS3001 | All production projects | An asynchronous method whose name does not end in `Async` | [Name asynchronous operations completely](https://litespec.dev/6.0.0/workspace/naming/#name-asynchronous-operations-completely) |
-| LS3004 | All production projects | A concrete class with no derived type that is not sealed | [Keep implementation style consistent](https://litespec.dev/6.0.0/backend/dotnet/naming/#keep-implementation-style-consistent) |
-| LS4001 | Test | A test method that contains no assertion | [Mark the Test That Proves Each Scenario](https://litespec.dev/6.0.0/backend/testing/#mark-the-test-that-proves-each-scenario) |
-| LS5001 | Every layer | A code element of a recognized kind with no mark | [Point code and tests up to records](https://litespec.dev/6.0.0/core/system/#point-code-and-tests-up-to-records) |
-| LS5002 | Every layer | A mark naming no usable record | [Point code and tests up to records](https://litespec.dev/6.0.0/core/system/#point-code-and-tests-up-to-records) |
-| LS5003 | Every layer | A code element with more or fewer marks than its kind takes | [Point code and tests up to records](https://litespec.dev/6.0.0/core/system/#point-code-and-tests-up-to-records) |
-| LS5004 | Every layer | A mark written in the style the project did not declare | [Write each mark in the declared style](https://litespec.dev/6.0.0/backend/dotnet/stack/#write-each-mark-in-the-declared-style) |
-| LS5005 | Domain | A hand-written event `Classification` or exception `Code` differing from its record | [Generate runtime values from the records](https://litespec.dev/6.0.0/backend/dotnet/stack/#generate-runtime-values-from-the-records) |
-| LS5006 | Domain | A marked domain event or rule exception that is not `partial` | [Declare marked events and exceptions as partial types](https://litespec.dev/6.0.0/backend/dotnet/stack/#declare-marked-events-and-exceptions-as-partial-types) |
-| LS5007 | Domain | A marked method raising an event its use case does not list | [Raise the declared events from the marked act](https://litespec.dev/6.0.0/backend/domain/#raise-the-declared-events-from-the-marked-act) |
-| LS5008 | Domain | A listed event no method marked with its use case raises | [Raise the declared events from the marked act](https://litespec.dev/6.0.0/backend/domain/#raise-the-declared-events-from-the-marked-act) |
-| LS5009 | Domain, Application, Infrastructure, WebApi | Two permission records generating one constant name | [Generate runtime values from the records](https://litespec.dev/6.0.0/backend/dotnet/stack/#generate-runtime-values-from-the-records) |
-| LS5011 | Every layer | A message two marked handlers serve with different use cases | [Point code and tests up to records](https://litespec.dev/6.0.0/core/system/#point-code-and-tests-up-to-records) |
-| LS5012 | Domain, Application, Infrastructure, WebApi | A role allowing a permission no record declares | [Generate the registry, permissions, and roles from the records](https://litespec.dev/6.0.0/backend/dotnet/stack/#generate-the-registry-permissions-and-roles-from-the-records) |
+Each rule runs only on source files whose layer matches its scope. Files classify by nearest module layer folder (`Domain/`, `Application/`, `Options/`, `Infrastructure/`, `Ports/`, `WebApi/`, `Mcp/`, with `Contracts/` and `{Product}.{Module}.Contracts` classified as `Application`), by role suffix (`Endpoint`, `Request`, `Response` for `WebApi`; `Command`, `Query`, `Result`, `Handler`, `Validator`, `Job`, `Worker` for `Application`), or by assembly role (`*.Kernel` as `Domain`, `*.Platform` as `Infrastructure`, `*.WebApi`/`*.Api` as `WebApi`, `*.Worker` as `Worker`, `*.Verification`/`*.Tests` as `Test`). Unclassified files inside claimed roots are reported by `LS5015`.
 
-### Change a Rule's Severity
+## Adjusting Severity and Coexistence with LiteBus.Analyzers
 
-Every rule is an error by default, so a finding fails the build. Lower a rule's severity in `.editorconfig`:
+Override an individual rule severity in `.editorconfig` when covered by a live waiver in `.litespec/governance/waivers/`:
 
 ```ini
 [*.cs]
 dotnet_diagnostic.LS1011.severity = warning
-dotnet_diagnostic.LS3004.severity = none
 ```
 
-A project that departs from a Standard records a departure that cites the provision, as the [LiteSpec model page](https://litespec.dev/6.0.0/core/model/) describes.
-
-## Limits
-
-The rules read only the files the layer rules place. Read [How a File Gets Its Layer](#how-a-file-gets-its-layer) before you rely on a rule being silent for a file.
+Run `LiteSpec.Analyzers` alongside `LiteBus.Analyzers` `8.3.0+`: LiteSpec owns domain purity, layer boundaries, naming, and traceability, while LiteBus owns message contracts (`LB1007`, `LB1017`), idempotency replay (`LB1032`), and handler mediation checks.

@@ -19,3 +19,5 @@ node_modules/
 
 # Agent working files stay local.
 .agents/
+**/.litespec/.cache/
+.fuse/

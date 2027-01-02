@@ -1,0 +1,178 @@
+---
+// Dedicated HTML reference page for every compiled executable rule at /<version>/rules/<id>/.
+import Base from "../../../layouts/Base.astro";
+import Breadcrumbs from "../../../components/Breadcrumbs.astro";
+import Icon from "../../../components/Icon.astro";
+import "../../../styles/docs.css";
+import "../../../styles/code.css";
+import "../../../styles/rules.css";
+import { renderCodeSnippet } from "../../../lib/render-markdown";
+import { ruleBySlug, ruleDocGuide, ruleNeighbors, rules, ruleSlug } from "../../../lib/rules";
+import { breadcrumbs, pageTitle, techArticle } from "../../../lib/seo";
+import { ruleRawUrl, rulesUrl, ruleUrl, version } from "../../../lib/spec";
+
+export function getStaticPaths() {
+  return rules.map((rule) => ({
+    params: { version, id: ruleSlug(rule) },
+  }));
+}
+
+export const prerender = true;
+
+const { id } = Astro.params;
+const rule = ruleBySlug(id ?? "");
+if (!rule) throw new Error(`No executable rule for slug ${id}`);
+
+const guide = ruleDocGuide(rule);
+const neighbors = ruleNeighbors(rule);
+const explainCmd = `dotnet litespec explain ${rule.id}`;
+const rawMarkdownHref = ruleRawUrl(rule.id);
+const invalidHtml = rule.examples ? await renderCodeSnippet(rule.examples.invalid, "csharp") : null;
+const validHtml = rule.examples ? await renderCodeSnippet(rule.examples.valid, "csharp") : null;
+
+const title = pageTitle(`${rule.id}: ${rule.title}`, "Rules");
+const description = `${rule.id} (${rule.engine === "roslyn" ? "Roslyn analyzer" : "CLI check"}, ${rule.severity}): ${rule.summary}`;
+
+function severityTone(severity: string): string {
+  const lower = severity.toLowerCase();
+  if (lower === "error") return "badge-warn";
+  if (lower === "warning") return "badge-rule";
+  return "badge-pattern";
+}
+---
+
+<Base
+  title={title}
+  description={description}
+  rawUrl={rawMarkdownHref}
+  active="rules"
+  ogType="article"
+  jsonLd={[
+    techArticle({
+      title: `${rule.id}: ${rule.title}`,
+      description,
+      path: ruleUrl(rule.id),
+      section: "Rules",
+    }),
+    breadcrumbs([
+      { name: "LiteSpec", path: "/" },
+      { name: "Rules", path: rulesUrl() },
+      { name: rule.id, path: ruleUrl(rule.id) },
+    ]),
+  ]}
+>
+  <article class="rule-detail" data-pagefind-body data-pagefind-meta="group:Rules">
+    <Breadcrumbs
+      items={[{ name: "Rules", url: rulesUrl() }]}
+      icon="shield"
+      current={rule.id}
+    />
+
+    <header class="rule-detail-head">
+      <div class="rule-detail-badges">
+        <code class="rule-detail-id">{rule.id}</code>
+        <span class={`badge ${rule.engine === "roslyn" ? "badge-convention" : "badge-pattern"}`}>
+          {rule.engine === "roslyn" ? "Roslyn analyzer" : "CLI check"}
+        </span>
+        <span class={`badge ${severityTone(rule.severity)}`}>{rule.severity}</span>
+        <span class="badge">{rule.category}</span>
+        {rule.hasCodeFix && <span class="badge badge-rule">Automated CodeFix</span>}
+      </div>
+      <h1 data-pagefind-meta={`title:${rule.id} ${rule.title}`}>{rule.title}</h1>
+    </header>
+
+    <div class="rule-cli-bar" data-pagefind-ignore>
+      <div class="rule-cli-cmd">
+        <span class="rule-cli-label">Inspect locally</span>
+        <code>{explainCmd}</code>
+      </div>
+      <div class="rule-cli-actions">
+        <button type="button" class="btn btn-outline btn-sm" data-copy={explainCmd}>
+          <Icon name="copy" class="icon-sm" /><span class="copy-label">Copy command</span>
+        </button>
+        <a class="btn btn-outline btn-sm" href={rawMarkdownHref}>
+          <Icon name="file" class="icon-sm" />Markdown
+        </a>
+      </div>
+    </div>
+
+    <section class="rule-section">
+      <h2>Summary</h2>
+      <p>{rule.summary}</p>
+    </section>
+
+    <section class="rule-section">
+      <h2>Diagnostic Message</h2>
+      <p class="rule-guidance-box"><code>{rule.guidance}</code></p>
+    </section>
+
+    <section class="rule-section">
+      <h2>Metadata</h2>
+      <dl class="rule-facts">
+        <div>
+          <dt>Rule ID</dt>
+          <dd><code>{rule.id}</code></dd>
+        </div>
+        <div>
+          <dt>Engine</dt>
+          <dd>{rule.engine === "roslyn" ? "Roslyn analyzer (compile-time)" : "CLI check (litespec check)"}</dd>
+        </div>
+        <div>
+          <dt>Category</dt>
+          <dd>{rule.category}</dd>
+        </div>
+        <div>
+          <dt>Default Severity</dt>
+          <dd>{rule.severity}</dd>
+        </div>
+        {rule.analyzerClass && (
+          <div>
+            <dt>Analyzer Class</dt>
+            <dd><code>{rule.analyzerClass}</code></dd>
+          </div>
+        )}
+        <div>
+          <dt>Automated CodeFix</dt>
+          <dd>{rule.hasCodeFix ? "Available in LiteSpec.Analyzers.CodeFixes" : "None"}</dd>
+        </div>
+        {guide && (
+          <div>
+            <dt>Architecture Guide</dt>
+            <dd><a class="rule-guide-link" href={guide.url}>{guide.title}</a></dd>
+          </div>
+        )}
+      </dl>
+    </section>
+
+    {invalidHtml && validHtml && (
+      <section class="rule-section">
+        <h2>Examples</h2>
+        <div class="rule-examples">
+          <div class="rule-example rule-example-invalid">
+            <div class="rule-example-label">Invalid</div>
+            <div class="rule-example-code prose" set:html={invalidHtml} />
+          </div>
+          <div class="rule-example rule-example-valid">
+            <div class="rule-example-label">Valid</div>
+            <div class="rule-example-code prose" set:html={validHtml} />
+          </div>
+        </div>
+      </section>
+    )}
+
+    <nav class="rule-pager" aria-label="Adjacent rules" data-pagefind-ignore>
+      {neighbors.prev ? (
+        <a class="rule-pager-card" href={ruleUrl(neighbors.prev.id)}>
+          <small><Icon name="arrow-left" class="icon-sm" />Previous rule</small>
+          <b><code>{neighbors.prev.id}</code> {neighbors.prev.title}</b>
+        </a>
+      ) : <span />}
+      {neighbors.next && (
+        <a class="rule-pager-card rule-pager-next" href={ruleUrl(neighbors.next.id)}>
+          <small>Next rule<Icon name="arrow" class="icon-sm" /></small>
+          <b><code>{neighbors.next.id}</code> {neighbors.next.title}</b>
+        </a>
+      )}
+    </nav>
+  </article>
+</Base>

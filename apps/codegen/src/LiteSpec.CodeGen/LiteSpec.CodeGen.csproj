@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <RootNamespace>LiteSpec.CodeGen</RootNamespace>
+        <EnableAotAnalyzer>true</EnableAotAnalyzer>
+        <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+        <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+        <InvariantGlobalization>true</InvariantGlobalization>
+        <NoWarn>$(NoWarn);IL3000;IL2091</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../../workspace/src/LiteSpec.Workspace/LiteSpec.Workspace.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="LiteSpec.Checks" />
+        <InternalsVisibleTo Include="LiteSpec.Mcp" />
+        <InternalsVisibleTo Include="litespec" />
+        <InternalsVisibleTo Include="LiteSpec.Cli.Tests" />
+        <InternalsVisibleTo Include="LiteSpec.CodeGen.Verification" />
+        <InternalsVisibleTo Include="LiteSpec.Checks.Verification" />
+        <InternalsVisibleTo Include="LiteSpec.Cli.Verification" />
+    </ItemGroup>
+
+</Project>

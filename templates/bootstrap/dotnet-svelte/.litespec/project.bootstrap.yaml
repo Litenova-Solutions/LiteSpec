@@ -1,0 +1,23 @@
+schemaVersion: 2
+stackConfig:
+  dotnet:
+    modules: apps/api/Modules/*
+    kernel: apps/api/src/__NAMESPACE__.Kernel
+    webapi:
+    - apps/api/src/Hosts/__NAMESPACE__.WebApi
+    persistence:
+      provider: postgresql
+      orm: litepersist
+frontends:
+- name: web
+  path: apps/web
+  platform: svelte
+  entryPoint: entry-point/__SCOPE__-web
+  client:
+    contract: packages/api/openapi/openapi.json
+    generated: packages/api/src/generated
+workspace:
+  entries:
+  - path: local-packages
+    reason: Local NuGet package feed for offline development builds.
+    kind: folder

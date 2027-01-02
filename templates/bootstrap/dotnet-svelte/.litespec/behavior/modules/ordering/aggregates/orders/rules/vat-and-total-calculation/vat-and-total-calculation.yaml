@@ -1,0 +1,10 @@
+type: rule
+id: rule/order.vat-and-total-calculation
+title: VAT and Total Calculation
+kind: calculation
+statement: >-
+  Order VAT is rounded half away from zero to the currency scale and the
+  captured gross total always equals the net subtotal plus non-negative VAT.
+governs:
+- aggregate/ordering.order
+- use-case/ordering.place-order

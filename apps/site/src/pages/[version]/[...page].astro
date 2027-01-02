@@ -1,21 +1,20 @@
 ---
 // One HTML page per spec page: the sidebar tree, the content column with the
 // browse button, breadcrumb, title, meta row, introduction, tool buttons and
-// rendered body, the "On this page" list, and Previous / Next cards. Pattern
-// pages add the pattern viewer beside the same frame.
+// rendered body, the "On this page" list, and Previous / Next cards.
 import Base from "../../layouts/Base.astro";
 import Breadcrumbs from "../../components/Breadcrumbs.astro";
 import DocsSidebar from "../../components/DocsSidebar.astro";
 import Icon from "../../components/Icon.astro";
 import PageToc from "../../components/PageToc.astro";
-import PatternViewer from "../../components/PatternViewer.astro";
 import "../../styles/docs.css";
 import "../../styles/prose.css";
 import "../../styles/code.css";
 import { groupOf, pageName } from "../../lib/areas";
 import { crumbTrail, pageNeighbors } from "../../lib/nav";
 import { breadcrumbs, lastModified, pageTitle, techArticle } from "../../lib/seo";
-import { htmlPath, pageByFile, pages, pageUrl, rawUrl, version, type Page } from "../../lib/spec";
+import { rulesForDocPage } from "../../lib/rules";
+import { htmlPath, pageByFile, pages, pageUrl, rawUrl, rulesUrl, version, type Page } from "../../lib/spec";
 import { renderPage } from "../../lib/render-markdown";
 
 export async function getStaticPaths() {
@@ -33,12 +32,11 @@ if (!page) throw new Error(`No page for ${file}`);
 
 const { html, intro, toc, meta } = await renderPage(page);
 const group = groupOf(page.area);
-const isPattern = page.style === "pattern";
 const markdownUrl = rawUrl(page);
 const editUrl = `https://github.com/Litenova-Solutions/LiteSpec/blob/v${version}/${page.file}`;
-const kinds = new Set(page.provisions.map((provision) => provision.kind));
-const total = page.provisions.length;
-const badge = total === 0 ? "" : kinds.size > 1 ? `${total} provisions` : `${total} ${page.provisions[0].kind}${total === 1 ? "" : "s"}`;
+const pageRules = rulesForDocPage(page.path);
+const rulesBadgeCount = pageRules.length;
+const rulesBadgeHref = `${rulesUrl()}?q=${encodeURIComponent(page.path)}`;
 const plainLead = page.intent
   .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
   .replace(/[*_`]/g, "")
@@ -111,7 +109,11 @@ const neighbors: { prev: Page | null; next: Page | null; nextGroup: { url: strin
           <a class="btn btn-outline btn-sm" href={markdownUrl}>
             <Icon name="file" class="icon-sm" />Markdown
           </a>
-          {badge !== "" && <span class="badge tools-badge">{badge}</span>}
+          {rulesBadgeCount > 0 && (
+            <a class="badge badge-rule tools-badge" href={rulesBadgeHref}>
+              {rulesBadgeCount} {rulesBadgeCount === 1 ? "compiled rule" : "compiled rules"}
+            </a>
+          )}
         </div>
         <PageToc entries={toc} markdownUrl={markdownUrl} editUrl={editUrl} mobile />
         <div class="prose" set:html={html} />
@@ -139,5 +141,4 @@ const neighbors: { prev: Page | null; next: Page | null; nextGroup: { url: strin
     </article>
     <PageToc entries={toc} markdownUrl={markdownUrl} editUrl={editUrl} />
   </div>
-  {isPattern && <PatternViewer />}
 </Base>

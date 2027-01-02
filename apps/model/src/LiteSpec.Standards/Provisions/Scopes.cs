@@ -10,7 +10,6 @@ namespace LiteSpec.Standards;
 ///     value is <c>yes</c> or <c>no</c>, and a when value is one of the conditions below,
 ///     so all stand in code.
 /// </summary>
-/// <follows>litespec/core/scopes#use-only-declared-scope-values</follows>
 public sealed class Scopes
 {
     /// <summary>One named field of a Scope block or an Applies to line, with its values in order.</summary>
@@ -36,7 +35,7 @@ public sealed class Scopes
 
     /// <summary>Gets the when values an Applies to line names: the applicability conditions of a provision.</summary>
     public static readonly IReadOnlySet<string> WhenValues = new HashSet<string>(
-        ["audit-adoption", "command", "document-number", "erasure", "project", "query", "upload"],
+        ["audit-adoption", "audited", "command", "concurrency", "cross-module", "cross-tenant", "document-number", "erasure", "project", "query", "upload"],
         StringComparer.Ordinal);
 
     /// <summary>The pattern of one backticked span.</summary>

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# __PROJECT__ pre-commit hook: the changed-files checks must pass before a commit lands.
+# One-time setup: git config core.hooksPath .githooks (litespec init --bootstrap runs it in a git repository).
+set -euo pipefail
+
+dotnet litespec sync --changed --check
+dotnet litespec check --changed HEAD

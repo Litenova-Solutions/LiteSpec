@@ -10,7 +10,6 @@ namespace LiteSpec.Model;
 ///     and the glossary, with the mark style. The CLI and the analyzers both read the
 ///     project file through this type, so a default or a path rule is written once.
 /// </summary>
-/// <follows>litespec/core/scope#keep-every-litespec-file-under-one-folder</follows>
 public sealed class ProjectPaths
 {
     /// <summary>The record root when <c>paths.docs</c> names none.</summary>

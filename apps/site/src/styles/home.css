@@ -1,9 +1,8 @@
 @layer base, components, pages;
 
 @layer pages {
-/* Styles for the landing page: one hero that fills the first screen, with the
-   release badge, the title, the tagline and the two ways in. Tokens only, as
-   everywhere. */
+/* Landing page: focused editorial hero, copyable quickstart command bar,
+   and a 2x2 architectural overview grid built strictly from site.css tokens. */
 
 .hero {
   flex: 1;
@@ -11,11 +10,9 @@
   align-items: center;
   position: relative;
   isolation: isolate;
-  min-height: calc(100vh - var(--top) - 72px);
-  padding: var(--space-16) 0;
+  padding: var(--space-16) 0 var(--space-16);
 }
 
-/* A faint grid behind the title, fading out toward the edges. */
 .hero::before {
   content: "";
   position: absolute;
@@ -26,24 +23,31 @@
     linear-gradient(90deg, var(--border) 1px, transparent 1px);
   background-size: 64px 64px;
   background-position: 63px 63px;
-  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 70% 45%, black 0%, transparent 72%);
-  mask-image: radial-gradient(ellipse 75% 70% at 70% 45%, black 0%, transparent 72%);
-  opacity: 0.8;
+  -webkit-mask-image: radial-gradient(ellipse 75% 70% at 70% 35%, black 0%, transparent 72%);
+  mask-image: radial-gradient(ellipse 75% 70% at 70% 35%, black 0%, transparent 72%);
+  opacity: 0.7;
 }
 
 .hero-body {
   width: 100%;
   padding: 0 var(--space-16);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  min-width: 0;
 }
 
-/* The release badge: the version, then a muted "What is new" and an arrow that
-   moves on hover. It links to the changelog entry of the release. */
+.hero-main {
+  max-width: 54rem;
+  min-width: 0;
+}
+
 .hero-ver {
   display: inline-flex;
   align-items: center;
   gap: var(--gap-inline);
   height: 30px;
-  padding: 0 var(--space-3) 0 var(--space-3);
+  padding: 0 var(--space-3);
   margin-bottom: var(--space-6);
   border: 1px solid var(--rule-bd);
   border-radius: 999px;
@@ -75,64 +79,177 @@
 }
 
 .hero h1 {
-  font-size: clamp(2.25rem, 3.6vw, 3.75rem);
-  line-height: 1.06;
+  font-size: clamp(2.125rem, 3.6vw, 3.5rem);
+  line-height: 1.07;
   letter-spacing: -0.04em;
   font-weight: 600;
-  max-width: 20ch;
+  max-width: 22ch;
   margin: 0 0 var(--space-5);
 }
 
 .tagline {
-  font-size: 1.125rem;
-  line-height: 1.5;
+  font-size: 1.0625rem;
+  line-height: 1.55;
   color: var(--fg-2);
-  max-width: 60ch;
+  max-width: 64ch;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-  margin-top: var(--space-10);
+  margin-top: var(--space-8);
 }
 
 .btn-lg {
-  height: 46px;
-  padding: 0 var(--space-6);
+  height: 44px;
+  padding: 0 var(--space-5);
   font-size: 0.9375rem;
 }
 
-/* Motion: the hero's parts rise in turn on the first paint, and the grid
-   fades in behind them. */
+.hero-cmd {
+  margin-top: var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 48rem;
+  min-width: 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.hero-cmd-prompt {
+  font: 500 0.875rem var(--mono);
+  color: var(--accent-text);
+  user-select: none;
+  flex: none;
+}
+
+.hero-cmd code {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--fg);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.hero-cmd .btn {
+  flex: none;
+}
+
+/* 2x2 capability grid with hairline dividers. */
+.pillars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.pillar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--pad-card-y) var(--pad-card-x);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.pillar:hover {
+  border-color: var(--rail);
+  background: var(--muted-strong);
+}
+
+.pillar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.pillar-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-fg);
+}
+
+.pillar h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.pillar p {
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--fg-2);
+  flex: 1;
+}
+
+.pillar code {
+  font-size: 0.8125rem;
+  color: var(--fg);
+}
+
+.pillar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--accent-text);
+}
+
+.pillar:hover .pillar-link .icon {
+  translate: 3px 0;
+}
+
+.pillar-link .icon {
+  transition: translate .15s ease;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .hero::before { animation: fade 1.2s ease-out both; }
+  .hero::before { animation: fade 1s ease-out both; }
   .hero-ver,
   .hero h1,
   .tagline,
-  .actions { animation: rise .6s cubic-bezier(.2, .7, .2, 1) both; }
-  .hero h1 { animation-delay: .06s; }
-  .tagline { animation-delay: .12s; }
-  .actions { animation-delay: .18s; }
+  .actions,
+  .hero-cmd,
+  .pillars { animation: rise .5s cubic-bezier(.2, .7, .2, 1) both; }
+  .hero h1 { animation-delay: .05s; }
+  .tagline { animation-delay: .1s; }
+  .actions { animation-delay: .15s; }
+  .hero-cmd { animation-delay: .18s; }
+  .pillars { animation-delay: .22s; }
 }
 
-/* Wide screens: the hero grows with the wider frame. */
 @media (min-width: 100rem) {
   .hero-body { padding: 0 var(--space-24); }
-  .hero h1 { font-size: clamp(3.75rem, 3.6vw, 5rem); }
-  .tagline { font-size: 1.3125rem; }
-  .hero-ver { height: 34px; font-size: 0.875rem; }
-  .btn-lg { height: 52px; padding: 0 var(--space-8); font-size: 1rem; }
+  .hero h1 { font-size: clamp(3.25rem, 3.4vw, 4.5rem); }
+  .tagline { font-size: 1.1875rem; }
+}
+
+@media (max-width: 900px) {
+  .hero-body {
+    padding: 0 var(--gutter);
+  }
+
+  .pillars {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 760px) {
   .hero {
-    min-height: 0;
-    padding: var(--space-12) 0 var(--space-16);
-  }
-
-  .hero-body {
-    padding: 0 var(--gutter);
+    padding: var(--space-10) 0 var(--space-12);
   }
 
   .tagline {
@@ -141,6 +258,19 @@
 
   .actions .btn {
     flex: 1 1 auto;
+  }
+
+  .hero-cmd {
+    flex-wrap: wrap;
+    padding: var(--space-3);
+  }
+
+  .hero-cmd code {
+    flex-basis: calc(100% - 24px);
+  }
+
+  .hero-cmd .btn {
+    width: 100%;
   }
 }
 }

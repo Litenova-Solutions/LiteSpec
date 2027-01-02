@@ -1,0 +1,23 @@
+type: waiver
+id: waiver/starter-test-results-pending
+title: Starter Test Results Pending
+summary: A freshly initialized starter holds no recorded test results yet.
+kind: gap
+created: __GAP_CREATED__
+waives:
+- test-results-missing
+appliesTo:
+- use-case/ordering.place-order
+- use-case/ordering.confirm-order
+- use-case/ordering.refund-order
+- use-case/ordering.list-orders
+paths:
+- .litespec/project.yaml
+reason: A freshly initialized starter has not yet persisted LiteVerify JSON test results under TestResults.
+exitWhen: The project runs its LiteVerify suite with --report-json enabled.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- use-case/ordering.place-order
+- use-case/ordering.confirm-order
+- use-case/ordering.refund-order
+- use-case/ordering.list-orders

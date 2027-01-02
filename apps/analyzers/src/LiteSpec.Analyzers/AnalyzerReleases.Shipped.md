@@ -1,7 +1,7 @@
 ; Shipped analyzer releases
 ; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
 
-## Release 4.0.0
+## Release 7.0.0
 
 ### New Rules
 
@@ -20,6 +20,17 @@ LS1010 | LiteSpec.Domain | Error | Descriptors
 LS1011 | LiteSpec.Domain | Error | Descriptors
 LS1012 | LiteSpec.Domain | Error | Descriptors
 LS1013 | LiteSpec.Domain | Error | Descriptors
+LS1014 | LiteSpec.Domain | Error | Descriptors
+LS1015 | LiteSpec.Domain | Error | Descriptors
+LS1016 | LiteSpec.Domain | Error | Descriptors
+LS1018 | LiteSpec.Domain | Error | Descriptors
+LS1019 | LiteSpec.Domain | Error | Descriptors
+LS1022 | LiteSpec.Domain | Error | Descriptors
+LS1023 | LiteSpec.Domain | Error | Descriptors
+LS1024 | LiteSpec.Domain | Error | Descriptors
+LS1025 | LiteSpec.Domain | Error | Descriptors
+LS1026 | LiteSpec.Domain | Error | Descriptors
+LS1028 | LiteSpec.Domain | Error | Descriptors
 LS2001 | LiteSpec.Layers | Error | Descriptors
 LS2003 | LiteSpec.Layers | Error | Descriptors
 LS2004 | LiteSpec.Layers | Error | Descriptors
@@ -27,28 +38,71 @@ LS2005 | LiteSpec.Layers | Error | Descriptors
 LS2006 | LiteSpec.Layers | Error | Descriptors
 LS2007 | LiteSpec.Layers | Error | Descriptors
 LS2009 | LiteSpec.Layers | Error | Descriptors
-LS2010 | LiteSpec.Layers | Error | Descriptors
-LS2011 | LiteSpec.Layers | Error | Descriptors
 LS2012 | LiteSpec.Layers | Error | Descriptors
-LS2013 | LiteSpec.Layers | Error | Descriptors
-LS2014 | LiteSpec.Layers | Error | Descriptors
-LS2015 | LiteSpec.Layers | Error | Descriptors
 LS2016 | LiteSpec.Layers | Error | Descriptors
-LS2017 | LiteSpec.Layers | Error | Descriptors
 LS2018 | LiteSpec.Layers | Error | Descriptors
 LS2019 | LiteSpec.Layers | Error | Descriptors
 LS2020 | LiteSpec.Layers | Error | Descriptors
+LS2021 | LiteSpec.Layers | Error | Descriptors
+LS2022 | LiteSpec.Layers | Error | Descriptors
+LS2027 | LiteSpec.Layers | Error | Descriptors
+LS2028 | LiteSpec.Layers | Error | Descriptors
+LS2029 | LiteSpec.Layers | Error | Descriptors
+LS2030 | LiteSpec.Layers | Error | Descriptors
+LS2031 | LiteSpec.Layers | Error | Descriptors
+LS2035 | LiteSpec.Layers | Error | Descriptors
+LS2036 | LiteSpec.Layers | Error | Descriptors
+LS2038 | LiteSpec.Layers | Error | Descriptors
+LS2039 | LiteSpec.Layers | Error | Descriptors
+LS2040 | LiteSpec.Layers | Error | Descriptors
+LS2042 | LiteSpec.Layers | Error | Descriptors
+LS2043 | LiteSpec.Layers | Error | Descriptors
+LS2045 | LiteSpec.Layers | Error | Descriptors
+LS2052 | LiteSpec.Layers | Error | Descriptors
+LS2053 | LiteSpec.Layers | Error | Descriptors
+LS2055 | LiteSpec.Layers | Error | Descriptors
+LS2056 | LiteSpec.Layers | Error | Descriptors
+LS2061 | LiteSpec.Layers | Error | Descriptors
+LS2062 | LiteSpec.Layers | Error | Descriptors
+LS2064 | LiteSpec.Layers | Error | Descriptors
+LS2066 | LiteSpec.Layers | Error | Descriptors
+LS2067 | LiteSpec.Layers | Error | Descriptors
+LS2068 | LiteSpec.Layers | Error | Descriptors
+LS2076 | LiteSpec.Layers | Error | Descriptors
+LS2080 | LiteSpec.Domain | Error | Descriptors
+LS2083 | LiteSpec.Domain | Error | Descriptors
+LS2084 | LiteSpec.Domain | Error | Descriptors
+LS2086 | LiteSpec.Layers | Error | Descriptors
+LS2089 | LiteSpec.Layers | Error | Descriptors
+LS2090 | LiteSpec.Layers | Error | Descriptors
+LS2093 | LiteSpec.Layers | Error | Descriptors
+LS2095 | LiteSpec.Domain | Error | Descriptors
+LS2098 | LiteSpec.Layers | Error | Descriptors
+LS2099 | LiteSpec.Layers | Error | Descriptors
+LS2100 | LiteSpec.Layers | Error | Descriptors
+LS2101 | LiteSpec.Layers | Error | Descriptors
+LS2102 | LiteSpec.Layers | Error | Descriptors
+LS2103 | LiteSpec.Layers | Error | Descriptors
+LS2104 | LiteSpec.Layers | Error | Descriptors
+LS2105 | LiteSpec.Layers | Error | Descriptors
 LS3001 | LiteSpec.Style | Error | Descriptors
+LS3002 | LiteSpec.Style | Error | Descriptors
+LS3003 | LiteSpec.Style | Error | Descriptors
 LS3004 | LiteSpec.Style | Error | Descriptors
+LS3005 | LiteSpec.Style | Error | Descriptors
+LS3006 | LiteSpec.Style | Error | Descriptors
+LS3007 | LiteSpec.Style | Error | Descriptors
+LS3008 | LiteSpec.Style | Error | Descriptors
+LS3010 | LiteSpec.Style | Error | Descriptors
+LS3011 | LiteSpec.Style | Error | Descriptors
 LS4001 | LiteSpec.Tests | Error | Descriptors
-LS5001 | LiteSpec.Traceability | Error | Descriptors
-LS5002 | LiteSpec.Traceability | Error | Descriptors
-LS5003 | LiteSpec.Traceability | Error | Descriptors
-LS5004 | LiteSpec.Traceability | Error | Descriptors
-LS5005 | LiteSpec.Traceability | Error | Descriptors
-LS5006 | LiteSpec.Traceability | Error | Descriptors
-LS5007 | LiteSpec.Traceability | Error | Descriptors
-LS5008 | LiteSpec.Traceability | Error | Descriptors
+LS4002 | LiteSpec.Tests | Error | Descriptors
+LS4003 | LiteSpec.Tests | Error | Descriptors
+LS4004 | LiteSpec.Tests | Error | Descriptors
+LS4005 | LiteSpec.Tests | Error | Descriptors
+LS4007 | LiteSpec.Tests | Error | Descriptors
 LS5009 | LiteSpec.Traceability | Error | GeneratorDiagnostics
 LS5011 | LiteSpec.Traceability | Error | Descriptors
 LS5012 | LiteSpec.Traceability | Error | GeneratorDiagnostics
+LS5015 | LiteSpec.Traceability | Error | Descriptors
+LS5017 | LiteSpec.Traceability | Error | Descriptors

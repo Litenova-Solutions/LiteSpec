@@ -1,2 +1,0 @@
-is_global = true
-dotnet_diagnostic.LS2004.severity = none

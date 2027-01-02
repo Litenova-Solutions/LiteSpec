@@ -1,15 +1,7 @@
 ---
-// Left navigation of the docs pages: the full documentation tree grouped by docs
-// group, in the reading order lib/nav.ts computes from each folder README. It
-// renders once: an inline column on desktop, and the same markup as a native
-// dialog drawer on phones, opened from the Browse docs button. The drawer adds
-// a filter input over page titles; Esc and the close button close it.
-//
-// Every link is named by its page's title, the same name the page's heading,
-// breadcrumb and browser tab use; a folder's overview page comes first inside
-// it. The tree is built as a string because Astro components cannot recurse;
-// icons come from the shared icon paths.
-import { areaLabel, folderLabel, folderOverview, groups, type Group } from "../lib/areas";
+// Left navigation of the docs pages: the full documentation tree grouped into
+// Start, Architecture, CLI & Agent, plus a direct link to Rules Explorer.
+import { areaLabel, folderLabel, folderOverview, groups, rulesExplorerUrl, rulesLabel, type Group } from "../lib/areas";
 import Icon from "./Icon.astro";
 import { escape } from "../lib/html";
 import { paths } from "../lib/icons";
@@ -17,9 +9,9 @@ import { folderOrder, opensSubfolder, pageOrder } from "../lib/nav";
 import { pageUrl, type Page } from "../lib/spec";
 
 interface Props {
-  /** Repository-relative file of the current page, such as docs/core/scope.md. Empty on generated pages. */
+  /** Repository-relative file of the current page, such as docs/architecture/domain.md. Empty on generated pages. */
   current: string;
-  /** A group key to keep open when the current page names none, such as standard. */
+  /** A group key to keep open when the current page names none, such as architecture. */
   open?: string;
 }
 
@@ -33,7 +25,6 @@ const link = (page: Page): string =>
     ? `<a class="on" href="${escape(pageUrl(page))}" aria-current="page">${escape(page.title)}</a>`
     : `<a href="${escape(pageUrl(page))}">${escape(page.title)}</a>`;
 
-/** A folder's links: its overview first, then its pages, then its subfolders. */
 const folderLinks = (dir: string): string => {
   const overview = folderOverview(dir);
   let inner = overview ? link(overview) : "";
@@ -42,8 +33,6 @@ const folderLinks = (dir: string): string => {
   return inner;
 };
 
-/** One collapsible node of the tree, open when it holds the current page. An
-    area passes its own label; a folder below an area takes its folder label. */
 const folderTree = (dir: string, name?: string): string => {
   const { label: folder, stack } = folderLabel(dir);
   const label = name ?? folder;
@@ -52,26 +41,24 @@ const folderTree = (dir: string, name?: string): string => {
   return `<details${isOpen}><summary>${escape(label)}${tag}${iconSvg("chevron", "icon chev")}</summary><div class="kids">${folderLinks(dir)}</div></details>`;
 };
 
-/** One group's tree: the Learn group shows its pages, then the worked example as a folder. */
 const groupTree = (group: Group): string => {
-  if (group.key === "learn") return folderLinks("docs/learn") + folderTree("docs/example");
-  // A group of one area lists that area's pages; a group of several areas
-  // holds each area as a collapsible node, like any folder below it.
   if (group.areas.length === 1) return folderLinks(`docs/${group.areas[0]}`);
   return group.areas.map((area) => folderTree(`docs/${area}`, areaLabel(area))).join("");
 };
 
-const sidebar = groups
-  .map((group) => {
-    const holds = group.areas.some((area) => current.startsWith(`docs/${area}/`));
-    const isOpen = holds || group.key === open || (group.key === "learn" && current === "docs/learn/README.md");
-    return (
-      `<details class="group"${isOpen ? " open" : ""}>` +
-      `<summary class="group-h collapse${holds ? " open-here" : ""}">${iconSvg(group.icon, "icon")}${escape(group.label)}${iconSvg("chevron", "icon chev")}</summary>` +
-      `<div class="tree">${groupTree(group)}</div></details>`
-    );
-  })
-  .join("");
+const sidebar =
+  groups
+    .map((group) => {
+      const holds = group.areas.some((area) => current.startsWith(`docs/${area}/`));
+      const isOpen = holds || group.key === open;
+      return (
+        `<details class="group"${isOpen ? " open" : ""}>` +
+        `<summary class="group-h collapse${holds ? " open-here" : ""}">${iconSvg(group.icon, "icon")}${escape(group.label)}${iconSvg("chevron", "icon chev")}</summary>` +
+        `<div class="tree">${groupTree(group)}</div></details>`
+      );
+    })
+    .join("") +
+  `<div class="group"><a class="group-h${open === "rules" ? " open-here" : ""}" href="${escape(rulesExplorerUrl())}">${iconSvg("shield", "icon")}${escape(rulesLabel)}</a></div>`;
 ---
 
 <dialog class="side-dialog" id="docs-drawer" aria-label="Browse docs" closedby="any">
@@ -86,7 +73,6 @@ const sidebar = groups
       if (!(dialog instanceof HTMLDialogElement)) return;
       var on = dialog.querySelector("a.on");
       if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
-      // closedby="any" closes a modal on a click outside it; a browser without it keeps the listener.
       if (!("closedBy" in HTMLDialogElement.prototype)) {
         dialog.addEventListener("click", function (event) {
           if (event.target === dialog) dialog.close();

@@ -12,7 +12,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     this, so a public aggregate-root method that assigns state without raising
 ///     an event is still recognized and still needs its use-case mark.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class StateChanges
 {
     /// <summary>

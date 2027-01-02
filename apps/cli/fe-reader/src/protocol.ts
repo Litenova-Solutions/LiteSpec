@@ -36,6 +36,21 @@ export interface CallFacts {
   operation: string;
   file: string;
   line: number;
+  fromLayout: boolean;
+}
+
+export interface NavigationFacts {
+  path: string;
+  file: string;
+  line: number;
+  fromLayout: boolean;
+}
+
+export interface LinkFacts {
+  pattern: string;
+  file: string;
+  line: number;
+  fromLayout: boolean;
 }
 
 export interface RouteFacts {
@@ -44,6 +59,8 @@ export interface RouteFacts {
   address: string;
   marks: string[];
   calls: CallFacts[];
+  navigations: NavigationFacts[];
+  links: LinkFacts[];
 }
 
 export interface TestFacts {
@@ -51,7 +68,7 @@ export interface TestFacts {
   line: number;
   title: string;
   proves: string[];
-  journey: string | null;
+  flow: string | null;
   gotos: string[];
   codes: string[];
   texts: string[];
@@ -63,12 +80,62 @@ export interface Diagnostic {
   message: string;
 }
 
+export interface VitestTestFacts {
+  file: string;
+  line: number;
+  title: string;
+  proves: string[];
+  expectations: number;
+}
+
+export interface InvalidationFacts {
+  file: string;
+  line: number;
+  command: string;
+  invalidates: string[];
+}
+
+export interface RefusalSwitchFacts {
+  file: string;
+  line: number;
+  useCase: string;
+  handledCodes: string[];
+  usesSharedPresenter: boolean;
+  // The file's litespec mark values, frontend facet marks included, when the
+  // file carries a mark.
+  marks?: string[];
+  // The refusal-handler facet the file's mark names, or null when it names
+  // none. A switch in such a file handles the marked use case directly.
+  facet?: string | null;
+}
+
+export interface PrefetchFacts {
+  file: string;
+  line: number;
+  query: string;
+  hasCatch: boolean;
+}
+
+export interface TsConfigFlagsFacts {
+  file: string;
+  strict: boolean;
+  noUncheckedIndexedAccess: boolean;
+  noImplicitOverride: boolean;
+  noFallthroughCasesInSwitch: boolean;
+  verbatimModuleSyntax: boolean;
+}
+
 export interface FrontendFacts {
   name: string;
   modules: ModuleFacts[];
   routes: RouteFacts[];
   tests: TestFacts[];
   diagnostics: Diagnostic[];
+  vitestTests?: VitestTestFacts[];
+  invalidations?: InvalidationFacts[];
+  refusalSwitches?: RefusalSwitchFacts[];
+  prefetchCatches?: PrefetchFacts[];
+  tsconfigFlags?: TsConfigFlagsFacts | null;
 }
 
 export interface ReaderResponse {
@@ -84,6 +151,8 @@ export interface ReaderResponse {
 export interface ReaderContext {
   root: string;
   cacheDir: string | null;
+  factsCache?: Map<string, unknown>;
+  importCache?: Map<string, string | null>;
   diagnose(absPath: string, kind: "typescript" | "svelte"): void;
 }
 

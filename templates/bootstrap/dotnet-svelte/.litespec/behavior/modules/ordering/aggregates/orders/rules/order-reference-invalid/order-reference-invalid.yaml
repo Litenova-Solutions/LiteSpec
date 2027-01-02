@@ -1,0 +1,9 @@
+type: rule
+id: rule/order.order-reference-invalid
+title: Order Reference Invalid
+kind: invariant
+statement: Every order carries a non-blank trimmed reference of at most 160 characters.
+governs:
+- aggregate/ordering.order
+- use-case/ordering.place-order
+refusal: refusal/ordering.order-reference-invalid

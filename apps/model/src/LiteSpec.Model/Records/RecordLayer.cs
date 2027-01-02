@@ -4,7 +4,6 @@ namespace LiteSpec.Model;
 ///     The record layer a provision or a finding code governs. <see cref="Any" /> governs every
 ///     claim; the other four name the record layer a project claims in <c>layers</c>.
 /// </summary>
-/// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 public enum RecordLayer
 {
     /// <summary>Applies whatever the project claims.</summary>

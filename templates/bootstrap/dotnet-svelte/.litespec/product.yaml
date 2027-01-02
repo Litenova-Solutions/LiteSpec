@@ -1,0 +1,13 @@
+type: product
+id: product/__SCOPE__
+title: __PROJECT__
+summary: >-
+  Manages customer orders from placement and half-up VAT calculation through
+  confirmation and capped partial or full refunds.
+boundary: >-
+  Owns order placement, VAT total calculation, confirmation, and cumulative
+  refund cap enforcement; leaves card capture and bank settlement to external
+  payment providers.
+users:
+- actor/customer
+- actor/operator

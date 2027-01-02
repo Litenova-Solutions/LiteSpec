@@ -1,0 +1,7 @@
+type: role
+id: role/buyer
+title: Buyer
+summary: Allows a customer to place and view orders.
+scope: ordering
+excludes:
+- Cannot confirm orders or issue refunds.

@@ -1,0 +1,14 @@
+type: requirement
+id: requirement/order-fulfillment.refund-capped-at-total
+title: Refund Capped at Total
+kind: functional
+statement: >-
+  Every partial or full refund against a confirmed order must keep cumulative
+  refunds at or below the order's captured gross total, refusing excess amounts
+  with ordering.order-refund-exceeds-total.
+rationale: >-
+  Preventing over-refunds protects revenue and keeps VAT credit accounting exact
+  under repeated or concurrent support actions.
+basedOn:
+- feature/order-fulfillment
+- decision/0001-postgresql-litepersist

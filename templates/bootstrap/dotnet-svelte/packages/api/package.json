@@ -1,0 +1,12 @@
+{
+  "name": "@__SCOPE__/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "api:types": "echo 'Regenerate OpenAPI client with openapi-ts when endpoints change'"
+  }
+}

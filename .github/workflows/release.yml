@@ -3,9 +3,9 @@ name: Release
 # A release is a v<version> tag on main. A release candidate is a v<version>-rc.<n> tag on the
 # release/<version> branch, so a consumer can install and test a release before the branch merges.
 # Both forms run the same checks a pull request runs, attest every package and archive, publish the
-# NuGet packages, and publish the GitHub release with the standalone archives, their SHA256SUMS and
-# the install scripts. A candidate publishes its packages at its suffixed version and marks the
-# GitHub release as a prerelease.
+# NuGet packages, and publish the GitHub release with the standalone archives, their
+# SHA256SUMS and the install scripts. A candidate publishes its packages at its suffixed version
+# and marks the GitHub release as a prerelease.
 on:
   push:
     tags:
@@ -226,6 +226,18 @@ jobs:
               cat notes.md
             } > candidate-notes.md
             mv candidate-notes.md notes.md
+          fi
+          # GitHub refuses a release body over 125,000 characters; a longer section is linked instead of inlined.
+          if [ "$(wc -c < notes.md)" -gt 120000 ]; then
+            {
+              echo "The $VERSION changelog is longer than a GitHub release body allows. Read it in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md#v$(echo "$VERSION" | tr -d .))."
+              if [ "$PRERELEASE" = "true" ]; then
+                echo
+                echo "Install this candidate with \`dotnet tool install LiteSpec.Cli --version $PACKAGE_VERSION\`, or with the install script and \`--version $PACKAGE_VERSION\`."
+              fi
+            } > notes.md
+          fi
+          if [ "$PRERELEASE" = "true" ]; then
             gh release create "$GITHUB_REF_NAME" release/* --title "$title" --notes-file notes.md --verify-tag --prerelease
           else
             gh release create "$GITHUB_REF_NAME" release/* --title "$title" --notes-file notes.md --verify-tag

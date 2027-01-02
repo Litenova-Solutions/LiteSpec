@@ -7,22 +7,20 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Rules;
 
 /// <summary>
-///     The <c>litespec rules</c> command: lists the provisions that govern a path or
-///     record identifier, grouped by strength, with project conventions and departures
-///     merged in.
+///     The <c>litespec record rules</c> command: lists the owning architecture guide, design skill,
+///     compiled Roslyn and CLI executable rules, project conventions, and live waivers that govern
+///     a path, record identifier, rule identifier, or git change set.
 /// </summary>
-/// <follows>litespec/core/agent#load-applicable-provisions-before-editing</follows>
 static class RulesCommand
 {
     /// <summary>The usage text for the rules command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage:
-          litespec rules [--root <consumer>] <path or record id> [--full]
-          litespec rules [--root <consumer>] --since <ref>
-          litespec rules [--root <consumer>] <provision id or page id>
-          litespec rules --help
+          litespec record rules [--root <consumer>] <path, record id, or rule id> [--full] [--all]
+          litespec record rules [--root <consumer>] --since <ref>
+          litespec record rules --help
 
-        Exit codes: 0 the provisions are listed, 1 the target names no file, record, provision or page, 2 usage error or an unreadable consumer or carried release.
+        Exit codes: 0 the rules are listed, 1 the target names no file, record, or rule, 2 usage error or an unreadable consumer.
         """;
 
     /// <summary>Runs the rules command.</summary>
@@ -36,7 +34,7 @@ static class RulesCommand
             return args.Length == 0 ? 2 : 0;
         }
 
-        var parsed = CliArgs.Parse(args, ["--full"], ["--root", "--since"], maxPositionals: 1);
+        var parsed = CliArgs.Parse(args, ["--full", "--all"], ["--root", "--since"], maxPositionals: 1);
 
         if (parsed.Help)
         {
@@ -49,6 +47,11 @@ static class RulesCommand
             return CommandFailure.UsageError(error, Usage, json: false);
         }
 
+        if (parsed.Value("--since") is null && parsed.Positionals is [var single] && RuleCatalog.Find(single) is { } directRule)
+        {
+            return ExplainCommand.Run([directRule.Id]);
+        }
+
         var config = ConsumerRoot.Open(parsed.Value("--root"), json: false, out var openExit);
 
         if (config is null)
@@ -56,25 +59,7 @@ static class RulesCommand
             return openExit;
         }
 
-        string home;
-
-        try
-        {
-            home = LiteSpecHome.RequireRoot();
-        }
-        catch (InvalidOperationException exception)
-        {
-            return CommandFailure.Fail($"Cannot find the carried LiteSpec release: {exception.Message}", json: false, code: 2);
-        }
-
-        if (LoadManifest(home) is not { } manifest)
-        {
-            return CommandFailure.Fail($"The LiteSpec manifest '{LiteSpecHome.ManifestFile}' could not be read.", json: false, code: 2);
-        }
-
-        var backendStack = StackSelection.Stacks(manifest)
-            .FirstOrDefault(stack => stack.Kind == "backend" && config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
-            ?.Id ?? "";
+        var backendStack = ResolveBackendStack(config);
 
         if (parsed.Value("--since") is { } sinceRef)
         {
@@ -83,43 +68,54 @@ static class RulesCommand
                 return CommandFailure.UsageError("Rules --since takes no path or record id.", Usage, json: false);
             }
 
-            return RunSince(config, home, manifest, backendStack, sinceRef);
+            return RunSince(config, backendStack, sinceRef);
         }
 
         if (parsed.Positionals is not [var target])
         {
-            return CommandFailure.UsageError("Rules needs a path, record id, provision id or page id.", Usage, json: false);
+            return CommandFailure.UsageError("Rules needs a path, record id, or rule id.", Usage, json: false);
         }
 
         var context = PathContext.Resolve(config, backendStack, target);
 
         if (context is not null)
         {
-            var catalog = ProvisionCatalog.Load(home, manifest, config.Shape, config.Stacks, config.Extensions);
             var conventions = ConventionFiles.Load(config);
-            var departures = DepartureFiles.Load(config, DateOnly.FromDateTime(DateTime.UtcNow));
-            var results = ProvisionRetriever.Retrieve(catalog, conventions, departures, config, context);
+            var waivers = WaiverFiles.Load(config, DateOnly.FromDateTime(DateTime.UtcNow));
+            var guidance = RuleGuidance.For(config, context, conventions, waivers);
             IReadOnlyList<RulesDecided.DecidedDecision> decided = context.IsCodePath ? RulesDecided.LoadDecisions(config, context) : [];
 
-            Print(context, results, parsed.Has("--full"), config.Layers, decided);
+            Print(config, guidance, parsed.Has("--full"), parsed.Has("--all"), decided);
             return 0;
         }
 
-        return RunLookup(home, target);
+        return CommandFailure.Fail($"No file, record, or rule '{target}'.", json: false, code: 1);
     }
 
-    /// <summary>Runs the change-set mode: the union of judgment provisions over the files changed since the revision.</summary>
+    /// <summary>Resolves the backend stack identifier for <paramref name="config"/>.</summary>
     /// <param name="config">The consumer configuration.</param>
-    /// <param name="home">The carried LiteSpec release root.</param>
-    /// <param name="manifest">The release manifest object.</param>
+    /// <returns>The backend stack id, or empty.</returns>
+    static string ResolveBackendStack(ConsumerConfig config)
+    {
+        if (LiteSpecHome.Root is { } home && LoadManifest(home) is { } manifest)
+        {
+            return StackSelection.Stacks(manifest)
+                .FirstOrDefault(stack => stack.Kind == "backend" && config.Stacks.Contains(stack.Id, StringComparer.Ordinal))
+                ?.Id ?? "";
+        }
+
+        return config.Stacks.Contains("dotnet", StringComparer.OrdinalIgnoreCase) ? "dotnet" : "";
+    }
+
+    /// <summary>Runs change-set mode: summarizes the architecture guides, skills, conventions, and compiled rule counts across changed files.</summary>
+    /// <param name="config">The consumer configuration.</param>
     /// <param name="backendStack">The selected backend stack id, or empty.</param>
     /// <param name="sinceRef">The git revision to diff the working tree against.</param>
     /// <returns>The exit code: 0 listed, 2 when the changes cannot be read.</returns>
-    static int RunSince(ConsumerConfig config, string home, JsonObject manifest, string backendStack, string sinceRef)
+    static int RunSince(ConsumerConfig config, string backendStack, string sinceRef)
     {
-        var catalog = ProvisionCatalog.Load(home, manifest, config.Shape, config.Stacks, config.Extensions);
         var conventions = ConventionFiles.Load(config);
-        var departures = DepartureFiles.Load(config, DateOnly.FromDateTime(DateTime.UtcNow));
+        var waivers = WaiverFiles.Load(config, DateOnly.FromDateTime(DateTime.UtcNow));
         var (files, error) = RulesSince.ChangedFiles(config.Root, sinceRef);
 
         if (files is null)
@@ -127,7 +123,11 @@ static class RulesCommand
             return CommandFailure.Fail(error, json: false, code: 2);
         }
 
-        var union = new Dictionary<string, ProvisionMatch>(StringComparer.Ordinal);
+        var guides = new Dictionary<string, int>(StringComparer.Ordinal);
+        var skills = new HashSet<string>(StringComparer.Ordinal);
+        var conventionHits = new Dictionary<string, ProvisionEntry>(StringComparer.Ordinal);
+        var roslynHits = new Dictionary<string, ExecutableRule>(StringComparer.Ordinal);
+        var cliHits = new Dictionary<string, ExecutableRule>(StringComparer.Ordinal);
         var queried = 0;
 
         foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
@@ -145,71 +145,164 @@ static class RulesCommand
             }
 
             queried++;
+            var guidance = RuleGuidance.For(config, context, conventions, waivers);
+            guides[guidance.Guide] = guides.GetValueOrDefault(guidance.Guide) + 1;
+            skills.Add(guidance.Skill);
 
-            foreach (var match in ProvisionRetriever.Retrieve(catalog, conventions, departures, config, context))
+            foreach (var convention in guidance.Conventions)
             {
-                if (!match.IsChecked && !union.ContainsKey(match.Entry.Id))
-                {
-                    union[match.Entry.Id] = match;
-                }
+                conventionHits.TryAdd(convention.Id, convention);
+            }
+
+            foreach (var rule in guidance.RoslynRules)
+            {
+                roslynHits.TryAdd(rule.Id, rule);
+            }
+
+            foreach (var rule in guidance.CliRules)
+            {
+                cliHits.TryAdd(rule.Id, rule);
             }
         }
 
-        var groups = ProvisionEntry.GroupOrder.ToList();
-        var ordered = union.Values.ToList();
+        CliHost.Out.WriteLine($"Rules since {sinceRef} ({queried} files, {roslynHits.Count} Roslyn rules, {cliHits.Count} CLI checks):");
 
-        ordered.Sort((left, right) =>
+        foreach (var (guide, count) in guides.OrderByDescending(entry => entry.Value).ThenBy(entry => entry.Key, StringComparer.Ordinal))
         {
-            var rank = groups.IndexOf(left.Entry.Group).CompareTo(groups.IndexOf(right.Entry.Group));
-            return rank != 0 ? rank : string.CompareOrdinal(left.Entry.Id, right.Entry.Id);
-        });
+            CliHost.Out.WriteLine($"- Guide: {guide} ({count} {(count == 1 ? "file" : "files")})");
+        }
 
-        PrintSince(sinceRef, queried, ordered);
+        if (skills.Count > 0)
+        {
+            CliHost.Out.WriteLine($"Skills: {string.Join(", ", skills.OrderBy(skill => skill, StringComparer.Ordinal))}");
+        }
+
+        if (conventionHits.Count > 0)
+        {
+            CliHost.Out.WriteLine("Project conventions:");
+            foreach (var convention in conventionHits.Values.OrderBy(entry => entry.Id, StringComparer.Ordinal))
+            {
+                CliHost.Out.WriteLine($"- {convention.Id}: {convention.Statement}");
+            }
+        }
+
         return 0;
     }
 
-    /// <summary>Runs identifier lookup: one provision in full, or one page's provision list.</summary>
-    /// <param name="home">The carried LiteSpec release root.</param>
-    /// <param name="target">The provision identifier or page identifier.</param>
-    /// <returns>The exit code: 0 listed, 1 when the identifier names nothing.</returns>
-    static int RunLookup(string home, string target)
+    /// <summary>Prints the compiled guidance for one path or record target.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <param name="guidance">The resolved guidance bundle.</param>
+    /// <param name="full">Whether to print full summaries for each compiled rule.</param>
+    /// <param name="showAll">Whether to print every individual rule ID.</param>
+    /// <param name="decided">Followed decisions on a code path.</param>
+    static void Print(
+        ConsumerConfig config,
+        RuleGuidance.Guidance guidance,
+        bool full,
+        bool showAll,
+        IReadOnlyList<RulesDecided.DecidedDecision> decided)
     {
-        var trimmed = target.Trim();
+        var context = guidance.Context;
+        var parts = new List<string>();
 
-        if (Provisions.IsProvisionId(trimmed))
+        if (context.Stack.Length > 0)
         {
-            var catalog = ProvisionCatalog.LoadAll(home);
-            var entry = catalog.Entries.FirstOrDefault(candidate =>
-                string.Equals(candidate.Id, trimmed, StringComparison.Ordinal));
-
-            if (entry is null)
-            {
-                return CommandFailure.Fail($"No provision with ID '{trimmed}'.", json: false, code: 1);
-            }
-
-            RulesLookup.PrintProvision(entry);
-            return 0;
+            parts.Add($"stack: {context.Stack}");
         }
 
-        if (RulesLookup.IsPageId(trimmed))
+        if (context.Concern.Length > 0)
         {
-            var catalog = ProvisionCatalog.LoadAll(home);
-            var page = RulesLookup.PagePathOf(trimmed);
-            var entries = catalog.Entries
-                .Where(candidate => string.Equals(candidate.Page, page, StringComparison.Ordinal))
-                .OrderBy(candidate => candidate.Id, StringComparer.Ordinal)
-                .ToList();
-
-            if (entries.Count == 0)
-            {
-                return CommandFailure.Fail($"No provisions on page '{trimmed}'.", json: false, code: 1);
-            }
-
-            RulesLookup.PrintPage(trimmed, entries);
-            return 0;
+            parts.Add($"concern: {context.Concern}");
         }
 
-        return CommandFailure.Fail($"No file or record '{target}'.", json: false, code: 1);
+        if (context.Artifact.Length > 0)
+        {
+            parts.Add($"artifact: {context.Artifact}");
+        }
+
+        CliHost.Out.WriteLine(parts.Count > 0
+            ? $"Rules for {context.Display} ({string.Join(", ", parts)})"
+            : $"Rules for {context.Display}");
+        CliHost.Out.WriteLine($"Guide: {guidance.Guide}");
+        CliHost.Out.WriteLine($"Skill: {guidance.Skill}");
+
+        RulesContractCard.Print(config, context);
+        RulesScreenCard.Print(config, context);
+        PrintExtensions(config, context);
+
+        if (context.IsCodePath)
+        {
+            RulesDecided.Print(decided, guidance.Waivers);
+        }
+
+        RulesDirections.Print(config, context);
+
+        if (guidance.Conventions.Count > 0)
+        {
+            CliHost.Out.WriteLine("Project conventions:");
+            foreach (var convention in guidance.Conventions)
+            {
+                CliHost.Out.WriteLine($"- {convention.Id}: {convention.Statement}");
+            }
+        }
+
+        if (showAll || full)
+        {
+            if (guidance.RoslynRules.Count > 0)
+            {
+                CliHost.Out.WriteLine($"Roslyn rules ({guidance.RoslynRules.Count}):");
+                foreach (var rule in guidance.RoslynRules)
+                {
+                    var fixTag = rule.HasCodeFix ? " [codefix]" : "";
+                    CliHost.Out.WriteLine(full
+                        ? $"- {rule.Id}{fixTag}: {rule.Title} -- {rule.Summary}"
+                        : $"- {rule.Id}{fixTag}: {rule.Title}");
+                }
+            }
+
+            if (guidance.CliRules.Count > 0)
+            {
+                CliHost.Out.WriteLine($"CLI checks ({guidance.CliRules.Count}):");
+                foreach (var rule in guidance.CliRules)
+                {
+                    CliHost.Out.WriteLine(full
+                        ? $"- {rule.Id} [{rule.Severity}]: {rule.Summary}"
+                        : $"- {rule.Id} [{rule.Severity}]: {rule.Title}");
+                }
+            }
+        }
+        else
+        {
+            CliHost.Out.WriteLine(
+                $"Executable rules: {guidance.RoslynRules.Count} Roslyn rule(s), {guidance.CliRules.Count} CLI check(s). Pass --all to list every rule ID or run 'litespec explain <rule-id>'.");
+        }
+    }
+
+    /// <summary>Prints the declared project folder extensions the target falls under.</summary>
+    /// <param name="config">The consumer configuration holding the declared structure extensions.</param>
+    /// <param name="context">The rules target.</param>
+    static void PrintExtensions(ConsumerConfig config, PathContext context)
+    {
+        if (context.IsRecord || context.RelativePath.Length == 0)
+        {
+            return;
+        }
+
+        var matches = config.StructureExtensions
+            .Where(extension => extension.CoversPath(context.RelativePath))
+            .ToList();
+
+        if (matches.Count == 0)
+        {
+            return;
+        }
+
+        CliHost.Out.WriteLine("Project extensions:");
+
+        foreach (var extension in matches)
+        {
+            CliHost.Out.WriteLine($"- {extension.Path}: {extension.Reason} [files {string.Join(", ", extension.Files)}; subfolders {extension.Subfolders}]");
+        }
     }
 
     /// <summary>Whether the folder holds the path.</summary>
@@ -237,218 +330,5 @@ static class RulesCommand
         {
             return null;
         }
-    }
-
-    /// <summary>
-    ///     Prints the retrieved provisions. On a code path the followed decisions and
-    ///     covering departures print first under Decided. Without full, the provisions
-    ///     that need judgment and match the file kind print as statements grouped by
-    ///     strength, the provisions matched only through a marked record collapse into
-    ///     one line per record, the checked provisions print as one line each with their
-    ///     finding codes and analyzer IDs, and the layer-wide provisions print by
-    ///     identifier under their own heading. With full, every provision prints as
-    ///     a statement with its rationale and example, with collapsed records after.
-    /// </summary>
-    /// <param name="context">The rules target.</param>
-    /// <param name="results">The retrieved provisions in print order.</param>
-    /// <param name="full">Whether to print every provision with rationale and example.</param>
-    /// <param name="claims">The record layers the project claims.</param>
-    /// <param name="decided">The decisions the target marks, in marked order; empty for a record target.</param>
-    static void Print(PathContext context, IReadOnlyList<ProvisionMatch> results, bool full, LayerClaims claims, IReadOnlyList<RulesDecided.DecidedDecision> decided)
-    {
-        var parts = new List<string>();
-
-        if (context.Stack.Length > 0)
-        {
-            parts.Add($"stack: {context.Stack}");
-        }
-
-        if (context.Concern.Length > 0)
-        {
-            parts.Add($"concern: {context.Concern}");
-        }
-
-        if (context.Artifact.Length > 0)
-        {
-            parts.Add($"artifact: {context.Artifact}");
-        }
-
-        CliHost.Out.WriteLine(parts.Count > 0
-            ? $"Rules for {context.Display} ({string.Join(", ", parts)})"
-            : $"Rules for {context.Display}");
-
-        if (context.IsCodePath)
-        {
-            RulesDecided.Print(decided, results);
-        }
-
-        var collapsed = context.IsCodePath
-            ? results.Where(result => result.MatchesOnlyThroughMarkedRecord).ToList()
-            : [];
-        var rest = context.IsCodePath
-            ? results.Where(result => !result.MatchesOnlyThroughMarkedRecord).ToList()
-            : results.ToList();
-
-        if (rest.Count == 0 && collapsed.Count == 0)
-        {
-            CliHost.Out.WriteLine(context.IsCodePath && claims.Implementation is null && claims.Proof is null
-                ? "No provisions apply to a code path: the project claims neither the Implementation nor the Proof layer, so provisions about code do not apply. Query a record id for the provisions about records."
-                : "No provisions apply.");
-            return;
-        }
-
-        if (full)
-        {
-            PrintFull(rest);
-            PrintCollapsed(collapsed);
-            return;
-        }
-
-        foreach (var group in ProvisionEntry.GroupOrder)
-        {
-            var items = rest
-                .Where(result => result.Entry.Group == group && !result.IsChecked && !result.IsConcernWide)
-                .ToList();
-
-            if (items.Count == 0)
-            {
-                continue;
-            }
-
-            CliHost.Out.WriteLine($"{group}:");
-
-            foreach (var item in items)
-            {
-                CliHost.Out.WriteLine($"- {item.Entry.Id}: {item.Statement} [{string.Join("; ", item.Reasons)}]");
-            }
-        }
-
-        PrintCollapsed(collapsed);
-
-        var checkedItems = rest
-            .Where(result => result.IsChecked)
-            .OrderBy(result => result.Entry.Id, StringComparer.Ordinal)
-            .ToList();
-
-        if (checkedItems.Count > 0)
-        {
-            CliHost.Out.WriteLine("Checked by a tool:");
-
-            foreach (var item in checkedItems)
-            {
-                CliHost.Out.WriteLine($"- {item.Entry.Id}: checked by {CheckedDisplay(item.Entry)} [{string.Join("; ", item.Reasons)}]");
-            }
-        }
-
-        var layerItems = rest
-            .Where(result => result.IsConcernWide)
-            .OrderBy(result => result.Entry.Id, StringComparer.Ordinal)
-            .ToList();
-
-        if (layerItems.Count > 0)
-        {
-            CliHost.Out.WriteLine("Concern-wide:");
-
-            foreach (var item in layerItems)
-            {
-                CliHost.Out.WriteLine($"- {item.Entry.Id}");
-            }
-        }
-    }
-
-    /// <summary>Prints one collapsed line per marked record holding provisions about the record.</summary>
-    /// <param name="collapsed">The provisions matched only through marked records.</param>
-    static void PrintCollapsed(IReadOnlyList<ProvisionMatch> collapsed)
-    {
-        var records = collapsed
-            .SelectMany(match => match.RecordIds)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(id => id, StringComparer.Ordinal)
-            .ToList();
-
-        foreach (var record in records)
-        {
-            var about = collapsed.Where(match => match.RecordIds.Contains(record, StringComparer.Ordinal)).ToList();
-            var checkedCount = about.Count(match => match.IsChecked);
-
-            CliHost.Out.WriteLine($"{record}: {about.Count} provisions about the record; model check checks {checkedCount}; run rules {record} for the rest");
-        }
-    }
-
-    /// <summary>Prints the change-set report skeleton: one judgment provision per entry with its Reviewed for question, or its Default sentence when it states no verification line, and an empty How judged line.</summary>
-    /// <param name="sinceRef">The git revision the change set was read from.</param>
-    /// <param name="files">How many changed files were queried.</param>
-    /// <param name="union">The judgment provisions in print order.</param>
-    static void PrintSince(string sinceRef, int files, List<ProvisionMatch> union)
-    {
-        CliHost.Out.WriteLine($"Rules since {sinceRef} ({files} files, {union.Count} judgment provisions):");
-
-        if (union.Count == 0)
-        {
-            CliHost.Out.WriteLine("No judgment provisions apply.");
-            return;
-        }
-
-        foreach (var match in union)
-        {
-            var question = match.Entry.ReviewedFor.Length > 0 ? match.Entry.ReviewedFor : match.Entry.Statement;
-            CliHost.Out.WriteLine($"- {match.Entry.Id}: {question}");
-            CliHost.Out.WriteLine("  How judged:");
-        }
-    }
-
-    /// <summary>Prints every retrieved provision as a statement grouped by strength, with rationale and example.</summary>
-    /// <param name="results">The retrieved provisions in print order.</param>
-    static void PrintFull(IReadOnlyList<ProvisionMatch> results)
-    {
-        foreach (var group in ProvisionEntry.GroupOrder)
-        {
-            var items = results.Where(result => result.Entry.Group == group).ToList();
-
-            if (items.Count == 0)
-            {
-                continue;
-            }
-
-            CliHost.Out.WriteLine($"{group}:");
-
-            foreach (var item in items)
-            {
-                CliHost.Out.WriteLine($"- {item.Entry.Id}: {item.Statement} [{string.Join("; ", item.Reasons)}]");
-
-                if (item.Departure is not null)
-                {
-                    if (item.Rationale.Length > 0)
-                    {
-                        CliHost.Out.WriteLine($"    Consequences: {item.Rationale}");
-                    }
-                }
-                else
-                {
-                    if (item.Rationale.Length > 0)
-                    {
-                        CliHost.Out.WriteLine($"    Rationale: {item.Rationale}");
-                    }
-
-                    if (item.Example.Length > 0)
-                    {
-                        CliHost.Out.WriteLine($"    Example: {item.Example}");
-                    }
-                }
-            }
-        }
-    }
-
-    /// <summary>The checked display of one provision: its finding codes and analyzer IDs, or its checking command when it names no code.</summary>
-    /// <param name="entry">The checked provision.</param>
-    /// <returns>The checked display.</returns>
-    static string CheckedDisplay(ProvisionEntry entry)
-    {
-        if (entry.CheckedCodes.Count > 0)
-        {
-            return string.Join(", ", entry.CheckedCodes.Select(code => $"`{code}`"));
-        }
-
-        return entry.CheckedCommand.Length > 0 ? $"`{entry.CheckedCommand}`" : "a tool";
     }
 }

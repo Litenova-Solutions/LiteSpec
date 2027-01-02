@@ -1,0 +1,22 @@
+type: waiver
+id: waiver/starter-route-suite-pending
+title: Starter Route Suite Pending
+summary: A freshly initialized starter has not yet executed Playwright browser route checks.
+kind: gap
+created: __GAP_CREATED__
+waives:
+- ui-route-suite-missing
+appliesTo:
+- screen/__SCOPE__-web.orders
+- screen/__SCOPE__-web.new-order
+paths:
+- apps/web/src/routes/+page.svelte
+- apps/web/src/routes/new/+page.svelte
+- .litespec/behavior/entry-points/__SCOPE__-web/screens/__SCOPE__-web.orders/__SCOPE__-web.orders.yaml
+- .litespec/behavior/entry-points/__SCOPE__-web/screens/__SCOPE__-web.new-order/__SCOPE__-web.new-order.yaml
+reason: A freshly initialized starter does not bundle browser binaries or pre-recorded Playwright route results.
+exitWhen: The project runs Playwright route health checks across both routes.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- screen/__SCOPE__-web.orders
+- screen/__SCOPE__-web.new-order

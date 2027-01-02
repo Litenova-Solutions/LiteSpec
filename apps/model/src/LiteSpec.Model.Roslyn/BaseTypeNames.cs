@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Model.Roslyn;
 
 /// <summary>The base types a declaration names, and whether one of them, or an interface a symbol implements, has a given simple name.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 internal static class BaseTypeNames
 {
     /// <summary>Whether a base of the type is one of the known names.</summary>

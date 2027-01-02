@@ -1,0 +1,48 @@
+type: cast
+id: cast/__SCOPE__
+title: __PROJECT__ Cast
+summary: >-
+  Shared people, company, and monetary amounts used across __PROJECT__ ordering
+  examples and verification scenarios.
+today: "2026-06-15"
+timeZone: Europe/Amsterdam
+parties:
+- type: party
+  id: party/storefront
+  name: Storefront BV
+  uses: product
+  description: The online hardware retailer whose customers place orders and operators handle fulfillment and refunds.
+people:
+- type: person
+  id: person/nora
+  name: Nora
+  actor: actor/customer
+  party: party/storefront
+  email: nora@storefront.example
+  does: Places hardware orders and receives partial or full refunds when items are returned.
+- type: person
+  id: person/sam
+  name: Sam
+  actor: actor/operator
+  party: party/storefront
+  email: sam@storefront.example
+  does: Confirms customer orders and issues capped partial or full refunds.
+occasions:
+- type: occasion
+  id: occasion/studio-monitor-order
+  title: Studio Monitor Order
+  occursOn: "2026-06-15"
+  place: Amsterdam
+  involves:
+  - person/nora
+  - person/sam
+  scene: Nora places a EUR 100.00 net (EUR 121.00 gross with 21% VAT) monitor order, Sam confirms it, and later issues a EUR 50.00 partial refund.
+figures:
+- type: figure
+  id: figure/monitor-order-subtotal
+  title: Monitor Order Subtotal
+  term: term/order
+  value:
+    money:
+      amount: "100.00"
+      currency: EUR

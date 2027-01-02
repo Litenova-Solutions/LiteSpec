@@ -1,10 +1,6 @@
-// Tests for the agent-facing text: page descriptions keep the first sentence
-// of the Intent with page links rewritten, the agent protocol region loads
-// from the consumer template and fills every placeholder, the root index
-// embeds the filled block with each placeholder explained, no llms.txt
-// output keeps a relative link, and every selection index leaves out the
-// maintainer page, lists the tool pages, groups pages by artifact kind, and
-// stays under 25 KB.
+// Tests for the agent-facing text: page descriptions, the consumer agent protocol
+// region from templates/consumer/project-agents.md, llms.txt indexes, Executable
+// Rules links, LiteUI delegation notes, and zero relative links.
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import { describe as describePage, rootLlmsText, selectionLlmsText, versionLlmsText } from "./agent-text.ts";
@@ -12,56 +8,72 @@ import {
   AGENT_PROTOCOL_CLOSE,
   AGENT_PROTOCOL_OPEN,
   AGENT_PROTOCOL_PLACEHOLDERS,
+  HANDOVER_READY_GENERATED_CODE,
   SITE_DEFAULT_COMMAND,
+  formatPersistenceExtensions,
   formatSelectionKey,
   loadAgentProtocolRegion,
-  precedenceSentence,
   renderAgentProtocol,
   selectionValues,
   siteDefaultValues,
 } from "./agent-protocol.ts";
 import { SITE_ORIGIN } from "./origin.ts";
-import { pageByFile, selectionKey, selections, version, type Page } from "./spec.ts";
+import { pageByFile, rulesJsonUrl, rulesUrl, selectionKey, selections, version, type Page } from "./spec.ts";
 
 describe("page description", () => {
-  it("keeps only the first sentence of the Intent", () => {
-    const page = pageByFile("docs/core/authoring.md")!;
-    assert.strictEqual(
-      describePage(page),
-      "Every page in LiteSpec shares one shape: a fixed style, testable rules called provisions, stable identifiers for those rules, and a table naming the evidence each rule needs.",
-    );
-  });
-
-  it("cuts a synthetic intent at its first sentence and rewrites its links", () => {
+  it("keeps only the first sentence of the lead", () => {
     const page = {
-      file: "docs/core/sample.md",
+      file: "docs/architecture/sample.md",
       title: "Sample",
       style: "standard",
-      intent: "First [scope](scope.md)\nline. Second stays out.",
+      intent: "First sentence states the subject. Second sentence gives detail.",
     } as Page;
-    assert.strictEqual(describePage(page), `First [scope](${SITE_ORIGIN}/${version}/core/scope.md) line.`);
+    assert.strictEqual(describePage(page), "First sentence states the subject.");
+  });
+
+  it("cuts a synthetic lead at its first sentence and rewrites its links", () => {
+    const page = {
+      file: "docs/architecture/sample.md",
+      title: "Sample",
+      style: "standard",
+      intent: "First [domain](domain.md)\nline. Second stays out.",
+    } as Page;
+    assert.strictEqual(describePage(page), `First [domain](${SITE_ORIGIN}/${version}/architecture/domain.md) line.`);
   });
 
   it("rewrites relative page links to absolute raw URLs", () => {
-    const page = pageByFile("docs/frontend/web/patterns.md")!;
+    const page = {
+      file: "docs/packs/svelte/sample.md",
+      title: "Sample",
+      style: "standard",
+      intent: "See [Contracts](contracts.md) and the [Svelte Stack](stack.md).",
+    } as Page;
     assert.strictEqual(
       describePage(page),
-      `The web mechanism for UI patterns lives in [Web UI](${SITE_ORIGIN}/${version}/frontend/web/ui.md), which states the pattern implementation for the [React Stack](${SITE_ORIGIN}/${version}/frontend/web/react/stack.md) and [Svelte Stack](${SITE_ORIGIN}/${version}/frontend/web/svelte/stack.md) together with the other shared UI rules.`,
+      `See [Contracts](${SITE_ORIGIN}/${version}/packs/svelte/contracts.md) and the [Svelte Stack](${SITE_ORIGIN}/${version}/packs/svelte/stack.md).`,
     );
   });
 
   it("leaves external links alone", () => {
-    const page = pageByFile("docs/guide/install-the-cli.md")!;
-    assert.ok(describePage(page).includes("https://github.com/Litenova-Solutions/LiteSpec/releases"));
+    const page = {
+      file: "docs/start/sample.md",
+      title: "Sample",
+      style: "how-to",
+      intent: "Fetch the [GitHub release](https://github.com/Litenova-Solutions/LiteSpec/releases) archives.",
+    } as Page;
+    assert.strictEqual(
+      describePage(page),
+      "Fetch the [GitHub release](https://github.com/Litenova-Solutions/LiteSpec/releases) archives.",
+    );
   });
 
   it("falls back for the glossary", () => {
-    assert.strictEqual(describePage(pageByFile("docs/reference/glossary.md")!), "One heading per term, in alphabetical order.");
+    assert.strictEqual(describePage(pageByFile("docs/reference/glossary.md")!), "Canonical terms used across LiteSpec records, analyzers, CLI commands, and documentation.");
   });
 
-  it("falls back for a page with no intent", () => {
-    const page = pageByFile("docs/intent/decisions/0001-keep-release-reasoning-as-records/0001-keep-release-reasoning-as-records.md")!;
-    assert.strictEqual(describePage(page), `The ${page.title} page of the LiteSpec ${version} release.`);
+  it("falls back for a page with no lead", () => {
+    const page = { title: "Sample", style: "standard", intent: "" } as Page;
+    assert.strictEqual(describePage(page), `The Sample page of the LiteSpec ${version} release.`);
   });
 });
 
@@ -76,12 +88,7 @@ describe("agent protocol region", () => {
     assert.ok(loadAgentProtocolRegion().split("\n").length <= 40);
   });
 
-  it("opens with the precedence sentence", () => {
-    const lines = loadAgentProtocolRegion().split("\n");
-    assert.strictEqual(lines[1], precedenceSentence("__LITESPEC_COMMAND__"));
-  });
-
-  it("holds exactly the nine known placeholders", () => {
+  it("holds exactly the seven known placeholders", () => {
     const found = [...new Set(loadAgentProtocolRegion().match(/__[A-Z0-9_]+__/g) ?? [])].sort();
     assert.deepStrictEqual(
       found,
@@ -92,47 +99,55 @@ describe("agent protocol region", () => {
   it("replaces every placeholder verbatim", () => {
     const region = AGENT_PROTOCOL_PLACEHOLDERS.map((entry) => `${entry.placeholder}=${entry.placeholder}`).join("\n");
     const out = renderAgentProtocol(region, {
-      version: "$&1.0",
-      packageVersion: "$&1.0-rc.1",
+      packageVersion: "$&7.0.0",
       size: "large",
       shape: "server",
-      stacks: "dotnet, react",
-      extensions: "audit",
-      layers: "intent and behavior: litespec, implementation and proof: own",
-      selectionKey: "server.dotnet.react",
+      stacks: "dotnet, svelte",
+      persistenceExtensions: "postgresql with litepersist; extensions delivery",
       command: "litespec",
+      handoverReadyGeneratedCode: HANDOVER_READY_GENERATED_CODE,
     });
-    assert.ok(out.includes("$&1.0=$&1.0"), out);
+    assert.ok(out.includes("$&7.0.0=$&7.0.0"), out);
     assert.ok(!/__[A-Z0-9_]+__/.test(out), out);
   });
 
   it("fills the real region with no placeholder left", () => {
     const out = renderAgentProtocol(loadAgentProtocolRegion(), siteDefaultValues());
     assert.ok(!/__[A-Z0-9_]+__/.test(out), out);
-    assert.ok(out.includes(precedenceSentence(SITE_DEFAULT_COMMAND)), out);
+    assert.ok(out.includes(SITE_DEFAULT_COMMAND), out);
+    assert.ok(out.includes("postgresql with litepersist"), out);
   });
 
-  it("joins stacks and extensions with comma and space, or none", () => {
+  it("formats persistence and extensions matching AgentProtocol.cs", () => {
+    assert.strictEqual(
+      formatPersistenceExtensions(["dotnet", "svelte"], ["delivery", "ai-mcp"]),
+      "postgresql with litepersist; extensions delivery, ai-mcp",
+    );
+    assert.strictEqual(
+      formatPersistenceExtensions(["dotnet"], []),
+      "postgresql with litepersist; extensions none",
+    );
+    assert.strictEqual(
+      formatPersistenceExtensions(["svelte"], ["ai-mcp"]),
+      "extensions ai-mcp",
+    );
+  });
+
+  it("joins stacks with comma and space, or none", () => {
     const filled = selectionValues({
       size: "large",
       shape: "server",
-      stacks: ["dotnet", "react"],
-      extensions: ["audit", "cache"],
-      selectionKey: "server.dotnet.react",
+      stacks: ["dotnet", "svelte"],
+      extensions: ["delivery"],
     });
-    assert.strictEqual(filled.stacks, "dotnet, react");
-    assert.strictEqual(filled.extensions, "audit, cache");
-    const bare = selectionValues({ size: "small", shape: "server", stacks: ["dotnet"], extensions: [], selectionKey: "server.dotnet" });
-    assert.strictEqual(bare.extensions, "none");
-  });
-
-  it("renders none for an empty stack list", () => {
-    const bare = selectionValues({ size: "small", shape: "client-only", stacks: [], extensions: [], selectionKey: "client-only" });
+    assert.strictEqual(filled.stacks, "dotnet, svelte");
+    assert.strictEqual(filled.persistenceExtensions, "postgresql with litepersist; extensions delivery");
+    const bare = selectionValues({ size: "small", shape: "client-only", stacks: [], extensions: [] });
     assert.strictEqual(bare.stacks, "none");
   });
 
   it("joins a selection key from its shape and stacks", () => {
-    assert.strictEqual(formatSelectionKey("server", ["dotnet", "react"]), "server.dotnet.react");
+    assert.strictEqual(formatSelectionKey("server", ["dotnet", "svelte"]), "server.dotnet.svelte");
     assert.strictEqual(formatSelectionKey("server", []), "server");
   });
 });
@@ -141,10 +156,10 @@ describe("root index", () => {
   const block = renderAgentProtocol(loadAgentProtocolRegion(), siteDefaultValues());
   const text = rootLlmsText(block);
 
-  it("embeds the filled default block", () => {
+  it("embeds the filled default block and compiled rules link", () => {
     assert.ok(text.includes("default selection"), text);
     assert.ok(text.includes(AGENT_PROTOCOL_OPEN), text);
-    assert.ok(text.includes(precedenceSentence(SITE_DEFAULT_COMMAND)), text);
+    assert.ok(text.includes(`${SITE_ORIGIN}${rulesJsonUrl()}`), text);
   });
 
   it("explains every placeholder", () => {
@@ -173,39 +188,17 @@ function assertNoRelativeLinks(text: string, name: string): void {
 }
 
 describe("selection index", () => {
-  it("lists no maintainer page in any selection", () => {
-    for (const selection of selections()) {
-      const text = selectionLlmsText(selection);
-      assert.ok(!text.includes("/core/maintaining.md"), selectionKey(selection));
-      assert.ok(!text.includes("Maintaining the Standards"), selectionKey(selection));
-    }
-  });
-
-  it("keeps the authoring page in every selection", () => {
-    for (const selection of selections()) {
-      assert.ok(selectionLlmsText(selection).includes("Authoring Standard"), selectionKey(selection));
-    }
-  });
-
-  it("lists the tool pages and the published urls page in every selection", () => {
-    const files = ["tools/rules", "tools/model", "tools/new", "tools/skill", "reference/published-urls"];
+  it("lists the CLI and reference pages and Executable Rules in every selection", () => {
+    const files = ["cli/init", "cli/sync", "cli/check", "cli/explain", "cli/verify", "cli/serve", "reference/project-file", "reference/rules"];
     for (const selection of selections()) {
       const text = selectionLlmsText(selection);
       for (const file of files) {
         assert.ok(text.includes(`${SITE_ORIGIN}/${version}/${file}.md`), `${selectionKey(selection)} misses ${file}`);
       }
+      assert.ok(text.includes("## Executable Rules"), `${selectionKey(selection)} misses Executable Rules`);
+      assert.ok(text.includes(`${SITE_ORIGIN}${rulesUrl()}`), `${selectionKey(selection)} misses Rules Explorer URL`);
+      assert.ok(text.includes(`${SITE_ORIGIN}${rulesJsonUrl()}`), `${selectionKey(selection)} misses rules.json URL`);
     }
-  });
-
-  it("groups the selection pages by artifact kind", () => {
-    const selection = selections().find((entry) => selectionKey(entry) === "server.dotnet.react")!;
-    const text = selectionLlmsText(selection);
-    assert.ok(text.includes("## By Artifact"), text);
-    assert.ok(!text.includes("- any:"), "an any line is listed");
-    const line = text.split("\n").find((entry) => entry.startsWith("- endpoint:"));
-    assert.ok(line, "no endpoint line");
-    assert.ok(line.includes("HTTP API"), line);
-    assert.ok(!line.includes("Maintaining the Standards"), line);
   });
 
   it("keeps every selection index under 25 KB", () => {
@@ -213,6 +206,26 @@ describe("selection index", () => {
       const bytes = Buffer.byteLength(selectionLlmsText(selection), "utf8");
       assert.ok(bytes < 25 * 1024, `${selectionKey(selection)} is ${bytes} bytes`);
     }
+  });
+});
+
+describe("Frontend UI delegation", () => {
+  it("names Executable Rules without retired UI Registry in the release index", () => {
+    const text = versionLlmsText();
+    assert.ok(text.includes("## Executable Rules"), text);
+    assert.ok(!text.includes("## UI Registry"), text);
+  });
+
+  it("includes LiteUI delegation guidance in a svelte selection index", () => {
+    const selection = selections().find((entry) => selectionKey(entry) === "server.dotnet.svelte")!;
+    const text = selectionLlmsText(selection);
+    assert.ok(text.includes("## Frontend UI Delegation (LiteUI)"), text);
+    assert.ok(text.includes("@liteui/svelte"), text);
+  });
+
+  it("leaves LiteUI delegation out of a selection with no svelte stack", () => {
+    const selection = selections().find((entry) => selectionKey(entry) === "server.dotnet")!;
+    assert.ok(!selectionLlmsText(selection).includes("## Frontend UI Delegation (LiteUI)"), "server.dotnet");
   });
 });
 

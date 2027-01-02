@@ -3,20 +3,29 @@ name: CI
 # The gates every change passes. The pull request, branch and release
 # workflows all call this one, so every gate runs the same jobs.
 #
-# The web-assets job builds the frontend reader and the book client once and
-# uploads them. The dotnet, package and native jobs download them instead of
-# building them again. The dotnet job builds and tests the solution. The
-# standards job checks the generated provision index, validates the repository
-# and checks whitespace. The web job checks and tests the book client, checks
-# the frontend reader, and builds the site. The package job packs the
-# analyzers and the two tool packages that serve every platform. The native job
-# builds the CLI ahead of time on each platform, installs it with the install
-# script, and runs the smoke scenario and the CLI suite against the installed
-# binary. The release-assets job gathers the archives, their checksums and the
-# install scripts a release publishes. The distros job installs the standalone
-# binary on stock Linux distributions, and the tool job installs the .NET tool
-# from the packages on each operating system, both the way a consumer does.
+# The web-assets job builds the frontend reader once and uploads it.
+# The dotnet, package and native jobs download it instead of building it again.
+# The dotnet job builds the solution and runs the four LiteVerify verification
+# suites. The standards job checks the compiled rules catalog, validates the
+# repository and checks whitespace. The web job checks the frontend reader,
+# tests and builds the site, and verifies the single dotnet-svelte starter.
+#
+# The native, release-assets, distros and tool jobs run their full platform
+# matrices only on release branches, version tags, the daily schedule and
+# manual runs. Ordinary pull requests and branch pushes run the fast core:
+# every other job, the linux-x64 native build and the Ubuntu x64 tool
+# install. The full-matrices job names which kind of run this is.
 on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: The build configuration to use.
+        type: string
+        default: Debug
+      package_version:
+        description: The package version to build for a release candidate, or empty for the manifest version.
+        type: string
+        default: ''
   workflow_call:
     inputs:
       configuration:
@@ -34,9 +43,8 @@ permissions:
   contents: read
 
 jobs:
-  # Builds the frontend reader and the book client once. The CLI embeds both, so the jobs that
-  # build or test it download this artifact. The artifact keeps the folders it was built in: it
-  # unpacks over apps/cli and restores apps/cli/fe-reader/dist and apps/cli/book/dist.
+  # Builds the frontend reader once. The CLI embeds it, so the jobs that
+  # build or test it download this artifact into apps/cli/fe-reader/dist.
   web-assets:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -53,23 +61,27 @@ jobs:
       - name: Build the frontend reader
         run: pnpm --dir apps/cli/fe-reader build
 
-      - name: Build the book client
-        run: pnpm --dir apps/cli/book build
-
-      - name: Keep the bundles for the jobs that build the CLI
+      - name: Keep the bundle for the jobs that build the CLI
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-assets
           path: |
             apps/cli/fe-reader/dist
-            apps/cli/book/dist
           if-no-files-found: error
 
-  # Builds the solution and runs its tests.
+  # Builds the solution and runs its tests, split by test class into parallel shards so
+  # the suite finishes in the time of its slowest shard. test-shard.sh puts every test
+  # class in exactly one shard. A shard whose classes are absent from a test project runs
+  # no test there, which the test platform reports as exit code 8 and the shard ignores.
   dotnet:
+    name: dotnet (shard ${{ matrix.shard }} of 10)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: web-assets
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,10 +102,13 @@ jobs:
       - name: Build the solution
         run: dotnet build LiteSpec.slnx --configuration ${{ inputs.configuration }}
 
-      - name: Test the solution
-        run: dotnet test --solution LiteSpec.slnx --configuration ${{ inputs.configuration }} --no-build
+      - name: Test this shard of the solution
+        run: |
+          mapfile -t filters < <(.github/scripts/test-shard.sh ${{ matrix.shard }} 10)
+          echo "Shard ${{ matrix.shard }} runs $(( ${#filters[@]} / 2 )) test classes."
+          dotnet test --solution LiteSpec.slnx --configuration ${{ inputs.configuration }} --no-build --ignore-exit-code 8 "${filters[@]}"
 
-  # Checks the standard itself: the provision index, the repository validation and whitespace.
+  # Checks the standard itself: the compiled rules catalog, repository validation, and whitespace.
   standards:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -109,8 +124,8 @@ jobs:
       - name: Build the maintainer tool
         run: dotnet build apps/maintain/src/LiteSpec.Maintain --configuration ${{ inputs.configuration }}
 
-      - name: Check the generated provision index
-        run: dotnet run --project apps/maintain/src/LiteSpec.Maintain --configuration ${{ inputs.configuration }} --no-build -- provisions --check
+      - name: Check the compiled rules catalog
+        run: dotnet run --project apps/maintain/src/LiteSpec.Maintain --configuration ${{ inputs.configuration }} --no-build -- rules --check
 
       - name: Validate the LiteSpec repository
         run: dotnet run --project apps/maintain/src/LiteSpec.Maintain --configuration ${{ inputs.configuration }} --no-build -- validate
@@ -129,11 +144,12 @@ jobs:
             git diff --check HEAD~1 HEAD
           fi
 
-  # The book client, the frontend reader and the site: the checks and tests of the three packages,
-  # then the site build. The book client build is in web-assets.
+  # The frontend reader, the site, and the single dotnet-svelte starter:
+  # reader typecheck, site tests and build, then a fresh starter proof.
   web:
+    needs: web-assets
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -144,21 +160,54 @@ jobs:
       - name: Install the workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check the book client
-        run: pnpm --dir apps/cli/book check
-
-      - name: Test the book client
-        run: pnpm --dir apps/cli/book test
-
       - name: Check the frontend reader
         run: pnpm --dir apps/cli/fe-reader check
 
       - name: Test the site
         run: pnpm --dir apps/site test
 
-      # The same build the release deploys: Astro, then the Pagefind search index.
+      # The same build the release deploys: Astro static output plus the Pagefind search index.
       - name: Build the site
-        run: pnpm --dir apps/site build
+        run: pnpm run build:site
+
+      # The starter a consumer copies must be green out of the box, so this
+      # step builds the CLI, initializes a fresh starter, and proves the copy
+      # passes the model check, svelte-check, and the Vite build.
+      - name: Set up the .NET SDK
+        uses: ./.github/actions/setup-sdk
+
+      # The CLI embeds the frontend reader bundle for the starter proof below, so this job
+      # downloads it from web-assets instead of building it a second time.
+      - name: Fetch the frontend reader
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-assets
+          path: apps/cli
+
+      - name: Prove the fresh starter is green
+        env:
+          LITESPEC_HOME: ${{ github.workspace }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/local-feed"
+          dotnet pack apps/analyzers/src/LiteSpec.Analyzers/LiteSpec.Analyzers.csproj --configuration ${{ inputs.configuration }} -o "$RUNNER_TEMP/local-feed"
+          root="$RUNNER_TEMP/starter-claimwick"
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} -- init --preset dotnet-svelte --size small --root "$root" --name "Claimwick" --bootstrap
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --root "$root"
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- sync --check --root "$root"
+          dotnet run --project apps/cli/src/LiteSpec.Cli --configuration ${{ inputs.configuration }} --no-build -- check --root "$root"
+          cat > "$root/apps/api/nuget.config" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <add key="litespec-local" value="$RUNNER_TEMP/local-feed" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+          </configuration>
+          EOF
+          (cd "$root/apps/api" && dotnet build --configuration ${{ inputs.configuration }} && dotnet run --configuration ${{ inputs.configuration }} --no-build --project Modules/Ordering/Claimwick.Ordering.Verification)
+          pnpm --dir "$root" install --no-frozen-lockfile
+          pnpm --dir "$root/apps/web" check
+          pnpm --dir "$root/apps/web" build
 
   # Packs the analyzers and the two tool packages that serve every platform: LiteSpec.Cli, which
   # points to one package per platform, and the framework-dependent package for the platforms
@@ -205,7 +254,7 @@ jobs:
         run: |
           mkdir -p framework-dependent
           unzip -q artifacts/LiteSpec.Cli.any.*.nupkg -d framework-dependent
-          .github/scripts/smoke.sh --dll framework-dependent/tools/net10.0/any/litespec.dll
+          .github/scripts/smoke.sh --dll framework-dependent/tools/net11.0/any/litespec.dll
 
       - name: Keep the packages for the publishing jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -214,31 +263,105 @@ jobs:
           path: artifacts/*.nupkg
           if-no-files-found: error
 
+  # Names whether this run carries the full platform matrices: a push to a
+  # release branch, a version tag, the daily schedule and a manual run do,
+  # and a pull request against a release branch does too. Ordinary pull
+  # requests and branch pushes do not. It also names the native and tool
+  # matrix rows for the run: only the linux-x64 native row and the Ubuntu
+  # x64 tool row on an ordinary run, and every row on a full-matrix run.
+  # The native and tool jobs expand the matrix they need from these
+  # outputs, so an ordinary run never starts the other runners. The
+  # release-assets and distros jobs read the full output instead.
+  full-matrices:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.gate.outputs.full }}
+      native_matrix: ${{ steps.gate.outputs.native_matrix }}
+      tool_matrix: ${{ steps.gate.outputs.tool_matrix }}
+    steps:
+      - name: Name whether this run carries the full platform matrices
+        id: gate
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          full=false
+          case "$GITHUB_EVENT_NAME" in
+            schedule | workflow_dispatch) full=true ;;
+          esac
+          case "$GITHUB_REF" in
+            refs/heads/release/* | refs/tags/v*) full=true ;;
+          esac
+          case "$BASE_REF" in
+            release/*) full=true ;;
+          esac
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          if [ "$full" = "true" ]; then
+            {
+              echo "native_matrix<<MATRIX_EOF"
+              cat <<'JSON'
+          {"include":[
+            {"rid":"linux-x64","runner":"ubuntu-24.04","container":"almalinux:8","test":true},
+            {"rid":"linux-arm64","runner":"ubuntu-24.04-arm","container":"almalinux:8","test":true},
+            {"rid":"linux-musl-x64","runner":"ubuntu-24.04","container":"alpine:3.21","test":false},
+            {"rid":"linux-musl-arm64","runner":"ubuntu-24.04-arm","container":"alpine:3.21","test":false},
+            {"rid":"win-x64","runner":"windows-2025","container":"","test":true},
+            {"rid":"win-arm64","runner":"windows-11-arm","container":"","test":true},
+            {"rid":"osx-x64","runner":"macos-15-intel","container":"","test":true},
+            {"rid":"osx-arm64","runner":"macos-15","container":"","test":true}
+          ]}
+          JSON
+              echo "MATRIX_EOF"
+              echo "tool_matrix<<MATRIX_EOF"
+              cat <<'JSON'
+          {"include":[
+            {"runner":"ubuntu-24.04","image":""},
+            {"runner":"ubuntu-24.04-arm","image":""},
+            {"runner":"windows-2025","image":""},
+            {"runner":"macos-15","image":""},
+            {"runner":"ubuntu-24.04-arm","image":"mcr.microsoft.com/dotnet/sdk:11.0-alpine"}
+          ]}
+          JSON
+              echo "MATRIX_EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "native_matrix<<MATRIX_EOF"
+              cat <<'JSON'
+          {"include":[
+            {"rid":"linux-x64","runner":"ubuntu-24.04","container":"almalinux:8","test":true}
+          ]}
+          JSON
+              echo "MATRIX_EOF"
+              echo "tool_matrix<<MATRIX_EOF"
+              cat <<'JSON'
+          {"include":[
+            {"runner":"ubuntu-24.04","image":""}
+          ]}
+          JSON
+              echo "MATRIX_EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
   # Builds the CLI ahead of time on each platform, because Native AOT compiles only for the
   # operating system it runs on. A Linux binary builds in a container whose C library sets
   # the oldest distribution it runs on: AlmaLinux 8 for glibc 2.28, and Alpine for musl. Each
   # build installs its archive with the install script and runs the smoke scenario and the
-  # CLI suite against the installed binary, on a runner of the same architecture.
+  # CLI suite against the installed binary, on a runner of the same architecture. Only the
+  # linux-x64 row runs on ordinary pull requests and branch pushes; the other seven rows
+  # run on full-matrix runs. The full-matrices job names the rows, so an
+  # ordinary run expands to the linux-x64 row alone. A glibc runner cannot
+  # start a musl binary; the distros job runs these on Alpine.
   native:
     name: native (${{ matrix.rid }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    needs: web-assets
+    needs: [web-assets, full-matrices]
     env:
       PACKAGE_VERSION: ${{ inputs.package_version }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { rid: linux-x64, runner: ubuntu-24.04, container: "almalinux:8", test: true }
-          - { rid: linux-arm64, runner: ubuntu-24.04-arm, container: "almalinux:8", test: true }
-          # A glibc runner cannot start a musl binary; the distros job runs these on Alpine.
-          - { rid: linux-musl-x64, runner: ubuntu-24.04, container: "alpine:3.21", test: false }
-          - { rid: linux-musl-arm64, runner: ubuntu-24.04-arm, container: "alpine:3.21", test: false }
-          - { rid: win-x64, runner: windows-2025, container: "", test: true }
-          - { rid: win-arm64, runner: windows-11-arm, container: "", test: true }
-          - { rid: osx-x64, runner: macos-15-intel, container: "", test: true }
-          - { rid: osx-arm64, runner: macos-15, container: "", test: true }
+      matrix: ${{ fromJSON(needs.full-matrices.outputs.native_matrix) }}
     defaults:
       run:
         shell: bash
@@ -297,9 +420,11 @@ jobs:
           if-no-files-found: error
 
   # Gathers what a GitHub release publishes beside the packages: every archive, the
-  # SHA256SUMS file the install scripts check them against, and the install scripts.
+  # SHA256SUMS file the install scripts check them against, and the install scripts. It
+  # runs only on full-matrix runs, where every native archive exists.
   release-assets:
-    needs: native
+    if: ${{ needs.full-matrices.outputs.full == 'true' }}
+    needs: [native, full-matrices]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -330,9 +455,12 @@ jobs:
 
   # Installs the standalone binary with install.sh on stock distributions, from a local copy
   # of the release assets. AlmaLinux 8 holds glibc 2.28, the oldest the glibc build supports.
+  # The job runs only on full-matrix runs, so ordinary pull requests skip all sixteen
+  # containers.
   distros:
     name: distro (${{ matrix.image }} on ${{ matrix.runner }})
-    needs: release-assets
+    if: ${{ needs.full-matrices.outputs.full == 'true' }}
+    needs: [release-assets, full-matrices]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -388,23 +516,20 @@ jobs:
   # Installs LiteSpec.Cli as a local .NET tool from the packages, the way a consumer restores
   # it: the top-level package picks the native package of the machine. The Alpine arm64 row
   # runs in the .NET SDK container, where the linux-musl-arm64 package must win over the
-  # glibc linux-arm64 one.
+  # glibc linux-arm64 one. Only the Ubuntu x64 row runs on ordinary pull requests and
+  # branch pushes; the other rows run on full-matrix runs. The
+  # full-matrices job names the rows, so an ordinary run expands to the
+  # Ubuntu x64 row alone.
   tool:
     name: tool (${{ matrix.runner }}${{ matrix.image && format(', {0}', matrix.image) || '' }})
-    needs: [package, native]
+    needs: [package, native, full-matrices]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
       PACKAGE_VERSION: ${{ inputs.package_version }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, image: "" }
-          - { runner: ubuntu-24.04-arm, image: "" }
-          - { runner: windows-2025, image: "" }
-          - { runner: macos-15, image: "" }
-          - { runner: ubuntu-24.04-arm, image: "mcr.microsoft.com/dotnet/sdk:10.0-alpine" }
+      matrix: ${{ fromJSON(needs.full-matrices.outputs.tool_matrix) }}
     defaults:
       run:
         shell: bash
@@ -432,7 +557,7 @@ jobs:
         if: matrix.image == ''
         uses: ./.github/actions/setup-sdk
 
-      # The check runs the frontend reader of the Claimwick web frontend through Node.
+      # The CLI runs the frontend reader as a Node bundle, so Node must be on the path for the smoke run.
       - name: Set up Node.js and pnpm
         if: matrix.image == ''
         uses: ./.github/actions/setup-node

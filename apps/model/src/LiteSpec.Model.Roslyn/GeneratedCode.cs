@@ -8,7 +8,6 @@ using static LiteSpec.Model.Roslyn.BaseTypeNames;
 namespace LiteSpec.Model.Roslyn;
 
 /// <summary>Whether code is generated rather than written: a generated file name, an auto-generated header, a GeneratedCode attribute, or an EF Core migration or model snapshot. Every reader of code asks here.</summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class GeneratedCode
 {
     /// <summary>Whether the declaration carries a <c>GeneratedCode</c> attribute, however its name is written. Every reader of code asks here.</summary>

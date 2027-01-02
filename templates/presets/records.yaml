@@ -1,4 +1,4 @@
-shape: server
+shape: records-only
 layers:
   intent: litespec
   behavior: litespec

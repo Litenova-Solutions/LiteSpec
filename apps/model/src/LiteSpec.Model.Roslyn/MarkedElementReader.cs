@@ -12,7 +12,6 @@ namespace LiteSpec.Model.Roslyn;
 ///     or is of a markable kind, with its kind, its marks, and its location.
 ///     Unmarked declarations of no known kind are left out.
 /// </summary>
-/// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 public static class MarkedElementReader
 {
     /// <summary>Reads every marked or markable element of one syntax tree, in document order.</summary>
@@ -24,7 +23,7 @@ public static class MarkedElementReader
     /// </param>
     /// <param name="containingLayer">
     ///     The layer holding the tree, or null when unknown.
-    ///     A known layer matches beside the project, so a type in the one product project reads by its layer.
+    ///     A known layer matches beside the project, so a type in a module project reads by its layer.
     /// </param>
     /// <returns>The marked or markable elements, in document order.</returns>
     /// <exception cref="ArgumentNullException">The tree or context is null.</exception>

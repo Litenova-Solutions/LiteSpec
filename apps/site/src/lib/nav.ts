@@ -1,26 +1,44 @@
-// The docs reading order and the trails the frame draws from it: the sidebar
-// tree, the breadcrumb, and the Previous / Next pager all read one order, so
-// they cannot disagree about what comes next.
-//
-// Inside each folder, pages follow the order in which that folder's README
-// lists them: the first occurrence of each list-item link to a page of the
-// folder, README first; pages the README does not list come after, by title.
-// Folders follow their parent README the same way, else alphabetical. A
-// folder with no README keeps path order. Only list items count as order:
-// prose links cite a page without placing it, so a mention in the intro text
-// never moves a page ahead of the list the README declares.
+// The docs reading order and navigation trails: sidebar tree, breadcrumbs,
+// and Previous / Next pager all read one deterministic order.
 import path from "node:path";
 import { areaLabel, folderLabel, folderOverview, groupOf, groupOverview, groups, type Group } from "./areas.ts";
-import { pageByFile, pages, pageUrl, standardUrl, type Page } from "./spec.ts";
+import { pageByFile, pages, pageUrl, type Page } from "./spec.ts";
 
 const LIST_LINK = /^[-*]\s+\[[^\]]*\]\(\s*([^)\s]+)/;
 const EXTERNAL_TARGET = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/;
 
+/** Canonical reading order inside folders that do not carry a local README.md. */
+const FOLDER_EXPLICIT_ORDER: Record<string, string[]> = {
+  "docs/start": [
+    "docs/start/overview.md",
+    "docs/start/install.md",
+    "docs/start/quickstart.md",
+    "docs/start/golden-slice.md",
+  ],
+  "docs/architecture": [
+    "docs/architecture/layers-and-records.md",
+    "docs/architecture/intent.md",
+    "docs/architecture/behavior.md",
+    "docs/architecture/domain.md",
+    "docs/architecture/application.md",
+    "docs/architecture/persistence.md",
+    "docs/architecture/webapi.md",
+    "docs/architecture/verification.md",
+    "docs/architecture/analyzers.md",
+    "docs/architecture/svelte.md",
+    "docs/architecture/extensions.md",
+  ],
+  "docs/reference": [
+    "docs/reference/project-file.md",
+    "docs/reference/manifest.md",
+    "docs/reference/record-formats.md",
+    "docs/reference/rules.md",
+    "docs/reference/glossary.md",
+  ],
+};
+
 /**
- * The link targets of a README's list items, in order, first occurrence of
- * each: `docs/learn/README.md` yields `why-litespec.md`,
- * `how-litespec-works.md`, and so on. Anchors are stripped; external,
- * absolute and non-Markdown targets are skipped.
+ * The link targets of a README's list items, in order, first occurrence of each.
  */
 export function readmeLinkOrder(markdown: string): string[] {
   const out: string[] = [];
@@ -58,14 +76,27 @@ function childDirs(dir: string): string[] {
 }
 
 /**
- * The pages directly in a folder, in reading order: its overview first, then
- * the pages its README lists, then the pages it does not list, by title. A
- * folder with no README keeps path order, overview first.
+ * The pages directly in a folder, in reading order.
  */
 export function pageOrder(dir: string): Page[] {
   const direct = pages.filter((page) => page.file.startsWith(`${dir}/`) && !page.file.slice(dir.length + 1).includes("/"));
   const overview = folderOverview(dir);
   const rest = direct.filter((page) => page !== overview);
+
+  const explicit = FOLDER_EXPLICIT_ORDER[dir];
+  if (explicit) {
+    const rank = new Map(explicit.map((file, index) => [file, index] as const));
+    rest.sort((a, b) => {
+      const ra = rank.get(a.file);
+      const rb = rank.get(b.file);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return a.title < b.title ? -1 : a.title > b.title ? 1 : a.file < b.file ? -1 : 1;
+    });
+    return overview ? [overview, ...rest] : rest;
+  }
+
   const links = linkedFiles(dir);
   if (links.length === 0 && !pageByFile(`${dir}/README.md`)) {
     rest.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
@@ -84,9 +115,7 @@ export function pageOrder(dir: string): Page[] {
 }
 
 /**
- * The immediate subfolders of a folder, in reading order: the folders its
- * README links first, by first link into each, then the folders it does not
- * link, alphabetical.
+ * The immediate subfolders of a folder, in reading order.
  */
 export function folderOrder(dir: string): string[] {
   const subs = childDirs(dir);
@@ -121,15 +150,13 @@ export function groupPages(group: Group): Page[] {
   return group.areas.flatMap((area) => traverse(`docs/${area}`));
 }
 
-/** The overview page a group's breadcrumb and pager link to, when it is a docs page. */
+/** The overview or first page a group's breadcrumb and top nav link to. */
 export function groupHomePage(group: Group): Page | undefined {
-  if (group.key === "standard") return undefined;
   return groupOverview(group) ?? pageOrder(`docs/${group.areas[0]}`)[0];
 }
 
-/** The URL a group's breadcrumb links to: its overview, or the first page of its first area. */
+/** The URL a group's breadcrumb and top nav link to. */
 export function groupHomeUrl(group: Group): string | null {
-  if (group.key === "standard") return standardUrl();
   const home = groupHomePage(group);
   return home ? pageUrl(home) : null;
 }
@@ -140,10 +167,7 @@ export interface Crumb {
 }
 
 /**
- * The breadcrumb ancestors of a page: its group, its area unless the area
- * overview is the group home, and each folder below the area. Every ancestor
- * links to its overview; an ancestor whose overview is the page itself, or
- * that has no overview, carries no URL.
+ * The breadcrumb ancestors of a page.
  */
 export function crumbTrail(page: Page): Crumb[] {
   const group = groupOf(page.area);
@@ -155,7 +179,10 @@ export function crumbTrail(page: Page): Crumb[] {
   const areaDir = `docs/${page.area}`;
   const areaOverview = folderOverview(areaDir);
   const areaIsHome = home !== undefined && areaOverview !== undefined && home.file === areaOverview.file;
-  const skipArea = areaIsHome || (group.areas.length === 1 && areaOverview === undefined);
+  const skipArea =
+    areaIsHome ||
+    (group.areas.length === 1 && areaOverview === undefined) ||
+    (areaOverview === undefined && areaLabel(page.area) === group.label);
   if (!skipArea) {
     crumbs.push({
       name: areaLabel(page.area),
@@ -163,8 +190,6 @@ export function crumbTrail(page: Page): Crumb[] {
     });
   }
   const parts = page.file.split("/").slice(0, -1);
-  // A page held in its own folder named for its file stem, such as a decision folder
-  // holding its record and explanation, shows no crumb for that folder.
   const stem = page.file.split("/").pop()!.replace(/\.md$/, "");
   if (parts.length > 0 && parts[parts.length - 1] === stem) {
     parts.pop();
@@ -181,15 +206,12 @@ export function crumbTrail(page: Page): Crumb[] {
 }
 
 export interface PageNeighbors {
-  /** The previous page in the same group, in reading order. */
   prev: Page | null;
-  /** The next page in the same group, in reading order. */
   next: Page | null;
-  /** At the last page of a group, the next group's overview with that group's name. */
   nextGroup: { url: string; label: string } | null;
 }
 
-/** The Previous / Next pager of a page: within its group, stepping to the next group's overview at the end. */
+/** The Previous / Next pager of a page within its group, stepping to the next group at the end. */
 export function pageNeighbors(page: Page): PageNeighbors {
   const group = groupOf(page.area);
   const order = groupPages(group);

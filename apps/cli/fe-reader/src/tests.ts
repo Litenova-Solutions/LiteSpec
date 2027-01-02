@@ -1,15 +1,19 @@
-// Playwright test reading. Each test(...) call below a test root yields one
-// entry with its title, proves and journey annotations, goto targets, and the
-// refusal codes and texts its assertions hold. Annotations come from raw
-// { type, description } objects and from proves("...") helper calls; goto
-// templates map each hole to [param]; a string matching the refusal code
-// pattern is a code, every other asserted string is a text.
+// Playwright and Vitest test reading. Each Playwright test(...) call below a
+// test root yields one entry with its title, proves and flow annotations,
+// goto targets, and the refusal codes and texts its assertions hold. Each
+// Vitest test(...) or it(...) call in a unit test file yields one entry with
+// its title, proves annotations and expect(...) count. Annotations come from
+// raw { type, description } objects and from proves("...") helper calls;
+// goto templates map each hole to [param]; a string matching the refusal
+// code pattern is a code, every other asserted string is a text. A Vitest
+// file is a *.test.ts file or a file importing "vitest"; the Playwright
+// reader skips those files so one test never counts on both planes.
 
 import * as ts from "typescript";
 import { withCache } from "./cache";
-import { canonical, listFilesRecursive, readText, relativeTo, toPosix } from "./files";
+import { baseName, canonical, joinPath, listFilesRecursive, readText, relativeTo, toPosix } from "./files";
 import { lineOf, parseTypeScript, plainText, walk } from "./parse";
-import { ReaderContext, TestFacts } from "./protocol";
+import { ReaderContext, TestFacts, VitestTestFacts } from "./protocol";
 
 const CODE_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/;
 
@@ -17,7 +21,7 @@ interface FileTest {
   line: number;
   title: string;
   proves: string[];
-  journey: string | null;
+  flow: string | null;
   gotos: string[];
   codes: string[];
   texts: string[];
@@ -98,18 +102,18 @@ function annotationOf(node: ts.ObjectLiteralExpression): { kind: string; descrip
     if (key === "type" && kind === null) kind = plainText(unwrap(prop.initializer));
     if (key === "description" && description === null) description = plainText(unwrap(prop.initializer));
   }
-  if ((kind === "proves" || kind === "journey") && description !== null) return { kind, description };
+  if ((kind === "proves" || kind === "flow") && description !== null) return { kind, description };
   return null;
 }
 
 interface CollectedAnnotations {
   proves: string[];
-  journey: string | null;
+  flow: string | null;
 }
 
 function collectAnnotations(args: readonly ts.Expression[]): CollectedAnnotations {
   const proves: string[] = [];
-  let journey: string | null = null;
+  let flow: string | null = null;
   for (const arg of args) {
     if (isFunctionArg(arg)) continue;
     walkSkippingFunctions(arg, node => {
@@ -128,12 +132,12 @@ function collectAnnotations(args: readonly ts.Expression[]): CollectedAnnotation
         const annotation = annotationOf(node);
         if (annotation !== null) {
           if (annotation.kind === "proves") proves.push(annotation.description);
-          else if (journey === null) journey = annotation.description;
+          else if (flow === null) flow = annotation.description;
         }
       }
     });
   }
-  return { proves, journey };
+  return { proves, flow };
 }
 
 function passthroughParent(node: ts.Node): boolean {
@@ -207,25 +211,111 @@ function extractTests(text: string, fileName: string): { ok: boolean; tests: Fil
     const codes: string[] = [];
     const texts: string[] = [];
     collectBody(node.arguments.filter(arg => isFunctionArg(arg)), gotos, codes, texts);
-    tests.push({ line: lineOf(sourceFile, node), title, proves: annotations.proves, journey: annotations.journey, gotos, codes, texts });
+    tests.push({ line: lineOf(sourceFile, node), title, proves: annotations.proves, flow: annotations.flow, gotos, codes, texts });
   });
   tests.sort((a, b) => a.line - b.line);
   return { ok: true, tests };
 }
 
+const VITEST_IMPORT_PATTERN = /(?:\bfrom\s*|\bimport\s*|\brequire\s*\()\s*["']vitest["']/;
+
+// Whether a file is a Vitest unit or component test file: a *.test.ts name,
+// or an import of the vitest package under any other name.
+function isVitestFile(file: string, text: string): boolean {
+  return baseName(file).endsWith(".test.ts") || VITEST_IMPORT_PATTERN.test(text);
+}
+
 // Every Playwright test below the test roots, sorted by file and line. A file
-// that fails to parse is diagnosed and contributes no tests.
+// that fails to parse is diagnosed and contributes no tests. Vitest files
+// below the roots are left to the Vitest reader.
 export function readTests(testRootsAbs: string[], context: ReaderContext): TestFacts[] {
   const tests: TestFacts[] = [];
   const seen = new Set<string>();
   for (const root of testRootsAbs) {
-    for (const file of listFilesRecursive(root, [".ts", ".tsx"])) {
+    for (const file of listFilesRecursive(root, [".ts"])) {
       if (seen.has(canonical(file))) continue;
       seen.add(canonical(file));
       const rel = relativeTo(context.root, file) ?? toPosix(file);
       const text = readText(file);
       if (text === null) continue;
+      if (isVitestFile(file, text)) continue;
       const extracted = withCache<{ ok: boolean; tests: FileTest[] }>(context.cacheDir, "tests", text, () => extractTests(text, file));
+      if (!extracted.ok) {
+        context.diagnose(file, "typescript");
+        continue;
+      }
+      for (const test of extracted.tests) {
+        tests.push({ file: rel, ...test });
+      }
+    }
+  }
+  tests.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+  return tests;
+}
+
+interface FileVitestTest {
+  line: number;
+  title: string;
+  proves: string[];
+  expectations: number;
+}
+
+const VITEST_SUFFIXES = new Set(["only", "skip", "todo", "concurrent"]);
+
+// A Vitest test declaration: test(...) or it(...) with the declaring
+// suffixes only (describe suites are not tests) and a function body.
+function isVitestCall(node: ts.CallExpression): boolean {
+  for (const root of ["test", "it"]) {
+    const suffixes = chainBelow(node.expression, root);
+    if (suffixes !== null && suffixes.every(suffix => VITEST_SUFFIXES.has(suffix))) {
+      return node.arguments.some(arg => isFunctionArg(arg));
+    }
+  }
+  return false;
+}
+
+function countExpectations(fns: ts.Expression[]): number {
+  let count = 0;
+  for (const fn of fns) {
+    walk(fn, node => {
+      if (ts.isCallExpression(node) && isExpectCall(node)) count++;
+    });
+  }
+  return count;
+}
+
+function extractVitestTests(text: string, fileName: string): { ok: boolean; tests: FileVitestTest[] } {
+  const sourceFile = parseTypeScript(fileName, text);
+  if (sourceFile === null) return { ok: false, tests: [] };
+  const tests: FileVitestTest[] = [];
+  walk(sourceFile, node => {
+    if (!ts.isCallExpression(node) || !isVitestCall(node)) return;
+    const first = node.arguments.length > 0 ? node.arguments[0] : undefined;
+    const title = first === undefined ? "" : (plainText(unwrap(first)) ?? "");
+    const annotations = collectAnnotations([...node.arguments]);
+    const expectations = countExpectations(node.arguments.filter(arg => isFunctionArg(arg)));
+    tests.push({ line: lineOf(sourceFile, node), title, proves: annotations.proves, expectations });
+  });
+  tests.sort((a, b) => a.line - b.line);
+  return { ok: true, tests };
+}
+
+// Every Vitest test in a unit test file below the test roots and below the
+// frontend src folder, sorted by file and line. A file that fails to parse
+// is diagnosed and contributes no tests.
+export function readVitestTests(testRootsAbs: string[], context: ReaderContext): VitestTestFacts[] {
+  const roots = [...testRootsAbs, joinPath(context.root, "src")];
+  const tests: VitestTestFacts[] = [];
+  const seen = new Set<string>();
+  for (const root of roots) {
+    for (const file of listFilesRecursive(root, [".ts"])) {
+      if (seen.has(canonical(file))) continue;
+      seen.add(canonical(file));
+      const text = readText(file);
+      if (text === null) continue;
+      if (!isVitestFile(file, text)) continue;
+      const rel = relativeTo(context.root, file) ?? toPosix(file);
+      const extracted = withCache<{ ok: boolean; tests: FileVitestTest[] }>(context.cacheDir, "vitest-tests", text, () => extractVitestTests(text, file));
       if (!extracted.ok) {
         context.diagnose(file, "typescript");
         continue;

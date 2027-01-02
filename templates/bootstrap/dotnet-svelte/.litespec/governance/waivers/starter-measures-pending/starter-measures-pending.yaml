@@ -1,0 +1,20 @@
+type: waiver
+id: waiver/starter-measures-pending
+title: Starter Measures Pending
+summary: A freshly initialized starter has not yet recorded passing browser measure runs.
+kind: gap
+created: __GAP_CREATED__
+waives:
+- requirement-measure-missing
+appliesTo:
+- requirement/ui-reflow
+- requirement/ui-target-size
+paths:
+- .litespec/intent/requirements/ui-reflow/ui-reflow.yaml
+- .litespec/intent/requirements/ui-target-size/ui-target-size.yaml
+reason: A freshly initialized starter has not yet executed browser route-suite measure runs.
+exitWhen: The project records passing route-suite checks for reflow and target size.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- requirement/ui-reflow
+- requirement/ui-target-size

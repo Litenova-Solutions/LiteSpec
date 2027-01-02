@@ -1,0 +1,13 @@
+type: domain-event
+id: domain-event/order.refunded
+title: Order Refunded
+meaning: A partial or full refund was recorded against a confirmed order.
+fields:
+- name: orderId
+  type: id
+  identifies: aggregate/ordering.order
+- name: refundAmount
+  type: money
+- name: refundedAt
+  type: date-time
+ignored: true

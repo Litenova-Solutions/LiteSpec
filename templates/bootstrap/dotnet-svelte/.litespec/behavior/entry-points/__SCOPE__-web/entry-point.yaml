@@ -1,0 +1,10 @@
+type: entry-point
+id: entry-point/__SCOPE__-web
+title: __PROJECT__ Web
+summary: Browser workspace for placing orders, confirming drafts, and issuing capped partial or full refunds.
+kind: browser
+audience:
+- actor/customer
+- actor/operator
+authentication:
+- session

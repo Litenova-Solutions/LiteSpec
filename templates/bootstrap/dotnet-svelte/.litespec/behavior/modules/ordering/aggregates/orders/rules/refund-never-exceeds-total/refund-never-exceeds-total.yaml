@@ -1,0 +1,14 @@
+type: rule
+id: rule/order.refund-never-exceeds-total
+title: Refund Never Exceeds Total
+kind: invariant
+statement: >-
+  Partial and full refunds against a confirmed order must keep cumulative
+  refunds at or below the captured gross total; any excess is refused with
+  ordering.order-refund-exceeds-total.
+governs:
+- aggregate/ordering.order
+- use-case/ordering.refund-order
+refusal: refusal/ordering.order-refund-exceeds-total
+fulfills:
+- requirement/order-fulfillment.refund-capped-at-total

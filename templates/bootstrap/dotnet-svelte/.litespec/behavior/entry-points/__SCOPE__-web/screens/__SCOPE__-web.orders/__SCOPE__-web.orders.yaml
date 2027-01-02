@@ -1,0 +1,28 @@
+type: screen
+id: screen/__SCOPE__-web.orders
+title: Orders
+summary: Lists drafted, confirmed, and refunded orders with confirm and partial refund actions.
+route: /
+serves:
+- step/place-confirm-and-refund-order.review-orders
+- step/place-confirm-and-refund-order.confirm-order
+- step/place-confirm-and-refund-order.refund-order
+offers:
+- use-case/ordering.list-orders
+- use-case/ordering.confirm-order
+- use-case/ordering.refund-order
+leadsTo:
+- screen/__SCOPE__-web.new-order
+job: Review orders, confirm drafted orders, and issue partial or full refunds within each order's gross total cap.
+archetype: list
+states:
+- name: loading
+  shows: Loading orders.
+- name: empty
+  shows: No orders yet. Place your first order.
+- name: error
+  shows: Could not load orders. Try again.
+shell: custom
+shellBecause: Minimal starter list screen using shared semantic tokens without generated chrome.
+slices: custom
+placement: page

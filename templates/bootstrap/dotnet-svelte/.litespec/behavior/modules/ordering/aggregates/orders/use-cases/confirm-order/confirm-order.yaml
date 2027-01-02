@@ -1,0 +1,69 @@
+type: use-case
+id: use-case/ordering.confirm-order
+title: Confirm Order
+summary: Confirms a placed draft order for fulfillment.
+kind: command
+access:
+  grant: permission/confirm-order
+  tenant: none
+  tenantReason: Single-company starter workspace.
+serves:
+- step/place-confirm-and-refund-order.confirm-order
+via:
+- entry-point/__SCOPE__-web
+http:
+  method: POST
+  route: /api/ordering/orders/{orderId}/confirm
+inputs:
+- name: orderId
+  meaning: Identifier of the drafted order to confirm.
+  type: id
+  identifies: aggregate/ordering.order
+  origin: caller
+  classification: internal
+  required: true
+outputs:
+- name: orderId
+  meaning: Confirmed order identifier.
+  type: id
+  identifies: aggregate/ordering.order
+  required: true
+- name: state
+  meaning: Updated lifecycle state code.
+  type: text
+  required: true
+- name: confirmedAt
+  meaning: UTC timestamp when the order was confirmed.
+  type: date-time
+  required: true
+raises:
+- domain-event/order.confirmed
+writes:
+- aggregate/ordering.order
+idempotency:
+  mode: none
+  reason: Confirming an already confirmed or refunded order is rejected by state transition guards.
+audit:
+  exemptBecause: Starter sample omits an audit log store; domain events record order confirmation.
+results:
+- id: result/confirm-order.confirmed
+  title: Confirmed
+  outcome: success
+  meaning: Order moved to Confirmed state.
+- id: result/confirm-order.missing-order
+  title: Order Not Found
+  outcome: refusal
+  refusal: refusal/ordering.order-not-found
+  message: The requested order was not found.
+- id: result/confirm-order.transition-invalid
+  title: State Transition Invalid
+  outcome: refusal
+  refusal: refusal/ordering.order-state-transition-invalid
+  message: Only a drafted order can be confirmed.
+scenarios:
+- id: scenario/confirm-order.confirms-draft-order
+  title: Confirms Draft Order
+  given: A EUR 121.00 gross order exists in Draft state.
+  when: Operator runs ConfirmOrder.
+  then: The order transitions to Confirmed state and records a confirmation timestamp.
+  result: result/confirm-order.confirmed

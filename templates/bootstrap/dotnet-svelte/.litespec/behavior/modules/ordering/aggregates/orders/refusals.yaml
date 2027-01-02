@@ -1,0 +1,28 @@
+type: refusal-set
+summary: Business refusals raised by Order rules and use cases.
+refusals:
+- id: refusal/ordering.order-not-found
+  category: not-found
+  title: Order Not Found
+  meaning: The requested order does not exist.
+  status: 404
+- id: refusal/ordering.order-reference-invalid
+  category: precondition
+  title: Order Reference Invalid
+  meaning: The order reference is blank or exceeds 160 characters.
+  status: 422
+- id: refusal/ordering.order-amount-invalid
+  category: precondition
+  title: Order Amount Invalid
+  meaning: The order subtotal or refund amount must be strictly greater than zero.
+  status: 422
+- id: refusal/ordering.order-refund-exceeds-total
+  category: precondition
+  title: Refund Exceeds Order Total
+  meaning: Cumulative refunds cannot exceed the order's captured gross total.
+  status: 422
+- id: refusal/ordering.order-state-transition-invalid
+  category: conflict
+  title: Order State Transition Invalid
+  meaning: Only a drafted order can be confirmed and only a confirmed order can be refunded.
+  status: 409

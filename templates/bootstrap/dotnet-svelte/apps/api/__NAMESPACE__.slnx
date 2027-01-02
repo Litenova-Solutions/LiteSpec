@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/__NAMESPACE__.Kernel/__NAMESPACE__.Kernel.csproj" />
+    <Project Path="src/Hosts/__NAMESPACE__.WebApi/__NAMESPACE__.WebApi.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Ordering/">
+    <Project Path="Modules/Ordering/__NAMESPACE__.Ordering.Contracts/__NAMESPACE__.Ordering.Contracts.csproj" />
+    <Project Path="Modules/Ordering/__NAMESPACE__.Ordering/__NAMESPACE__.Ordering.csproj" />
+    <Project Path="Modules/Ordering/__NAMESPACE__.Ordering.Verification/__NAMESPACE__.Ordering.Verification.csproj" />
+  </Folder>
+</Solution>

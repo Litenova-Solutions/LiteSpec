@@ -1,0 +1,15 @@
+type: goal
+id: goal/accurate-order-fulfillment
+title: Accurate Order Fulfillment
+summary: >-
+  Customers place orders with exact half-up VAT totals and operators confirm
+  orders and issue partial refunds without ever over-refunding captured funds.
+statement: >-
+  Confirm valid customer orders quickly while keeping VAT totals exact and
+  cumulative refunds strictly bounded by each order's captured gross total.
+measure: >-
+  Zero orders whose VAT total drifts from half-up minor-unit rounding and zero
+  orders whose cumulative refunds exceed the captured gross total.
+target: >-
+  100 percent VAT accuracy and zero over-refunded orders across all concurrent
+  refund requests.

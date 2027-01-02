@@ -1,0 +1,97 @@
+type: use-case
+id: use-case/ordering.refund-order
+title: Refund Order
+summary: >-
+  Issues a partial or full refund against a confirmed order while enforcing the
+  cumulative gross total cap.
+kind: command
+access:
+  grant: permission/refund-order
+  tenant: none
+  tenantReason: Single-company starter workspace.
+serves:
+- step/place-confirm-and-refund-order.refund-order
+via:
+- entry-point/__SCOPE__-web
+http:
+  method: POST
+  route: /api/ordering/orders/{orderId}/refund
+inputs:
+- name: orderId
+  meaning: Identifier of the confirmed order to refund.
+  type: id
+  identifies: aggregate/ordering.order
+  origin: caller
+  classification: internal
+  required: true
+- name: amount
+  meaning: Strictly positive gross monetary amount to refund.
+  type: money
+  origin: caller
+  classification: internal
+  required: true
+outputs:
+- name: orderId
+  meaning: Refunded order identifier.
+  type: id
+  identifies: aggregate/ordering.order
+  required: true
+- name: state
+  meaning: Current lifecycle state code.
+  type: text
+  required: true
+- name: refundedAmount
+  meaning: Cumulative gross amount refunded after this operation.
+  type: money
+  required: true
+- name: remainingRefundable
+  meaning: Remaining gross amount still eligible for refund.
+  type: money
+  required: true
+- name: refundedAt
+  meaning: UTC timestamp when the refund was recorded.
+  type: date-time
+  required: true
+raises:
+- domain-event/order.refunded
+writes:
+- aggregate/ordering.order
+idempotency:
+  mode: none
+  reason: Cumulative refund cap enforcement refuses any request exceeding the remaining refundable balance.
+audit:
+  exemptBecause: Starter sample omits an audit log store; domain events record refund mutations.
+results:
+- id: result/refund-order.refunded
+  title: Refunded
+  outcome: success
+  meaning: Refund recorded within the order gross total cap.
+- id: result/refund-order.missing-order
+  title: Order Not Found
+  outcome: refusal
+  refusal: refusal/ordering.order-not-found
+  message: The requested order was not found.
+- id: result/refund-order.amount-invalid
+  title: Order Amount Invalid
+  outcome: refusal
+  refusal: refusal/ordering.order-amount-invalid
+  message: Enter a refund amount strictly greater than zero.
+- id: result/refund-order.exceeds-total
+  title: Refund Exceeds Order Total
+  outcome: refusal
+  refusal: refusal/ordering.order-refund-exceeds-total
+  message: Cumulative refunds cannot exceed the order's captured gross total.
+- id: result/refund-order.transition-invalid
+  title: State Transition Invalid
+  outcome: refusal
+  refusal: refusal/ordering.order-state-transition-invalid
+  message: Only a confirmed order can be refunded.
+scenarios:
+- id: scenario/refund-order.refuses-refund-above-total
+  title: Refuses Refund Exceeding Remaining Balance
+  given: A confirmed EUR 121.00 gross order already has EUR 80.00 refunded.
+  when: Operator runs RefundOrder for EUR 50.00.
+  then: Refund is refused with ordering.order-refund-exceeds-total.
+  result: result/refund-order.exceeds-total
+  exercises:
+  - rule/order.refund-never-exceeds-total

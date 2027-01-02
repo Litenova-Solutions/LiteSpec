@@ -1,0 +1,16 @@
+type: feature
+id: feature/order-fulfillment
+title: Order Fulfillment
+summary: >-
+  Placing orders with exact VAT calculation, confirming drafts, listing orders,
+  and issuing capped partial or full refunds.
+offering: >-
+  Customers place orders with immediate VAT-inclusive totals, and operators
+  confirm orders and record partial or full refunds from one queue.
+advances:
+- goal/accurate-order-fulfillment
+successCriteria:
+- Every placed order calculates exact half-up VAT and gross totals.
+- Cumulative partial refunds can never exceed an order's captured gross total.
+excludes:
+- Card capture, multi-currency FX conversion, and shipping carrier labels are out of scope.

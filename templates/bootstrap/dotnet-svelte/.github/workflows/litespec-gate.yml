@@ -1,0 +1,26 @@
+name: LiteSpec Gate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Set up the .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Restore the LiteSpec tool
+        run: dotnet tool restore
+      - name: Build the backend solution
+        run: dotnet build apps/api/__NAMESPACE__.slnx -v minimal
+      - name: Run Spending verification suite
+        run: dotnet run --no-build --project apps/api/Modules/Spending/__NAMESPACE__.Spending.Verification
+      - name: Verify synced files are current
+        run: dotnet litespec sync --check
+      - name: Run LiteSpec static gate
+        run: dotnet litespec check

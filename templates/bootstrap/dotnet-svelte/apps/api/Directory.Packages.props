@@ -1,0 +1,34 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="LiteBus.Analyzers" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Commands" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Commands.Abstractions" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Events" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Events.Abstractions" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Extensions.AspNetCore" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Extensions.Microsoft.DependencyInjection" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Messaging" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Messaging.Abstractions" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Queries" Version="8.4.0" />
+    <PackageVersion Include="LiteBus.Queries.Abstractions" Version="8.4.0" />
+    <PackageVersion Include="LitePersist.Abstractions" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.Core" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.LiteBus" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.PostgreSql" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.Serialization" Version="0.2.0" />
+    <PackageVersion Include="LitePersist.SourceGen" Version="0.2.0" />
+    <PackageVersion Include="LiteSpec.Analyzers" Version="__LITESPEC_VERSION__" />
+    <PackageVersion Include="LiteVerify" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.Abstractions" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.Harnesses.LiteBus" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.SourceGen" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.TestingPlatform" Version="0.1.0" />
+    <PackageVersion Include="LiteVerify.Theorems.Z3" Version="0.1.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
+    <PackageVersion Include="Npgsql" Version="11.0.0" />
+  </ItemGroup>
+</Project>

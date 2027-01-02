@@ -1,0 +1,13 @@
+type: domain-event
+id: domain-event/order.placed
+title: Order Placed
+meaning: A new customer order was placed in draft state with calculated VAT totals.
+fields:
+- name: orderId
+  type: id
+  identifies: aggregate/ordering.order
+- name: grossTotal
+  type: money
+- name: placedAt
+  type: date-time
+ignored: true

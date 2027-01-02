@@ -31,7 +31,7 @@ function catalog(): Map<string, string> {
   return out;
 }
 
-const packageFiles = ["apps/site/package.json", "apps/cli/book/package.json", "apps/cli/fe-reader/package.json"];
+const packageFiles = ["apps/site/package.json", "apps/cli/fe-reader/package.json"];
 
 /** Whether a repository version satisfies a manifest pin: an N.x pin needs the same major, an exact pin needs equality. */
 function satisfies(pin: string, version: string): boolean {

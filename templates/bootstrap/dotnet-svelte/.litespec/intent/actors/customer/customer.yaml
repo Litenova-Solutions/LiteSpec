@@ -1,0 +1,13 @@
+type: actor
+id: actor/customer
+title: Customer
+summary: A buyer who places orders and inspects order totals and refund status.
+kind: person
+belongsToTeam: false
+holds:
+- role/buyer
+responsibilities:
+- Place orders with accurate item references and subtotals.
+- Track order confirmation and refund balances.
+knowledge:
+- Knows the items ordered and expected VAT-inclusive gross total.

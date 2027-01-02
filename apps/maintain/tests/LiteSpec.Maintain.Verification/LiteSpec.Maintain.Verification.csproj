@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+        <IsTestProject>true</IsTestProject>
+        <IsPackable>false</IsPackable>
+        <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+        <LiteVerifyRequireProductionReference>true</LiteVerifyRequireProductionReference>
+        <InvariantGlobalization>true</InvariantGlobalization>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Using Include="LiteVerify.Abstractions.Assertions" />
+        <Using Include="LiteVerify.Abstractions.Attributes" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../../../../LiteVerify/src/LiteVerify.Abstractions/LiteVerify.Abstractions.csproj" />
+        <ProjectReference Include="../../../../../LiteVerify/src/LiteVerify/LiteVerify.csproj" />
+        <ProjectReference Include="../../../../../LiteVerify/src/LiteVerify.TestingPlatform/LiteVerify.TestingPlatform.csproj" />
+        <ProjectReference Include="../../../../../LiteVerify/src/LiteVerify.SourceGen/LiteVerify.SourceGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../src/LiteSpec.Maintain/LiteSpec.Maintain.csproj" />
+    </ItemGroup>
+
+</Project>

@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
 /// <summary>LS2001: Application, Infrastructure and WebApi keep implementation types internal sealed.</summary>
-/// <follows>litespec/backend/dotnet/architecture#keep-implementation-types-internal</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
 {
@@ -20,7 +19,7 @@ public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
     private protected override bool AppliesTo(ArchitectureLayer layer) =>
-        layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.Worker;
+        layer == ArchitectureLayer.Application || layer == ArchitectureLayer.Infrastructure || layer == ArchitectureLayer.WebApi || layer == ArchitectureLayer.ModuleApi || layer == ArchitectureLayer.Worker;
 
     /// <summary>
     ///     Registers the analysis actions for the implementation visibility analyzer rule with the
@@ -49,6 +48,16 @@ public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
             return;
         }
 
+        if (IsEndpoint(type))
+        {
+            if (type.IsStatic || !type.IsSealed || !IsHidden(type))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS2001, type.Locations[0], type.Name));
+            }
+
+            return;
+        }
+
         if (!IsImplementation(type) || ((type.IsSealed || type.IsStatic) && IsHidden(type)))
         {
             return;
@@ -69,7 +78,7 @@ public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
 
         foreach (var contract in type.AllInterfaces)
         {
-            if (contract.Name is "IEndpoint" or "ICommandHandler" or "IQueryHandler" or "IEventHandler" or "IValidator")
+            if (contract.Name is "IEndpoint" or "ICommandHandler" or "IQueryHandler" or "IEventHandler" or "IAsyncMessageHandler" or "IStreamMessageHandler" or "IValidator")
             {
                 return true;
             }
@@ -91,6 +100,27 @@ public sealed class ImplementationVisibilityAnalyzer : LayerAnalyzer
         || name.EndsWith("Repository", StringComparison.Ordinal)
         || name.EndsWith("Configuration", StringComparison.Ordinal)
         || name.EndsWith("Projection", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the type implements the endpoint contract or is a stray static endpoint; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True for an IEndpoint implementation or a static Endpoint class.</returns>
+    private static bool IsEndpoint(INamedTypeSymbol type)
+    {
+        if (type.IsStatic && type.Name.EndsWith("Endpoint", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name == "IEndpoint")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the type is hidden; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

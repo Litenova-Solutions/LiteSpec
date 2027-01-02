@@ -1,0 +1,10 @@
+type: rule
+id: rule/order.order-state-transition-invalid
+title: Order State Transition Invalid
+kind: invariant
+statement: Only a drafted order can move to confirmed and only a confirmed order can accept refunds up to its gross total.
+governs:
+- aggregate/ordering.order
+- use-case/ordering.confirm-order
+- use-case/ordering.refund-order
+refusal: refusal/ordering.order-state-transition-invalid

@@ -1,9 +1,0 @@
-type: job
-id: job/lending.nightly-due-scan
-title: Nightly due scan
-kind: scheduled
-schedule:
-  every: P1D
-  timezone: Europe/Amsterdam
-effects:
-  - sends: notification/lending.loan-due

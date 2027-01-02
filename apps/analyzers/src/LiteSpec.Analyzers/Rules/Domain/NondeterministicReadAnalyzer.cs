@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -9,7 +10,6 @@ using Microsoft.CodeAnalysis.Operations;
 namespace LiteSpec.Analyzers.Rules.Domain;
 
 /// <summary>LS1009: Domain receives time, randomness and new identifiers as arguments and reads no clock.</summary>
-/// <follows>litespec/backend/domain#pass-nondeterministic-values-into-domain</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NondeterministicReadAnalyzer : LayerAnalyzer
 {
@@ -39,23 +39,23 @@ public sealed class NondeterministicReadAnalyzer : LayerAnalyzer
     /// <summary>Holds the well known types data the nondeterministic read analyzer code works with.</summary>
     private sealed class WellKnownTypes
     {
-        /// <summary>Stores the date time used by the well known types code.</summary>
+        /// <summary>Holds the date time used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _dateTime;
-        /// <summary>Stores the date time offset used by the well known types code.</summary>
+        /// <summary>Holds the date time offset used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _dateTimeOffset;
-        /// <summary>Stores the time provider used by the well known types code.</summary>
+        /// <summary>Holds the time provider used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _timeProvider;
-        /// <summary>Stores the guid used by the well known types code.</summary>
+        /// <summary>Holds the guid used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _guid;
-        /// <summary>Stores the environment used by the well known types code.</summary>
+        /// <summary>Holds the environment used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _environment;
-        /// <summary>Stores the stopwatch used by the well known types code.</summary>
+        /// <summary>Holds the stopwatch used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _stopwatch;
-        /// <summary>Stores the random used by the well known types code.</summary>
+        /// <summary>Holds the random used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _random;
-        /// <summary>Stores the random number generator used by the well known types code.</summary>
+        /// <summary>Holds the random number generator used by the well known types code.</summary>
         private readonly INamedTypeSymbol? _randomNumberGenerator;
-        /// <summary>Stores the scope used by the well known types code.</summary>
+        /// <summary>Holds the scope used by the well known types code.</summary>
         private readonly FileScope _scope;
 
         /// <summary>Initializes a new instance of the <see cref="WellKnownTypes"/> class.</summary>
@@ -105,8 +105,9 @@ public sealed class NondeterministicReadAnalyzer : LayerAnalyzer
             var method = invocation.TargetMethod;
             var containing = method.ContainingType;
             var name = method.Name;
+            var isGuidFactory = IsType(containing, _guid) && (name == "NewGuid" || name == "CreateVersion7");
             var nondeterministic =
-                IsType(containing, _guid) && (name == "NewGuid" || name == "CreateVersion7")
+                isGuidFactory
                 || IsType(containing, _stopwatch) && (name == "GetTimestamp" || name == "StartNew")
                 || IsType(containing, _randomNumberGenerator);
             if (!nondeterministic)
@@ -114,7 +115,39 @@ public sealed class NondeterministicReadAnalyzer : LayerAnalyzer
                 return;
             }
 
+            if (isGuidFactory && IsInsideTypedIdNewFactory(context.ContainingSymbol))
+            {
+                return;
+            }
+
             Report(context, invocation, InvocationLocation(invocation));
+        }
+
+        /// <summary>Returns true when the symbol is the static parameterless New() factory of a readonly record struct implementing ITypedId; otherwise false.</summary>
+        /// <param name="containingSymbol">The member symbol containing the invocation.</param>
+        /// <returns>True when the call sits inside a typed identifier New() factory; otherwise false.</returns>
+        private static bool IsInsideTypedIdNewFactory(ISymbol containingSymbol)
+        {
+            if (containingSymbol is not IMethodSymbol
+                {
+                    IsStatic: true,
+                    Name: "New",
+                    Parameters.Length: 0,
+                    ContainingType: { IsValueType: true, IsReadOnly: true, IsRecord: true } owner,
+                })
+            {
+                return false;
+            }
+
+            foreach (var contract in owner.AllInterfaces)
+            {
+                if (contract.Name.Equals("ITypedId", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Analyzes the creation.</summary>
